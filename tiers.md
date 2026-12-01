@@ -20,6 +20,16 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **disk-usage**: folder → size of every folder
 - **clock**: nothing → current time, ticks at set times
 - **bookmark-reader**: browser profile → bookmarks
+- **usb-watcher**: nothing → drives plugged in or out
+- **network-sensor**: nothing → connection up or down, speed
+- **battery-sensor**: nothing → charge, charging or not
+- **process-lister**: nothing → running programs
+- **window-lister**: nothing → open windows, which one has focus
+- **hotkey-listener**: key combos you set → "pressed" signal
+- **weather-fetcher**: place → forecast
+- **git-reader**: repo folder → commits, branches, changes
+- **package-lister**: nothing → installed packages and versions
+- **log-reader**: nothing → system log lines
 
 ## Tier 1
 
@@ -47,6 +57,20 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **sharer**: file → share link ← file-finder
 - **clipper**: file + start/end → short clip file ← file-finder
 - **image-resizer**: image + size → smaller image ← file-finder, screen-capturer, camera-capture
+- **usb-importer**: new drive → its photos and videos copied off ← usb-watcher
+- **update-checker**: installed packages → available updates ← package-lister
+- **log-filter**: log lines + your rules → errors and warnings ← log-reader
+- **focus-tracker**: focused window over time → time spent per app ← window-lister
+- **process-watchdog**: programs + readings → "X crashed" or "X is using too much" ← process-lister, system-sensor
+- **network-alerter**: connection changes → "went offline" signal ← network-sensor
+- **battery-alerter**: charge → "battery under 10%" signal ← battery-sensor
+- **weather-alerter**: forecast → "rain at 15:00" signal ← weather-fetcher
+- **git-stats**: commits → changes per day, per file ← git-reader
+- **barcode-reader**: image → barcode or QR contents ← scanner, camera-capture, screen-capturer
+- **colour-picker**: image → main colours ← file-finder, screen-capturer
+- **metadata-stripper**: file → same file without gps and camera info ← file-finder, camera-capture
+- **pdf-splitter**: pdf + pages → smaller pdfs ← file-finder
+- **image-to-pdf**: images → one pdf ← scanner, file-finder
 
 ## Tier 2
 
@@ -63,6 +87,17 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **broken-file-finder**: file info → files that won't open or have the wrong extension ← media-probe, type-detector
 - **normaliser**: audio + loudness → evened-out audio file ← loudness-meter
 - **gif-maker**: clip → gif ← clipper
+- **crash-reporter**: errors + crashes → one report per crash ← log-filter, process-watchdog
+- **focus-report**: time per app → daily report ← focus-tracker
+- **face-blurrer**: image + face boxes → image with faces blurred ← face-finder
+- **auto-crop**: image + face boxes → crop centred on the people ← face-finder
+- **silence-trimmer**: audio + loudness → audio with the silences cut ← loudness-meter
+- **qr-opener**: QR contents → opens the link or saves the contact ← barcode-reader
+- **searchable-pdf**: scanned pdf + text → pdf you can search ← image-to-pdf, ocr
+- **invoice-reader**: text → amount, date, sender ← ocr, text-extractor
+- **palette-maker**: colours → theme file ← colour-picker
+- **reading-time**: text → minutes to read ← text-extractor
+- **similar-image-finder**: previews → groups of look-alike photos ← thumbnailer
 
 ## Tier 3
 
@@ -75,6 +110,10 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **people**: face groups + names you give → named people ← face-grouper
 - **dedupe-planner**: duplicate groups → which copy to keep, by your rules ← duplicate-finder
 - **mail-sorter**: message → folder ← spam-filter, summariser, keyword-extractor
+- **expense-log**: amounts → running list of spending ← invoice-reader
+- **speaker-splitter**: spoken text + audio → who said what ← transcriber, audio-extractor
+- **meeting-notes**: spoken text → notes with action items ← transcriber, summariser
+- **best-shot-picker**: look-alike groups + faces → sharpest photo per group ← similar-image-finder, face-finder
 
 ## Tier 4
 
@@ -85,28 +124,40 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **photo-albums**: tags + people + places → albums by person, place, date ← tagger, people, place-namer
 - **cleaner**: keep plan → deletes the extra copies (you confirm) ← dedupe-planner
 - **mail-digest**: sorted mail → one daily summary ← mail-sorter
+- **text-to-speech**: text → spoken audio file ← summariser, translator
+- **budget-report**: spending → month totals per category ← expense-log
 
 ## Tier 5
 
 - **searcher**: list + your words → matches ← catalog, document-index
 - **web-gallery**: albums → static web page ← photo-albums
-- **notifier**: signals → desktop pop-up ← alarm, resource-alerter, mail-digest, cleaner
+- **notifier**: signals → desktop pop-up ← alarm, resource-alerter, network-alerter, battery-alerter, weather-alerter, update-checker, crash-reporter, mail-digest, cleaner
 - **storage-report**: sizes + duplicates + deletions → what's eating your disk, what was freed ← big-file-finder, duplicate-finder, cleaner
+- **audiobook-maker**: spoken audio → chaptered audiobook file ← text-to-speech
+- **dubber**: video + translated speech → dubbed video ← text-to-speech, subtitle-translator
+- **slideshow-maker**: albums + songs → slideshow video ← photo-albums, cover-art
+- **budget-alerter**: month totals → "over budget" signal ← budget-report
 
 ## Tier 6
 
 - **playlist-maker**: matches → ordered list ← searcher
 - **player**: file + start time → sound and picture ← searcher, subtitle-translator, karaoke-maker
 - **related-finder**: item → similar items ← searcher, tagger
+- **search-history**: your searches → past queries ← searcher
 
 ## Tier 7
 
 - **play-history**: "played X" → when you played what ← player
 - **watch-progress**: "stopped X at 41:20" → where you stopped ← player
 - **now-playing**: current track → shown to you or as a pop-up ← player
+- **visualiser**: sound → moving visuals ← player
+- **playlist-sharer**: playlist → share link ← playlist-maker, sharer
 
 ## Tier 8
 
 - **recommender**: history + list → suggestions ← play-history, catalog
 - **continue-watching**: stop points + list → unfinished items with resume times ← watch-progress, catalog
 - **listening-stats**: history → most played, hours per week ← play-history
+- **scrobbler**: plays → sent to a listening-log service ← play-history
+- **year-in-review**: history + stop points → yearly summary ← play-history, watch-progress
+- **habit-report**: plays + app time → when you watch, listen and work ← play-history, focus-tracker
