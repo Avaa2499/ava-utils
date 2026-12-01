@@ -30,6 +30,18 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **git-reader**: repo folder → commits, branches, changes
 - **package-lister**: nothing → installed packages and versions
 - **log-reader**: nothing → system log lines
+- **bluetooth-lister**: nothing → paired and nearby devices
+- **monitor-lister**: nothing → connected screens, resolution, position
+- **font-lister**: nothing → installed fonts
+- **drive-health-reader**: nothing → each drive's health readings
+- **wifi-scanner**: nothing → nearby networks, channel, signal
+- **key-lister**: nothing → ssh and gpg keys with expiry dates
+- **cert-fetcher**: domain → its certificate
+- **public-ip**: nothing → your public address
+- **firmware-lister**: nothing → devices and their firmware versions
+- **trash-lister**: nothing → files in the trash and when they were deleted
+- **timer-lister**: nothing → scheduled timers and their last result
+- **recent-files**: nothing → recently opened files
 
 ## Tier 1
 
@@ -71,6 +83,26 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **metadata-stripper**: file → same file without gps and camera info ← file-finder, camera-capture
 - **pdf-splitter**: pdf + pages → smaller pdfs ← file-finder
 - **image-to-pdf**: images → one pdf ← scanner, file-finder
+- **bluetooth-battery**: paired devices → headphone, mouse, controller charge ← bluetooth-lister
+- **display-profiles**: screens → saved layouts to switch between ← monitor-lister
+- **font-sheet**: fonts → one sample page per font ← font-lister
+- **drive-health-alerter**: health readings → "this drive is failing" signal ← drive-health-reader
+- **wifi-channel-picker**: nearby networks → least crowded channel ← wifi-scanner
+- **key-expiry**: keys → "expires in 30 days" signal ← key-lister
+- **cert-expiry**: certificate → days left, "renew soon" signal ← cert-fetcher
+- **ip-change-alerter**: public address → "your address changed" signal ← public-ip
+- **firmware-alerter**: firmware versions → "update available" signal ← firmware-lister
+- **trash-emptier**: trash list → deletes what's older than N days ← trash-lister
+- **timer-checker**: timers → the ones that failed last run ← timer-lister
+- **stale-file-finder**: files + recent opens → files untouched for a year ← file-finder, recent-files
+- **empty-folder-finder**: folders → empty ones ← file-finder
+- **symlink-checker**: links → ones pointing at nothing ← file-finder
+- **permission-checker**: files → odd owners or anyone-can-write ← file-finder
+- **bad-name-finder**: names → ones other systems can't take (too long, odd characters) ← file-finder
+- **bulk-renamer**: files + pattern → renamed files ← file-finder
+- **pdf-form-filler**: pdf form + values → filled pdf ← file-finder
+- **watermarker**: image + mark → marked image ← file-finder
+- **ebook-converter**: ebook → other ebook format ← file-finder
 
 ## Tier 2
 
@@ -98,6 +130,11 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **palette-maker**: colours → theme file ← colour-picker
 - **reading-time**: text → minutes to read ← text-extractor
 - **similar-image-finder**: previews → groups of look-alike photos ← thumbnailer
+- **checksum-verifier**: hash + expected hash → match or not ← hasher
+- **subtitle-sync**: subtitles + offset → shifted subtitles ← subtitle-extractor
+- **photo-date-fixer**: photo dates → corrected file dates ← exif-reader
+- **secret-finder**: text → passwords and API keys left in files ← text-extractor
+- **audio-splitter**: long recording + loudness → one file per track, split at silences ← loudness-meter
 
 ## Tier 3
 
@@ -114,6 +151,9 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, audio-extractor
 - **meeting-notes**: spoken text → notes with action items ← transcriber, summariser
 - **best-shot-picker**: look-alike groups + faces → sharpest photo per group ← similar-image-finder, face-finder
+- **receipt-renamer**: invoice info → file renamed "2026-11-03 shop 12.40" ← invoice-reader
+- **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
+- **album-splitter**: tracks + titles → named songs from one long rip ← audio-splitter, song-identifier
 
 ## Tier 4
 
@@ -126,17 +166,23 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **mail-digest**: sorted mail → one daily summary ← mail-sorter
 - **text-to-speech**: text → spoken audio file ← summariser, translator
 - **budget-report**: spending → month totals per category ← expense-log
+- **tax-pack**: a year of invoices + spending → one folder and a summary ← invoice-reader, expense-log
+- **warranty-alerter**: end dates → "warranty ends next month" signal ← warranty-tracker
+- **meeting-follow-up**: action items → drafted emails ← meeting-notes
 
 ## Tier 5
 
 - **searcher**: list + your words → matches ← catalog, document-index
 - **web-gallery**: albums → static web page ← photo-albums
-- **notifier**: signals → desktop pop-up ← alarm, resource-alerter, network-alerter, battery-alerter, weather-alerter, update-checker, crash-reporter, mail-digest, cleaner
+- **notifier**: signals → desktop pop-up ← alarm, resource-alerter, network-alerter, battery-alerter, weather-alerter, update-checker, crash-reporter, drive-health-alerter, key-expiry, cert-expiry, ip-change-alerter, firmware-alerter, warranty-alerter, mail-digest, cleaner
 - **storage-report**: sizes + duplicates + deletions → what's eating your disk, what was freed ← big-file-finder, duplicate-finder, cleaner
 - **audiobook-maker**: spoken audio → chaptered audiobook file ← text-to-speech
 - **dubber**: video + translated speech → dubbed video ← text-to-speech, subtitle-translator
 - **slideshow-maker**: albums + songs → slideshow video ← photo-albums, cover-art
 - **budget-alerter**: month totals → "over budget" signal ← budget-report
+- **subtitle-burner**: video + translated subtitles → video with the subtitles in the picture ← subtitle-translator
+- **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, best-shot-picker
+- **flashcard-maker**: translated subtitles → language flashcards ← subtitle-translator
 
 ## Tier 6
 
@@ -144,6 +190,7 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **player**: file + start time → sound and picture ← searcher, subtitle-translator, karaoke-maker
 - **related-finder**: item → similar items ← searcher, tagger
 - **search-history**: your searches → past queries ← searcher
+- **random-pick**: matches → one random item ← searcher
 
 ## Tier 7
 
@@ -152,6 +199,7 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **now-playing**: current track → shown to you or as a pop-up ← player
 - **visualiser**: sound → moving visuals ← player
 - **playlist-sharer**: playlist → share link ← playlist-maker, sharer
+- **skip-tracker**: plays cut short → songs you always skip ← player
 
 ## Tier 8
 
@@ -161,3 +209,6 @@ A module's tier is one below the deepest module it uses, so every arrow points d
 - **scrobbler**: plays → sent to a listening-log service ← play-history
 - **year-in-review**: history + stop points → yearly summary ← play-history, watch-progress
 - **habit-report**: plays + app time → when you watch, listen and work ← play-history, focus-tracker
+- **unwatched-finder**: list + history → things you own but never played ← catalog, play-history
+- **skip-pruner**: skipped songs → suggested removals from playlists ← skip-tracker
+- **on-this-day**: history → "a year ago today you watched..." ← play-history
