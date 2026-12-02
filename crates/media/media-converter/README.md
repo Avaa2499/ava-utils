@@ -12,4 +12,5 @@ Turns one image, video or audio file into another: a different format, a differe
   - A "drop metadata" option writes the copy without GPS location, camera details and other embedded info, for sharing.
   - A "change volume by N dB" option. Normalising is loudness-meter's measurement handed to this option by the wiring; media-converter never calls loudness-meter itself.
   - Time ranges can also be removed ("keep everything except these ranges") or used as split points (one file per piece). Trimming silences is loudness-meter's silence times handed to this by the wiring.
+  - A "burn in" option draws a subtitle file permanently into the picture (for players that cannot show subtitle files). Adding subtitles as a switchable track is part of stream handling. The subtitle file is handed in by the wiring.
   - It keeps no cache. A crate that wants previews kept (e.g. catalog) owns and stores them.
