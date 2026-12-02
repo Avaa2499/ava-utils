@@ -3,7 +3,7 @@
 Splits a raw email into its parts: sender, recipients, subject, date, body text, attachments.
 
 - **Depends on:** mail-fetcher (tier 1).
-- **Depended by:** language-detector, keyword-extractor, summariser, spam-filter, attachment-saver.
+- **Depended by:** keyword-extractor, text-embedder, summariser, attachment-saver, translator.
 - **Predicted usefulness:** 8/10. Every mail crate after mail-fetcher needs this first.
 - **Rules:**
   - It handles HTML-only mail, odd character sets, mail inside mail and malformed headers.

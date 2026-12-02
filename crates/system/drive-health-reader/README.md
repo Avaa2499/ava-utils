@@ -3,7 +3,7 @@
 Reads each drive's health (SMART): failing sectors, wear, temperature, hours powered on.
 
 - **Depends on:** nothing (tier 0).
-- **Depended by:** threshold-watcher ("this drive is failing").
+- **Depended by:** threshold-watcher.
 - **Predicted usefulness:** 8/10. The warning before a drive dies and takes data with it.
 - **Rules:**
   - It reads health through the system's disk service (udisks), which exposes it without root for most SATA and NVMe drives. A drive it cannot read is reported as "unknown", never "healthy".

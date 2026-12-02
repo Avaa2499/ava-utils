@@ -3,7 +3,7 @@
 Finds faces in a photo or video frame, and where each one is.
 
 - **Depends on:** file-finder, camera-capture, screen-capturer (tier 1).
-- **Depended by:** face-grouper, face-blurrer, auto-crop, best-shot-picker.
+- **Depended by:** face-grouper, dedupe-planner.
 - **Predicted usefulness:** 6/10. Behind "every photo of X", blurring faces before sharing, cropping around people, and picking the photo where nobody blinked.
 - **Rules:**
   - It runs a small face-detection model locally. No photo ever leaves the machine.

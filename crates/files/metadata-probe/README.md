@@ -3,7 +3,7 @@
 Reads everything stored in any file's headers: its real type (from its first bytes, whatever its extension says), technical facts (length, codecs, resolution, frame rate, bitrate, audio channels), photo info (EXIF: date taken, camera, GPS) and embedded tags (title, artist, album).
 
 - **Depends on:** file-finder, file-watcher, downloader, camera-capture (tier 1).
-- **Depended by:** tagger, catalog, place-namer, photo-date-fixer.
+- **Depended by:** tagger, catalog.
 - **Predicted usefulness:** 9/10. Almost everything media-related starts here, and it spots files whose extension lies.
 - **Rules:**
   - It reads headers only and never decodes the whole file, so it is fast on huge files.

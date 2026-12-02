@@ -3,7 +3,7 @@
 Controls Syncthing: which folders are synced with which devices, and whether they are in sync.
 
 - **Depends on:** nothing (tier 0). Syncthing watches the files itself.
-- **Depended by:** nothing yet.
+- **Depended by:** nothing.
 - **Predicted usefulness:** 7/10. Gives the AI "is my phone synced?" and "share this folder with the laptop".
 - **Rules:**
   - It is a thin control over Syncthing (through its local API), never its own sync engine.

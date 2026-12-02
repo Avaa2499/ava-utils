@@ -3,7 +3,7 @@
 Renames many files at once, by a pattern or with names it is handed.
 
 - **Depends on:** file-finder (tier 1).
-- **Depended by:** nothing. Names can come from anywhere: invoice-reader for receipts, metadata-probe for a photo's date taken.
+- **Depended by:** nothing.
 - **Predicted usefulness:** 6/10. Photos by date, numbered episodes, clean download names, named receipts.
 - **Rules:**
   - It shows the before and after list first, and renames only after the user confirms or a rule they set allows it.
