@@ -9,4 +9,5 @@ Turns one image, video or audio file into another: a different format, a differe
   - It takes a file plus a target (format, size, time range, or "one frame") and writes a new file. It never changes the original.
   - For a video frame it picks one a little way in, not the first black frame.
   - It can split a file into its streams: the video without sound, each audio track, and each subtitle track (with its timestamps, as .srt) as its own file. It extracts what is there and never fixes timing; that is subtitle-sync's job.
+  - A "drop metadata" option writes the copy without GPS location, camera details and other embedded info, for sharing.
   - It keeps no cache. A crate that wants previews kept (e.g. catalog) owns and stores them.
