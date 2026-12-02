@@ -54,7 +54,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 - **metadata-probe**: file → real type (from its first bytes), technical facts (length, codec, resolution), photo info (date taken, camera, gps), embedded tags (title, artist, album) ← file-finder, file-watcher, downloader, camera-capture
 - **hasher**: file → content hash ← file-finder, file-watcher
-- **subtitle-extractor**: video → subtitle text with times ← file-finder, downloader
 - **scene-splitter**: video → scene start times ← file-finder
 - **face-finder**: image → face boxes ← file-finder, camera-capture, screen-capturer
 - **ocr**: image → text ← scanner, screen-capturer, clipboard
@@ -93,7 +92,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **duplicate-finder**: hashes → groups of identical files ← hasher
 - **transcriber**: audio → spoken text with times ← media-converter, mic-recorder
 - **song-identifier**: audio → title + artist ← media-converter
-- **language-detector**: text → language ← text-extractor, ocr, subtitle-extractor, mail-parser
+- **language-detector**: text → language ← text-extractor, ocr, media-converter, mail-parser
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
 - **summariser**: text → short summary ← text-extractor, mail-parser
 - **place-namer**: gps → "Paris, France" ← metadata-probe
@@ -113,14 +112,14 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **reading-time**: text → minutes to read ← text-extractor
 - **similar-image-finder**: previews → groups of look-alike photos ← media-converter
 - **checksum-verifier**: hash + expected hash → match or not ← hasher
-- **subtitle-sync**: subtitles + offset → shifted subtitles ← subtitle-extractor
+- **subtitle-sync**: subtitles + offset → shifted subtitles ← media-converter
 - **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
 - **secret-finder**: text → passwords and API keys left in files ← text-extractor
 - **updater**: available updates (you confirm) → installed ← update-checker
 
 ## Tier 3
 
-- **translator**: text or subtitles + language → the same in another language, timings kept ← language-detector, transcriber, text-extractor, subtitle-extractor
+- **translator**: text or subtitles + language → the same in another language, timings kept ← language-detector, transcriber, text-extractor, media-converter
 - **chapter-maker**: scene times + spoken text → named chapters ← scene-splitter, transcriber
 - **cover-art**: title + artist → album image ← song-identifier
 - **lyrics-fetcher**: title + artist → lyrics ← song-identifier
