@@ -13,8 +13,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **screen-capturer**: nothing → screenshot or screen recording
 - **mic-recorder**: nothing → audio file
 - **camera-capture**: nothing → photo or video file
-- **clipboard-reader**: nothing → copied text or image
-- **clipboard-writer**: text or image → put on the clipboard
+- **clipboard**: "read", or text or an image → what is on the clipboard, or it is set
 - **rss-reader**: feed url → new item titles and links
 - **mail-fetcher**: mail account → raw messages
 - **mail-sender**: message → sent
@@ -64,7 +63,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **scene-splitter**: video → scene start times ← file-finder
 - **exif-reader**: photo → date taken, camera, gps ← file-finder, camera-capture
 - **face-finder**: image → face boxes ← file-finder, camera-capture, screen-capturer
-- **ocr**: image → text ← scanner, screen-capturer, clipboard-reader
+- **ocr**: image → text ← scanner, screen-capturer, clipboard
 - **text-extractor**: pdf/docx/html → plain text ← file-finder, downloader
 - **loudness-meter**: audio → loudness ← file-finder, mic-recorder
 - **archive-lister**: zip/tar → list of files inside ← file-finder
