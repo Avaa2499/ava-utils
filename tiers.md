@@ -33,7 +33,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **window-lister**: nothing → open windows, which one has focus
 - **hotkey-listener**: key combos you set → "pressed" signal
 - **weather-fetcher**: place → forecast
-- **git-reader**: repo folder → commits, branches, changes
+- **git-reader**: repo folder → commits, branches, changes, or a summary of changes per day and per file
 - **package-lister**: nothing → installed packages and versions
 - **log-reader**: nothing → system log lines
 - **bluetooth**: nothing → paired and nearby devices, connected or not, battery level
@@ -64,7 +64,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **link-checker**: links → dead links ← bookmark-reader, rss-reader
 - **process-watchdog**: programs + readings → "X crashed" or "X is using too much" ← process-lister, system-sensor
 - **focus-tracker**: focused window over time → time spent per app ← window-lister
-- **git-stats**: commits → changes per day, per file ← git-reader
 - **barcode-reader**: image → barcode or QR contents ← scanner, camera-capture, screen-capturer
 - **colour-picker**: image → main colours ← file-finder, screen-capturer
 - **metadata-stripper**: file → same file without gps and camera info ← file-finder, camera-capture
