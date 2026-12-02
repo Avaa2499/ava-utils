@@ -1,4 +1,4 @@
-# encryptor
+# encrypter
 
 Encrypts a file so only someone with the key can open it, or decrypts one.
 

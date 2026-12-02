@@ -73,7 +73,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **sharer**: file (including a playlist) → share link ← file-finder
 - **bulk-renamer**: files + pattern or new names → renamed files ← file-finder
 - **watermarker**: image + mark → marked image ← file-finder
-- **encryptor**: file + key → encrypted or decrypted file ← file-finder
+- **encrypter**: file + key → encrypted or decrypted file ← file-finder
 - **printer**: file → printed ← file-finder
 - **update-checker**: installed packages → available updates ← package-lister
 - **display-control**: screens + layout or brightness → applied; saved layouts to switch between ← monitor-lister
