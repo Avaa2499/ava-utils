@@ -48,6 +48,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **trash-lister**: nothing → files in the trash and when they were deleted
 - **recent-files**: nothing → recently opened files
 - **audio-control**: level or device → volume set, output switched
+- **syncer**: folders + devices → Syncthing set up, sync status, conflicts
 - **power-control**: action → sleep, shut down, restart
 
 ## Tier 1
@@ -69,7 +70,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **document-converter**: documents → a new document (PDFs split, joined or filled; images into a PDF; one ebook format into another) ← file-finder
 - **media-converter**: image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still, its separate streams, or a copy without metadata) ← file-finder, file-watcher, downloader, camera-capture, screen-capturer
 - **file-mover**: files + action (copy, move, trash, delete) + destination → done; covers backups, importing from a new drive, emptying old trash ← file-finder, usb-watcher, trash-lister
-- **syncer**: folder + another device → kept the same on both ← file-watcher
 - **sharer**: file (including a playlist) → share link ← file-finder
 - **bulk-renamer**: files + pattern or new names → renamed files ← file-finder
 - **watermarker**: image + mark → marked image ← file-finder
