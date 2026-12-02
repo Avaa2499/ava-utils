@@ -103,7 +103,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
 - **secret-finder**: text → passwords and API keys left in files ← text-extractor
 - **updater**: available updates (you confirm) → installed ← update-checker
-- **playback-log**: what the player did → what you played, when, how far, where you skipped; what is unfinished and where; what gets skipped most ← player
+- **playback-log**: what the player did → what you played, when, how far, where you skipped; what is unfinished and where; what gets skipped most; stats (most played, hours per week, yearly review, on this day) ← player
 - **visualiser**: sound → moving visuals ← player
 
 ## Tier 3
@@ -121,7 +121,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
 - **album-splitter**: tracks + titles → named songs from one long rip ← loudness-meter, media-converter, song-identifier
-- **history-report**: plays + app time → most played, hours per week, yearly review, habits, "on this day" ← playback-log, focus-tracker
 - **scrobbler**: plays → sent to a listening-log service ← playback-log
 
 ## Tier 4
