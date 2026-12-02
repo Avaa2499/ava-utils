@@ -54,7 +54,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 1
 
 - **metadata-probe**: file → real type (from its first bytes), technical facts (length, codec, resolution), photo info (date taken, camera, gps), embedded tags (title, artist, album) ← file-finder, file-watcher, downloader, camera-capture
-- **hasher**: file → content hash ← file-finder, file-watcher
+- **hasher**: file → content hash, or match / no match against an expected hash ← file-finder, file-watcher
 - **scene-splitter**: video → scene start times ← file-finder
 - **face-finder**: image → face boxes ← file-finder, camera-capture, screen-capturer
 - **ocr**: image → text ← scanner, screen-capturer, clipboard
@@ -99,7 +99,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **searchable-pdf**: scanned pdf + text → pdf you can search ← document-converter, ocr
 - **invoice-reader**: text → amount, date, sender ← ocr, text-extractor
 - **palette-maker**: colours → theme file ← colour-picker
-- **checksum-verifier**: hash + expected hash → match or not ← hasher
 - **subtitle-sync**: subtitles + offset → shifted subtitles ← media-converter
 - **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
 - **secret-finder**: text → passwords and API keys left in files ← text-extractor
