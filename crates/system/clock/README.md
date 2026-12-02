@@ -1,0 +1,9 @@
+# clock
+
+Makes things happen at set times.
+
+- **Takes:** a schedule ("every day at 08:00", "every 5 minutes", "once at 15:30 tomorrow"), or "list" / "remove".
+- **Gives:** a tick when each time arrives.
+- **Uses:** nothing. It is a source (tier 0).
+- **How:** built on systemd user timers, not its own running loop. Schedules survive reboots and need no process kept running, a run missed while the machine was off happens at the next boot (Persistent=true), and `systemctl --user list-timers` shows every schedule. clock only creates, lists and removes timers.
+- **Note:** it is the only crate that makes anything happen on its own, so most scheduled work starts here.
