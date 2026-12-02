@@ -68,7 +68,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **barcode-reader**: image → barcode or QR contents ← scanner, camera-capture, screen-capturer
 - **colour-picker**: image → main colours ← file-finder, screen-capturer
 - **document-converter**: documents → a new document (PDFs split, joined or filled; images into a PDF; one ebook format into another) ← file-finder
-- **media-converter**: image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still, its separate streams, or a copy without metadata) ← file-finder, file-watcher, downloader, camera-capture, screen-capturer
+- **media-converter**: image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still, its separate streams, a copy without metadata, or the same N dB louder or quieter) ← file-finder, file-watcher, downloader, camera-capture, screen-capturer
 - **file-mover**: files + action (copy, move, trash, delete) + destination → done; covers backups, importing from a new drive, emptying old trash ← file-finder, usb-watcher, trash-lister
 - **sharer**: file (including a playlist) → share link ← file-finder
 - **bulk-renamer**: files + pattern or new names → renamed files ← file-finder
@@ -92,7 +92,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **face-grouper**: face boxes → "same person" groups ← face-finder
 - **spam-filter**: message → spam or not ← mail-parser
 - **attachment-saver**: attachments → saved file paths ← mail-parser
-- **normaliser**: audio + loudness → evened-out audio file ← loudness-meter
 - **silence-cutter**: audio + loudness → silences removed, or one file per track split at them ← loudness-meter
 - **crash-reporter**: crashes → one report per crash ← process-watchdog
 - **face-blurrer**: image + face boxes → image with faces blurred ← face-finder
