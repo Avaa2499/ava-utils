@@ -103,7 +103,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
 - **secret-finder**: text → passwords and API keys left in files ← text-extractor
 - **updater**: available updates (you confirm) → installed ← update-checker
-- **playback-log**: what the player did → what you played, when, how far, where you skipped ← player
+- **playback-log**: what the player did → what you played, when, how far, where you skipped; what is unfinished and where ← player
 - **visualiser**: sound → moving visuals ← player
 
 ## Tier 3
@@ -147,7 +147,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **dubber**: video + translated speech → dubbed video ← text-to-speech, translator
 - **notifier**: signals → desktop pop-up, including what's playing now ← threshold-watcher, update-checker, crash-reporter, summariser, player
 - **recommender**: log + list → suggestions ← playback-log, catalog
-- **continue-watching**: log + list → unfinished items with resume times ← playback-log, catalog
 - **unwatched-finder**: list + log → things you own but never played ← catalog, playback-log
 
 ## Tier 6
