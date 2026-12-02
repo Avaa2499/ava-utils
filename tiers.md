@@ -86,6 +86,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **transcriber**: audio → spoken text with times ← media-converter, mic-recorder
 - **song-identifier**: audio → title + artist ← media-converter, mic-recorder
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
+- **text-embedder**: text → numbers capturing its meaning, for search by meaning ← text-extractor, ocr, mail-parser
 - **summariser**: text → short summary ← text-extractor, mail-parser
 - **place-namer**: gps → "Paris, France" ← metadata-probe
 - **face-grouper**: face boxes → "same person" groups ← face-finder
@@ -131,7 +132,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 - **subtitle-maker**: timed text → .srt file ← transcriber, translator
 - **catalog**: file info → one list of all media ← metadata-probe, media-converter, tagger, chapter-maker, cover-art
-- **document-index**: text → full-text index of documents ← text-extractor, ocr, keyword-extractor, tagger
+- **document-index**: text → full-text and by-meaning index of documents ← text-extractor, ocr, text-embedder, tagger
 - **karaoke-maker**: lyrics + spoken times → lyrics timed to the song ← lyrics-fetcher, transcriber
 - **photo-albums**: tags + people + places → albums by person, place, date ← tagger, people, place-namer
 - **mail-digest**: sorted mail → one daily summary ← mail-sorter
