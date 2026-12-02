@@ -3,7 +3,7 @@
 Reports whether the machine is online and how fast the connection is.
 
 - **Depends on:** nothing (tier 0).
-- **Depended by:** threshold-watcher.
+- **Depended by:** threshold-watcher ("went offline", "back online").
 - **Predicted usefulness:** 4/10. Mostly a trigger for other things: hold downloads or syncs while offline, retry them when the connection returns.
 - **Rules:**
   - It listens to the system's own connection events (NetworkManager) and never polls.

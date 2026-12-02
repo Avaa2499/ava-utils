@@ -3,7 +3,7 @@
 Reads a git repo's commits, branches and uncommitted changes.
 
 - **Depends on:** nothing (tier 0).
-- **Depended by:** nothing.
+- **Depended by:** nothing yet.
 - **Predicted usefulness:** 5/10. Useful for the AI ("what did I change this week", "which repos have unpushed work").
 - **Rules:**
   - It only reads; it never commits, pushes or changes a repo.

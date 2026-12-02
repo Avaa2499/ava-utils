@@ -3,7 +3,7 @@
 Turns a long text into a short summary.
 
 - **Depends on:** text-extractor, mail-parser (tier 2).
-- **Depended by:** mail-sorter, text-to-speech, meeting-notes, notifier.
+- **Depended by:** mail-sorter, meeting-notes, text-to-speech, notifier.
 - **Predicted usefulness:** 8/10. Mail digests, "what's this PDF about", meeting notes, long articles.
 - **Rules:**
   - It uses the local AI model. No text leaves the machine.

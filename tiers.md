@@ -9,10 +9,12 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **file-finder**: folder + filters (name, size, age, empty, broken link, odd permissions, names other systems can't take) → file paths
 - **file-watcher**: folders → paths that changed
 - **downloader**: url → file
+- **scanner**: paper → image file
 - **screen-capturer**: nothing → screenshot or screen recording
 - **mic-recorder**: nothing → audio file
 - **camera-capture**: nothing → photo or video file
 - **clipboard**: "read", or text or an image → what is on the clipboard, or it is set
+- **rss-reader**: feed url → new item titles and links
 - **mail-fetcher**: mail account → raw messages
 - **mail-sender**: message → sent
 - **calendar**: date range, or a new event → events, or the event added
@@ -23,16 +25,25 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **system-sensor**: nothing → cpu, memory, temperature
 - **disk-usage**: folder → size of every folder, biggest first
 - **clock**: schedules → ticks at set times; lists every timer with its last result
+- **bookmark-reader**: browser profile → bookmarks
 - **usb-watcher**: nothing → drives plugged in or out
 - **network-sensor**: nothing → connection up or down, speed
+- **battery-sensor**: nothing → charge, charging or not
 - **process-lister**: nothing → running programs
+- **window-lister**: nothing → open windows, which one has focus
 - **hotkey-listener**: key combos you set → "pressed" signal
 - **weather-fetcher**: place → forecast
 - **git-reader**: repo folder → commits, branches, changes, or a summary of changes per day and per file
 - **package-lister**: nothing → installed packages and versions
 - **log-reader**: nothing → system log lines
 - **bluetooth**: nothing → paired and nearby devices, connected or not, battery level
+- **monitor-lister**: nothing → connected screens, resolution, position
+- **font-lister**: nothing → installed fonts
 - **drive-health-reader**: nothing → each drive's health readings
+- **wifi-scanner**: nothing → nearby networks, channel, signal
+- **key-lister**: nothing → ssh and gpg keys with expiry dates
+- **cert-fetcher**: domain → its certificate and expiry date
+- **public-ip**: nothing → your public address
 - **firmware-lister**: nothing → devices and their firmware versions
 - **trash-lister**: nothing → files in the trash and when they were deleted
 - **recent-files**: nothing → recently opened files
@@ -46,19 +57,28 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **hasher**: file → content hash, or match / no match against an expected hash ← file-finder, file-watcher
 - **scene-splitter**: video → scene start times ← file-finder
 - **face-finder**: image → face boxes ← file-finder, camera-capture, screen-capturer
-- **ocr**: image → text ← screen-capturer, clipboard
+- **ocr**: image → text ← scanner, screen-capturer, clipboard
 - **text-extractor**: pdf/docx/html → plain text, word count, reading time ← file-finder, downloader
 - **loudness-meter**: audio → loudness ← file-finder, mic-recorder
 - **compression**: archive, or files → list of what's inside, unpacked files, or a new archive (zip, tar, 7z, zst) ← file-finder, downloader
 - **mail-parser**: raw message → sender, subject, body, attachments ← mail-fetcher
+- **link-checker**: links → dead links ← bookmark-reader, rss-reader
 - **process-watchdog**: programs + readings → "X crashed" or "X is using too much" ← process-lister, system-sensor
-- **barcode-reader**: image → barcode or QR contents ← camera-capture, screen-capturer
+- **focus-tracker**: focused window over time → time spent per app ← window-lister
+- **barcode-reader**: image → barcode or QR contents ← scanner, camera-capture, screen-capturer
+- **colour-picker**: image → main colours ← file-finder, screen-capturer
 - **document-converter**: documents → a new document (PDFs split, joined or filled; images into a PDF; one ebook format into another) ← file-finder
 - **media-converter**: image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still, its separate streams, a copy without metadata, the same N dB louder or quieter, or with subtitles burned in) ← file-finder, file-watcher, downloader, camera-capture, screen-capturer
 - **file-mover**: files + action (copy, move, trash, delete) + destination → done; covers backups, importing from a new drive, emptying old trash ← file-finder, usb-watcher, trash-lister
+- **sharer**: file (including a playlist) → share link ← file-finder
 - **bulk-renamer**: files + pattern or new names → renamed files ← file-finder
+- **watermarker**: image + mark → marked image ← file-finder
 - **encrypter**: file + key → encrypted or decrypted file ← file-finder
+- **printer**: file → printed ← file-finder
 - **update-checker**: installed packages → available updates ← package-lister
+- **display-control**: screens + layout or brightness → applied; saved layouts to switch between ← monitor-lister
+- **font-sheet**: fonts → one sample page per font ← font-lister
+- **wifi-channel-picker**: nearby networks → least crowded channel ← wifi-scanner
 - **player**: file + start time (+ subtitles or lyrics if handed) → sound and picture ← file-finder
 
 ## Tier 2
@@ -69,10 +89,18 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
 - **text-embedder**: text → numbers capturing its meaning, for search by meaning ← text-extractor, ocr, mail-parser
 - **summariser**: text, or many texts → short summary, or one digest grouped by label ← text-extractor, mail-parser
+- **place-namer**: gps → "Paris, France" ← metadata-probe
 - **face-grouper**: face boxes → "same person" groups ← face-finder
+- **spam-filter**: message → spam or not ← mail-parser
 - **attachment-saver**: attachments → saved file paths ← mail-parser
 - **crash-reporter**: crashes → one report per crash ← process-watchdog, log-reader
+- **face-blurrer**: image + face boxes → image with faces blurred ← face-finder
+- **auto-crop**: image + face boxes → crop centred on the people ← face-finder
+- **qr-opener**: QR contents → opens the link or saves the contact ← barcode-reader
+- **searchable-pdf**: scanned pdf + text → pdf you can search ← document-converter, ocr
 - **invoice-reader**: text → amount, date, sender ← ocr, text-extractor
+- **palette-maker**: colours → theme file ← colour-picker
+- **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
 - **secret-finder**: text → passwords and API keys left in files ← text-extractor
 - **updater**: available updates (you confirm) → installed ← update-checker
 - **playback-log**: what the player did → what you played, when, how far, where you skipped; what is unfinished and where; what gets skipped most; stats (most played, hours per week, yearly review, on this day) ← player
@@ -84,31 +112,41 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **translator**: text or subtitles → the same in another language, timings kept; or just which language it is ← transcriber, text-extractor, media-converter, ocr, mail-parser
 - **chapter-maker**: scene times + spoken text → named chapters ← scene-splitter, transcriber
 - **music-info**: title + artist → album cover, lyrics (time-synced where available) ← song-identifier
-- **tagger**: file info → tags per file ← metadata-probe, keyword-extractor, song-identifier
+- **tagger**: file info → tags per file ← metadata-probe, keyword-extractor, place-namer, song-identifier
 - **people**: face groups + names you give → named people ← face-grouper
 - **dedupe-planner**: groups of copies → which one to keep: by your rules for exact copies (backups never count), by quality for look-alike photos ← duplicate-finder, face-finder
 - **storage-report**: sizes + duplicates + what was deleted → what's eating your disk, what was freed ← disk-usage, duplicate-finder, file-mover
-- **mail-sorter**: message → folder ← summariser, keyword-extractor
+- **mail-sorter**: message → folder ← spam-filter, summariser, keyword-extractor
 - **expense-log**: amounts → running list of spending, totals per category over any date range, receipt files for a range ← invoice-reader
 - **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
+- **album-splitter**: tracks + titles → named songs from one long rip ← loudness-meter, media-converter, song-identifier
+- **scrobbler**: plays → sent to a listening-log service ← playback-log
 
 ## Tier 4
 
 - **voice-identifier**: audio, or speaker-splitter's segments → whose voice it is, or who says what with timestamps (enrolled voices only) ← speaker-splitter, media-converter
-- **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, bluetooth, system-sensor, network-sensor, weather-fetcher, drive-health-reader, firmware-lister, expense-log, warranty-tracker
+- **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, bluetooth, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, expense-log, warranty-tracker
 - **catalog**: file info → one list of all media ← metadata-probe, media-converter, tagger, chapter-maker, music-info
 - **document-index**: text → full-text and by-meaning index of documents ← text-extractor, ocr, text-embedder, tagger
-- **photo-albums**: tags + people + places → albums by person, place, date ← tagger, people
+- **karaoke-maker**: lyrics + spoken times → lyrics timed to the song ← music-info, transcriber
+- **photo-albums**: tags + people + places → albums by person, place, date ← tagger, people, place-namer
 - **text-to-speech**: text → spoken audio file ← summariser, translator
+- **flashcard-maker**: translated subtitles → language flashcards ← translator
 
 ## Tier 5
 
 - **meeting-notes**: spoken text with named speakers → notes with action items ← transcriber, summariser, speaker-splitter, voice-identifier
 - **searcher**: list + your words, or an item ("more like this") → matches, by relevance, date or at random; keeps a log of past searches ← catalog, document-index
+- **web-gallery**: albums → static web page ← photo-albums
+- **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, dedupe-planner
+- **slideshow-maker**: albums + songs → slideshow video ← photo-albums, music-info
+- **audiobook-maker**: spoken audio → chaptered audiobook file ← text-to-speech
+- **dubber**: video + translated speech → dubbed video ← text-to-speech, translator
 - **notifier**: signals → desktop pop-up, including what's playing now ← threshold-watcher, update-checker, crash-reporter, summariser, player
 - **recommender**: log + list → suggestions, or things you own but never played ← playback-log, catalog
 
 ## Tier 6
 
+- **meeting-follow-up**: action items → drafted emails ← meeting-notes
 - **playlist-maker**: matches → ordered list ← searcher
