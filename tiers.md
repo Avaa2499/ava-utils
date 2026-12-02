@@ -58,7 +58,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **scene-splitter**: video → scene start times ← file-finder
 - **face-finder**: image → face boxes ← file-finder, camera-capture, screen-capturer
 - **ocr**: image → text ← scanner, screen-capturer, clipboard
-- **text-extractor**: pdf/docx/html → plain text ← file-finder, downloader
+- **text-extractor**: pdf/docx/html → plain text, word count, reading time ← file-finder, downloader
 - **loudness-meter**: audio → loudness ← file-finder, mic-recorder
 - **compression**: archive, or files → list of what's inside, unpacked files, or a new archive (zip, tar, 7z, zst) ← file-finder, downloader
 - **mail-parser**: raw message → sender, subject, body, attachments ← mail-fetcher
@@ -99,7 +99,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **searchable-pdf**: scanned pdf + text → pdf you can search ← document-converter, ocr
 - **invoice-reader**: text → amount, date, sender ← ocr, text-extractor
 - **palette-maker**: colours → theme file ← colour-picker
-- **reading-time**: text → minutes to read ← text-extractor
 - **similar-image-finder**: previews → groups of look-alike photos ← media-converter
 - **checksum-verifier**: hash + expected hash → match or not ← hasher
 - **subtitle-sync**: subtitles + offset → shifted subtitles ← media-converter
