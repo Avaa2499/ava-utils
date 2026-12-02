@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crate Dependency Map</title>
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#f7f5f0,#15171c);--panel:light-dark(#ffffff,#1f232b);--ink:light-dark(#1b1d22,#eceae4);
+ --mute:light-dark(#6b6f78,#9aa0aa);--line:light-dark(#dedad0,#2f3540);
+ --chip:light-dark(#efece4,#262b34);--up:light-dark(#1f6feb,#6ea8ff);--down:light-dark(#c2410c,#ff9a5c);
+ --sel:light-dark(#1b1d22,#eceae4);--selink:light-dark(#ffffff,#15171c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0 12px 0 0}
+input{flex:1 1 200px;max-width:320px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
+.key{display:flex;gap:14px;color:var(--mute);font-size:13px;flex-wrap:wrap}
+.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+main{display:grid;grid-template-columns:1fr 300px;gap:0;min-height:calc(100vh - 70px)}
+#wrap{position:relative;overflow:auto;padding:16px}
+#grid{display:grid;grid-template-columns:repeat(9,minmax(150px,1fr));gap:18px;position:relative;z-index:1}
+.col h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 8px}
+.chip{display:block;width:100%;text-align:left;margin:0 0 5px;padding:5px 8px;border:1px solid transparent;border-radius:6px;background:var(--chip);color:var(--ink);font:inherit;font-size:13px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip:hover{border-color:var(--mute)}
+.dim .chip{opacity:.28}
+.dim .chip.on{opacity:1}
+.chip.up{background:color-mix(in srgb,var(--up) 22%,var(--chip));border-color:var(--up)}
+.chip.down{background:color-mix(in srgb,var(--down) 22%,var(--chip));border-color:var(--down)}
+.chip.sel{background:var(--sel);color:var(--selink);border-color:var(--sel)}
+.chip.hit{outline:2px solid var(--up);outline-offset:1px}
+svg{position:absolute;inset:0;pointer-events:none;z-index:0}
+aside{border-left:1px solid var(--line);background:var(--panel);padding:16px;position:sticky;top:0;max-height:100vh;overflow:auto}
+aside h3{margin:0 0 4px;font-size:17px}
+aside .tier{color:var(--mute);font-size:13px;margin-bottom:10px}
+aside p{margin:0 0 14px}
+aside h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+aside h4.u{color:var(--up)}aside h4.d{color:var(--down)}
+aside ul{margin:0;padding:0;list-style:none}
+aside li button{background:none;border:0;padding:2px 0;color:var(--ink);font:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+aside .none{color:var(--mute)}
+aside .hint{color:var(--mute)}
+@media (max-width:800px){
+ main{grid-template-columns:1fr}
+ aside{position:static;max-height:none;border-left:0;border-top:1px solid var(--line);order:-1}
+ #grid{grid-template-columns:1fr 1fr;gap:14px}
+ svg{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+ <h1>Crate dependency map</h1>
+ <input id="q" type="search" placeholder="Find a crate…" aria-label="Find a crate">
+ <div class="key"><span><i style="background:var(--up)"></i>uses (above)</span><span><i style="background:var(--down)"></i>used by (below)</span></div>
+</header>
+<main>
+ <div id="wrap"><svg id="lines"></svg><div id="grid"></div></div>
+ <aside id="info"><p class="hint">Click any crate to see what it uses and what uses it. Everything it relies on, all the way up, lights blue. Everything that relies on it, all the way down, lights orange.</p></aside>
+</main>
+<script>
+{
+const C=/*DATA*/[];
+const by={},usedBy={};
+C.forEach(c=>{by[c.n]=c;usedBy[c.n]=[]});
+C.forEach(c=>c.u.forEach(u=>usedBy[u]&&usedBy[u].push(c.n)));
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const grid=document.getElementById('grid'),info=document.getElementById('info'),svg=document.getElementById('lines'),wrap=document.getElementById('wrap');
+const tiers=[...new Set(C.map(c=>c.t))].sort((a,b)=>a-b);
+grid.innerHTML=tiers.map(t=>`<div class="col"><h2>Tier ${t} · ${C.filter(c=>c.t===t).length}</h2>${C.filter(c=>c.t===t).map(c=>`<button class="chip" data-n="${esc(c.n)}" title="${esc(c.d)}">${esc(c.n)}</button>`).join('')}</div>`).join('');
+const chip={};grid.querySelectorAll('.chip').forEach(b=>chip[b.dataset.n]=b);
+const walk=(start,next)=>{const seen=new Set,st=[...next(start)];while(st.length){const x=st.pop();if(seen.has(x))continue;seen.add(x);st.push(...next(x))}return seen};
+let cur=null;
+function list(names){return names.length?`<ul>${names.map(n=>`<li><button data-go="${esc(n)}">${esc(n)}</button> <span class="none">· tier ${by[n].t}</span></li>`).join('')}</ul>`:'<p class="none">nothing</p>'}
+function draw(){
+ svg.innerHTML='';if(!cur||getComputedStyle(svg).display==='none')return;
+ svg.setAttribute('width',grid.scrollWidth+32);svg.setAttribute('height',grid.scrollHeight+32);
+ const base=wrap.getBoundingClientRect(),pt=(el,side)=>{const r=el.getBoundingClientRect();return[(side?r.right:r.left)-base.left+wrap.scrollLeft,r.top+r.height/2-base.top+wrap.scrollTop]};
+ const s=chip[cur],cs=getComputedStyle(document.documentElement);
+ const line=(a,b,col)=>{const[x1,y1]=a,[x2,y2]=b,mx=(x1+x2)/2;svg.insertAdjacentHTML('beforeend',`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="${col}" stroke-width="1.6" opacity=".75"/>`)};
+ by[cur].u.forEach(u=>chip[u]&&line(pt(chip[u],1),pt(s,0),cs.getPropertyValue('--up')));
+ usedBy[cur].forEach(d=>line(pt(s,1),pt(chip[d],0),cs.getPropertyValue('--down')));
+}
+function select(n){
+ cur=n;const c=by[n];
+ const up=walk(n,x=>by[x].u.filter(u=>by[u])),down=walk(n,x=>usedBy[x]);
+ grid.classList.add('dim');
+ Object.entries(chip).forEach(([k,b])=>{b.className='chip'+(k===n?' sel on':up.has(k)?' up on':down.has(k)?' down on':'')});
+ info.innerHTML=`<h3>${esc(c.n)}</h3><div class="tier">Tier ${c.t}</div><p>${esc(c.d)}</p>
+ <h4 class="u">Uses directly (${c.u.length})</h4>${list(c.u.filter(u=>by[u]))}
+ <h4 class="d">Used by directly (${usedBy[n].length})</h4>${list(usedBy[n])}
+ <h4>Whole chain</h4><p class="none">${up.size} crates above it, ${down.size} below it.</p>`;
+ chip[n].scrollIntoView({block:'nearest',inline:'nearest'});
+ requestAnimationFrame(draw);
+}
+grid.addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)select(b.dataset.n)});
+info.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)select(b.dataset.go)});
+document.getElementById('q').addEventListener('input',e=>{
+ const q=e.target.value.trim().toLowerCase();
+ Object.entries(chip).forEach(([k,b])=>b.classList.toggle('hit',!!q&&k.includes(q)));
+ const first=q&&Object.keys(chip).find(k=>k.includes(q));if(first)chip[first].scrollIntoView({block:'nearest',inline:'nearest'});
+});
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter'){const q=e.target.value.trim().toLowerCase();const k=Object.keys(chip).find(k=>k===q)||Object.keys(chip).find(k=>k.includes(q));if(k)select(k)}});
+window.addEventListener('resize',()=>requestAnimationFrame(draw));
+}
+</script>
+</body>
+</html>
