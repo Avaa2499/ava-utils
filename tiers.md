@@ -117,11 +117,11 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **expense-log**: amounts → running list of spending, totals per month and category ← invoice-reader
 - **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
-- **meeting-notes**: spoken text → notes with action items ← transcriber, summariser
 - **album-splitter**: tracks + titles → named songs from one long rip ← loudness-meter, media-converter, song-identifier
 
 ## Tier 4
 
+- **voice-identifier**: audio, or speaker-splitter's segments → whose voice it is, or who says what with timestamps (enrolled voices only) ← speaker-splitter, media-converter
 - **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, bluetooth, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, expense-log, warranty-tracker
 - **subtitle-maker**: timed text → .srt file ← transcriber, translator
 - **catalog**: file info → one list of all media ← metadata-probe, media-converter, tagger, chapter-maker, music-info
@@ -132,10 +132,10 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **text-to-speech**: text → spoken audio file ← summariser, translator
 - **flashcard-maker**: translated subtitles → language flashcards ← translator
 - **tax-pack**: a year of invoices + spending → one folder and a summary ← invoice-reader, expense-log
-- **meeting-follow-up**: action items → drafted emails ← meeting-notes
 
 ## Tier 5
 
+- **meeting-notes**: spoken text with named speakers → notes with action items ← transcriber, summariser, speaker-splitter, voice-identifier
 - **searcher**: list + your words → matches ← catalog, document-index
 - **web-gallery**: albums → static web page ← photo-albums
 - **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, dedupe-planner
@@ -146,6 +146,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 ## Tier 6
 
+- **meeting-follow-up**: action items → drafted emails ← meeting-notes
 - **player**: file + start time → sound and picture ← searcher, subtitle-maker, karaoke-maker
 - **playlist-maker**: matches → ordered list ← searcher
 - **related-finder**: item → similar items ← searcher, tagger
