@@ -92,7 +92,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **face-grouper**: face boxes → "same person" groups ← face-finder
 - **spam-filter**: message → spam or not ← mail-parser
 - **attachment-saver**: attachments → saved file paths ← mail-parser
-- **crash-reporter**: crashes → one report per crash ← process-watchdog
+- **crash-reporter**: crashes → one report per crash ← process-watchdog, log-reader
 - **face-blurrer**: image + face boxes → image with faces blurred ← face-finder
 - **auto-crop**: image + face boxes → crop centred on the people ← face-finder
 - **qr-opener**: QR contents → opens the link or saves the contact ← barcode-reader
