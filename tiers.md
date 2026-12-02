@@ -83,7 +83,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 2
 
 - **duplicate-finder**: files → groups of copies: exact (same contents) or look-alike (images) ← hasher, media-converter
-- **transcriber**: audio → spoken text with times ← media-converter, mic-recorder
+- **transcriber**: audio → spoken text with times, or as a subtitle file (.srt) ← media-converter, mic-recorder
 - **song-identifier**: audio → title + artist ← media-converter, mic-recorder
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
 - **text-embedder**: text → numbers capturing its meaning, for search by meaning ← text-extractor, ocr, mail-parser
@@ -121,9 +121,9 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 ## Tier 4
 
+- **subtitle-burner**: video + subtitles → video with the subtitles in the picture ← transcriber, translator
 - **voice-identifier**: audio, or speaker-splitter's segments → whose voice it is, or who says what with timestamps (enrolled voices only) ← speaker-splitter, media-converter
 - **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, bluetooth, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, expense-log, warranty-tracker
-- **subtitle-maker**: timed text → .srt file ← transcriber, translator
 - **catalog**: file info → one list of all media ← metadata-probe, media-converter, tagger, chapter-maker, music-info
 - **document-index**: text → full-text and by-meaning index of documents ← text-extractor, ocr, text-embedder, tagger
 - **karaoke-maker**: lyrics + spoken times → lyrics timed to the song ← music-info, transcriber
@@ -140,14 +140,13 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **web-gallery**: albums → static web page ← photo-albums
 - **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, dedupe-planner
 - **slideshow-maker**: albums + songs → slideshow video ← photo-albums, music-info
-- **subtitle-burner**: video + subtitles → video with the subtitles in the picture ← subtitle-maker
 - **audiobook-maker**: spoken audio → chaptered audiobook file ← text-to-speech
 - **dubber**: video + translated speech → dubbed video ← text-to-speech, translator
 
 ## Tier 6
 
 - **meeting-follow-up**: action items → drafted emails ← meeting-notes
-- **player**: file + start time → sound and picture ← searcher, subtitle-maker, karaoke-maker
+- **player**: file + start time → sound and picture ← searcher, transcriber, translator, karaoke-maker
 - **playlist-maker**: matches → ordered list ← searcher
 - **related-finder**: item → similar items ← searcher, tagger
 - **search-history**: your searches → past queries ← searcher
