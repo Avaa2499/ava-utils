@@ -139,7 +139,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 5
 
 - **meeting-notes**: spoken text with named speakers → notes with action items ← transcriber, summariser, speaker-splitter, voice-identifier
-- **searcher**: list + your words, or an item ("more like this") → matches ← catalog, document-index
+- **searcher**: list + your words, or an item ("more like this") → matches; keeps a log of past searches ← catalog, document-index
 - **web-gallery**: albums → static web page ← photo-albums
 - **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, dedupe-planner
 - **slideshow-maker**: albums + songs → slideshow video ← photo-albums, music-info
@@ -154,5 +154,4 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 - **meeting-follow-up**: action items → drafted emails ← meeting-notes
 - **playlist-maker**: matches → ordered list ← searcher
-- **search-history**: your searches → past queries ← searcher
 - **random-pick**: matches → one random item ← searcher
