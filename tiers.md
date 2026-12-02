@@ -82,7 +82,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 ## Tier 2
 
-- **duplicate-finder**: hashes → groups of identical files ← hasher
+- **duplicate-finder**: files → groups of copies: exact (same contents) or look-alike (images) ← hasher, media-converter
 - **transcriber**: audio → spoken text with times ← media-converter, mic-recorder
 - **song-identifier**: audio → title + artist ← media-converter, mic-recorder
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
@@ -99,7 +99,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **searchable-pdf**: scanned pdf + text → pdf you can search ← document-converter, ocr
 - **invoice-reader**: text → amount, date, sender ← ocr, text-extractor
 - **palette-maker**: colours → theme file ← colour-picker
-- **similar-image-finder**: previews → groups of look-alike photos ← media-converter
 - **checksum-verifier**: hash + expected hash → match or not ← hasher
 - **subtitle-sync**: subtitles + offset → shifted subtitles ← media-converter
 - **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
@@ -121,7 +120,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
 - **meeting-notes**: spoken text → notes with action items ← transcriber, summariser
-- **best-shot-picker**: look-alike groups + faces → sharpest photo per group ← similar-image-finder, face-finder
+- **best-shot-picker**: look-alike groups + faces → sharpest photo per group ← duplicate-finder, face-finder
 - **album-splitter**: tracks + titles → named songs from one long rip ← loudness-meter, media-converter, song-identifier
 
 ## Tier 4
