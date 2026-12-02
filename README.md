@@ -1,15 +1,16 @@
 # ava-utils
 
-A toolbox of small Rust crates. Each crate does one job: data goes in, other data comes out. Durable and reliable first.
+A toolbox of small modular Rust crates. Each crate does one job: data goes in, other data comes out. Durable and reliable first.
 
 ## Crates
 
 - One job per crate. A crate is a black box, known only by what it takes and what it gives.
-- A crate takes what it is handed. It never fetches its own input.
-- A crate owns its own data and never holds another crate's.
+- A crate runs when input arrives. It never goes looking for it.
+- Each piece of data has one owner: the crate that creates it. Other crates may read it, never keep their own copy.
 - A crate's input comes from the user or another crate. Its output goes to the user or another crate.
 - Never two crates doing the same job. A crate fed a different input is still the same crate.
-- The full list of planned crates is in [tiers.md](tiers.md).
+- Keep crates small, but if two do mostly the same work, merge them or move the shared part into a library crate (shared code, not a tool).
+- The planned crates, what each takes and gives, and what it uses are in [tiers.md](tiers.md). To see it as a map: `python3 tools/crate-map/gen.py tiers.md tools/crate-map/template.html crate-map.html`.
 
 ## Tiers
 
@@ -21,13 +22,13 @@ A toolbox of small Rust crates. Each crate does one job: data goes in, other dat
 
 No circles by default. When one appears, fix it in this order:
 
-1. A crate holds another crate's data: move the data to its owner.
-2. A crate fetches its own input: make it take the input instead.
-3. Two crates are really one job: merge them.
+1. A crate holds another crate's data: move the data to the crate that creates it.
+2. A crate goes looking for its own input: make it run when the input arrives instead.
+3. Two crates do mostly the same work: merge them, or move the shared part into a library crate.
 
 If none of these work, the loop is real feedback (the crate learns from its own results). Then it is allowed as a **feedback arrow**:
 
-- declared, so every loop is visible
+- explicitly declared, so every loop is visible
 - one-way, never waits for an answer
 - fires only when the value changed
 
@@ -37,7 +38,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 - What happened (plays, skips, searches) is kept as records.
 - Each record type has one owner crate, which keeps it in its own file. Only the owner writes; anyone reads.
-- Writing a record never triggers anything. A crate reads records when it starts. Feedback is therefore always a loop across time, never a spiral.
+- Writing a record never triggers anything. A crate reads records when it runs. Feedback is therefore always a loop across time, never a spiral.
 - Sources never read where crates write, and a crate ignores its own output.
 
 ## Open
