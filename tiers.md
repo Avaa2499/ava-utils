@@ -92,7 +92,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **face-grouper**: face boxes → "same person" groups ← face-finder
 - **spam-filter**: message → spam or not ← mail-parser
 - **attachment-saver**: attachments → saved file paths ← mail-parser
-- **silence-cutter**: audio + loudness → silences removed, or one file per track split at them ← loudness-meter
 - **crash-reporter**: crashes → one report per crash ← process-watchdog
 - **face-blurrer**: image + face boxes → image with faces blurred ← face-finder
 - **auto-crop**: image + face boxes → crop centred on the people ← face-finder
@@ -124,7 +123,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
 - **meeting-notes**: spoken text → notes with action items ← transcriber, summariser
 - **best-shot-picker**: look-alike groups + faces → sharpest photo per group ← similar-image-finder, face-finder
-- **album-splitter**: tracks + titles → named songs from one long rip ← silence-cutter, song-identifier
+- **album-splitter**: tracks + titles → named songs from one long rip ← loudness-meter, media-converter, song-identifier
 
 ## Tier 4
 

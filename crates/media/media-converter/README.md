@@ -11,4 +11,5 @@ Turns one image, video or audio file into another: a different format, a differe
   - It can split a file into its streams: the video without sound, each audio track, and each subtitle track (with its timestamps, as .srt) as its own file. It extracts what is there and never fixes timing; that is subtitle-sync's job.
   - A "drop metadata" option writes the copy without GPS location, camera details and other embedded info, for sharing.
   - A "change volume by N dB" option. Normalising is loudness-meter's measurement handed to this option by the wiring; media-converter never calls loudness-meter itself.
+  - Time ranges can also be removed ("keep everything except these ranges") or used as split points (one file per piece). Trimming silences is loudness-meter's silence times handed to this by the wiring.
   - It keeps no cache. A crate that wants previews kept (e.g. catalog) owns and stores them.
