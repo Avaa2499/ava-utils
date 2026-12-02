@@ -52,9 +52,8 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 ## Tier 1
 
-- **metadata-probe**: file → technical facts (length, codec, resolution), photo info (date taken, camera, gps), embedded tags (title, artist, album) ← file-finder, file-watcher, downloader, camera-capture
+- **metadata-probe**: file → real type (from its first bytes), technical facts (length, codec, resolution), photo info (date taken, camera, gps), embedded tags (title, artist, album) ← file-finder, file-watcher, downloader, camera-capture
 - **hasher**: file → content hash ← file-finder, file-watcher
-- **type-detector**: file → real type, read from its content ← file-finder, file-watcher, downloader
 - **audio-extractor**: video → audio file ← file-finder, downloader
 - **subtitle-extractor**: video → subtitle text with times ← file-finder, downloader
 - **scene-splitter**: video → scene start times ← file-finder
@@ -102,7 +101,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **face-grouper**: face boxes → "same person" groups ← face-finder
 - **spam-filter**: message → spam or not ← mail-parser
 - **attachment-saver**: attachments → saved file paths ← mail-parser
-- **broken-file-finder**: file info → files that won't open or have the wrong extension ← metadata-probe, type-detector
+- **broken-file-finder**: file info → files that won't open or have the wrong extension ← metadata-probe
 - **normaliser**: audio + loudness → evened-out audio file ← loudness-meter
 - **silence-cutter**: audio + loudness → silences removed, or one file per track split at them ← loudness-meter
 - **crash-reporter**: crashes → one report per crash ← process-watchdog
