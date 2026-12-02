@@ -108,8 +108,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **subtitle-sync**: subtitles or untimed text + the audio → subtitles timed to the speech ← media-converter, transcriber
 - **translator**: text or subtitles → the same in another language, timings kept; or just which language it is ← transcriber, text-extractor, media-converter, ocr, mail-parser
 - **chapter-maker**: scene times + spoken text → named chapters ← scene-splitter, transcriber
-- **cover-art**: title + artist → album image ← song-identifier
-- **lyrics-fetcher**: title + artist → lyrics ← song-identifier
+- **music-info**: title + artist → album cover, lyrics (time-synced where available) ← song-identifier
 - **tagger**: file info → tags per file ← metadata-probe, keyword-extractor, place-namer, song-identifier
 - **people**: face groups + names you give → named people ← face-grouper
 - **dedupe-planner**: duplicate groups → which copy to keep, by your rules (backups never count) ← duplicate-finder
@@ -125,9 +124,9 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 4
 
 - **subtitle-maker**: timed text → .srt file ← transcriber, translator
-- **catalog**: file info → one list of all media ← metadata-probe, media-converter, tagger, chapter-maker, cover-art
+- **catalog**: file info → one list of all media ← metadata-probe, media-converter, tagger, chapter-maker, music-info
 - **document-index**: text → full-text and by-meaning index of documents ← text-extractor, ocr, text-embedder, tagger
-- **karaoke-maker**: lyrics + spoken times → lyrics timed to the song ← lyrics-fetcher, transcriber
+- **karaoke-maker**: lyrics + spoken times → lyrics timed to the song ← music-info, transcriber
 - **photo-albums**: tags + people + places → albums by person, place, date ← tagger, people, place-namer
 - **mail-digest**: sorted mail → one daily summary ← mail-sorter
 - **text-to-speech**: text → spoken audio file ← summariser, translator
@@ -142,7 +141,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, bluetooth, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, budget-report, warranty-tracker
 - **web-gallery**: albums → static web page ← photo-albums
 - **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, best-shot-picker
-- **slideshow-maker**: albums + songs → slideshow video ← photo-albums, cover-art
+- **slideshow-maker**: albums + songs → slideshow video ← photo-albums, music-info
 - **subtitle-burner**: video + subtitles → video with the subtitles in the picture ← subtitle-maker
 - **audiobook-maker**: spoken audio → chaptered audiobook file ← text-to-speech
 - **dubber**: video + translated speech → dubbed video ← text-to-speech, translator
