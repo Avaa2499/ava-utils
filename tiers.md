@@ -66,16 +66,13 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **focus-tracker**: focused window over time → time spent per app ← window-lister
 - **barcode-reader**: image → barcode or QR contents ← scanner, camera-capture, screen-capturer
 - **colour-picker**: image → main colours ← file-finder, screen-capturer
-- **pdf-splitter**: pdf + pages → smaller pdfs ← file-finder
-- **image-to-pdf**: images → one pdf ← scanner, file-finder
+- **document-converter**: documents → a new document (PDFs split, joined or filled; images into a PDF; one ebook format into another) ← file-finder
 - **media-converter**: image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still, its separate streams, or a copy without metadata) ← file-finder, file-watcher, downloader, camera-capture, screen-capturer
 - **file-mover**: files + action (copy, move, trash, delete) + destination → done; covers backups, importing from a new drive, emptying old trash ← file-finder, usb-watcher, trash-lister
 - **syncer**: folder + another device → kept the same on both ← file-watcher
 - **sharer**: file (including a playlist) → share link ← file-finder
 - **bulk-renamer**: files + pattern or new names → renamed files ← file-finder
 - **watermarker**: image + mark → marked image ← file-finder
-- **pdf-form-filler**: pdf form + values → filled pdf ← file-finder
-- **ebook-converter**: ebook → other ebook format ← file-finder
 - **encryptor**: file + key → encrypted or decrypted file ← file-finder
 - **printer**: file → printed ← file-finder
 - **update-checker**: installed packages → available updates ← package-lister
@@ -102,7 +99,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **face-blurrer**: image + face boxes → image with faces blurred ← face-finder
 - **auto-crop**: image + face boxes → crop centred on the people ← face-finder
 - **qr-opener**: QR contents → opens the link or saves the contact ← barcode-reader
-- **searchable-pdf**: scanned pdf + text → pdf you can search ← image-to-pdf, ocr
+- **searchable-pdf**: scanned pdf + text → pdf you can search ← document-converter, ocr
 - **invoice-reader**: text → amount, date, sender ← ocr, text-extractor
 - **palette-maker**: colours → theme file ← colour-picker
 - **reading-time**: text → minutes to read ← text-extractor
