@@ -85,7 +85,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **duplicate-finder**: hashes → groups of identical files ← hasher
 - **transcriber**: audio → spoken text with times ← media-converter, mic-recorder
 - **song-identifier**: audio → title + artist ← media-converter, mic-recorder
-- **language-detector**: text → language ← text-extractor, ocr, media-converter, mail-parser
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
 - **summariser**: text → short summary ← text-extractor, mail-parser
 - **place-namer**: gps → "Paris, France" ← metadata-probe
@@ -112,7 +111,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 ## Tier 3
 
-- **translator**: text or subtitles + language → the same in another language, timings kept ← language-detector, transcriber, text-extractor, media-converter
+- **translator**: text or subtitles → the same in another language, timings kept; or just which language it is ← transcriber, text-extractor, media-converter, ocr, mail-parser
 - **chapter-maker**: scene times + spoken text → named chapters ← scene-splitter, transcriber
 - **cover-art**: title + artist → album image ← song-identifier
 - **lyrics-fetcher**: title + artist → lyrics ← song-identifier
