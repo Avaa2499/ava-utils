@@ -114,7 +114,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **dedupe-planner**: groups of copies → which one to keep: by your rules for exact copies (backups never count), by quality for look-alike photos ← duplicate-finder, face-finder
 - **storage-report**: sizes + duplicates + what was deleted → what's eating your disk, what was freed ← disk-usage, duplicate-finder, file-mover
 - **mail-sorter**: message → folder ← spam-filter, summariser, keyword-extractor
-- **expense-log**: amounts → running list of spending ← invoice-reader
+- **expense-log**: amounts → running list of spending, totals per month and category ← invoice-reader
 - **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
 - **meeting-notes**: spoken text → notes with action items ← transcriber, summariser
@@ -122,6 +122,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 ## Tier 4
 
+- **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, bluetooth, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, expense-log, warranty-tracker
 - **subtitle-maker**: timed text → .srt file ← transcriber, translator
 - **catalog**: file info → one list of all media ← metadata-probe, media-converter, tagger, chapter-maker, music-info
 - **document-index**: text → full-text and by-meaning index of documents ← text-extractor, ocr, text-embedder, tagger
@@ -130,14 +131,12 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **mail-digest**: sorted mail → one daily summary ← mail-sorter
 - **text-to-speech**: text → spoken audio file ← summariser, translator
 - **flashcard-maker**: translated subtitles → language flashcards ← translator
-- **budget-report**: spending → month totals per category ← expense-log
 - **tax-pack**: a year of invoices + spending → one folder and a summary ← invoice-reader, expense-log
 - **meeting-follow-up**: action items → drafted emails ← meeting-notes
 
 ## Tier 5
 
 - **searcher**: list + your words → matches ← catalog, document-index
-- **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, bluetooth, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, budget-report, warranty-tracker
 - **web-gallery**: albums → static web page ← photo-albums
 - **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, dedupe-planner
 - **slideshow-maker**: albums + songs → slideshow video ← photo-albums, music-info
