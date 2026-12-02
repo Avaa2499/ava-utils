@@ -99,13 +99,13 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **searchable-pdf**: scanned pdf + text → pdf you can search ← document-converter, ocr
 - **invoice-reader**: text → amount, date, sender ← ocr, text-extractor
 - **palette-maker**: colours → theme file ← colour-picker
-- **subtitle-sync**: subtitles + offset → shifted subtitles ← media-converter
 - **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
 - **secret-finder**: text → passwords and API keys left in files ← text-extractor
 - **updater**: available updates (you confirm) → installed ← update-checker
 
 ## Tier 3
 
+- **subtitle-sync**: subtitles or untimed text + the audio → subtitles timed to the speech ← media-converter, transcriber
 - **translator**: text or subtitles → the same in another language, timings kept; or just which language it is ← transcriber, text-extractor, media-converter, ocr, mail-parser
 - **chapter-maker**: scene times + spoken text → named chapters ← scene-splitter, transcriber
 - **cover-art**: title + artist → album image ← song-identifier
