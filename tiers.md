@@ -114,7 +114,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **dedupe-planner**: groups of copies → which one to keep: by your rules for exact copies (backups never count), by quality for look-alike photos ← duplicate-finder, face-finder
 - **storage-report**: sizes + duplicates + what was deleted → what's eating your disk, what was freed ← disk-usage, duplicate-finder, file-mover
 - **mail-sorter**: message → folder ← spam-filter, summariser, keyword-extractor
-- **expense-log**: amounts → running list of spending, totals per month and category ← invoice-reader
+- **expense-log**: amounts → running list of spending, totals per category over any date range, receipt files for a range ← invoice-reader
 - **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
 - **album-splitter**: tracks + titles → named songs from one long rip ← loudness-meter, media-converter, song-identifier
@@ -130,7 +130,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **photo-albums**: tags + people + places → albums by person, place, date ← tagger, people, place-namer
 - **text-to-speech**: text → spoken audio file ← summariser, translator
 - **flashcard-maker**: translated subtitles → language flashcards ← translator
-- **tax-pack**: a year of invoices + spending → one folder and a summary ← invoice-reader, expense-log
 
 ## Tier 5
 
