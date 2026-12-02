@@ -92,7 +92,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **face-grouper**: face boxes → "same person" groups ← face-finder
 - **spam-filter**: message → spam or not ← mail-parser
 - **attachment-saver**: attachments → saved file paths ← mail-parser
-- **broken-file-finder**: file info → files that won't open or have the wrong extension ← metadata-probe
 - **normaliser**: audio + loudness → evened-out audio file ← loudness-meter
 - **silence-cutter**: audio + loudness → silences removed, or one file per track split at them ← loudness-meter
 - **crash-reporter**: crashes → one report per crash ← process-watchdog
