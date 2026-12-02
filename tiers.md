@@ -111,14 +111,13 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **music-info**: title + artist → album cover, lyrics (time-synced where available) ← song-identifier
 - **tagger**: file info → tags per file ← metadata-probe, keyword-extractor, place-namer, song-identifier
 - **people**: face groups + names you give → named people ← face-grouper
-- **dedupe-planner**: duplicate groups → which copy to keep, by your rules (backups never count) ← duplicate-finder
+- **dedupe-planner**: groups of copies → which one to keep: by your rules for exact copies (backups never count), by quality for look-alike photos ← duplicate-finder, face-finder
 - **storage-report**: sizes + duplicates + what was deleted → what's eating your disk, what was freed ← disk-usage, duplicate-finder, file-mover
 - **mail-sorter**: message → folder ← spam-filter, summariser, keyword-extractor
 - **expense-log**: amounts → running list of spending ← invoice-reader
 - **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
 - **meeting-notes**: spoken text → notes with action items ← transcriber, summariser
-- **best-shot-picker**: look-alike groups + faces → sharpest photo per group ← duplicate-finder, face-finder
 - **album-splitter**: tracks + titles → named songs from one long rip ← loudness-meter, media-converter, song-identifier
 
 ## Tier 4
@@ -140,7 +139,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **searcher**: list + your words → matches ← catalog, document-index
 - **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, bluetooth, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, budget-report, warranty-tracker
 - **web-gallery**: albums → static web page ← photo-albums
-- **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, best-shot-picker
+- **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, dedupe-planner
 - **slideshow-maker**: albums + songs → slideshow video ← photo-albums, music-info
 - **subtitle-burner**: video + subtitles → video with the subtitles in the picture ← subtitle-maker
 - **audiobook-maker**: spoken audio → chaptered audiobook file ← text-to-speech
