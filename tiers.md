@@ -24,7 +24,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **web-searcher**: words → web results
 - **system-sensor**: nothing → cpu, memory, temperature
 - **disk-usage**: folder → size of every folder, biggest first
-- **clock**: nothing → current time, ticks at set times
+- **clock**: schedules → ticks at set times; lists every timer with its last result
 - **bookmark-reader**: browser profile → bookmarks
 - **usb-watcher**: nothing → drives plugged in or out
 - **network-sensor**: nothing → connection up or down, speed
@@ -46,7 +46,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **public-ip**: nothing → your public address
 - **firmware-lister**: nothing → devices and their firmware versions
 - **trash-lister**: nothing → files in the trash and when they were deleted
-- **timer-lister**: nothing → scheduled timers and their last result
 - **recent-files**: nothing → recently opened files
 - **audio-control**: level or device → volume set, output switched
 - **power-control**: action → sleep, shut down, restart
@@ -89,7 +88,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **encryptor**: file + key → encrypted or decrypted file ← file-finder
 - **printer**: file → printed ← file-finder
 - **update-checker**: installed packages → available updates ← package-lister
-- **timer-checker**: timers → the ones that failed last run ← timer-lister
 - **display-control**: screens + layout or brightness → applied; saved layouts to switch between ← monitor-lister
 - **font-sheet**: fonts → one sample page per font ← font-lister
 - **wifi-channel-picker**: nearby networks → least crowded channel ← wifi-scanner
