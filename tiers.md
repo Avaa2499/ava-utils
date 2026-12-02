@@ -36,7 +36,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **git-reader**: repo folder → commits, branches, changes
 - **package-lister**: nothing → installed packages and versions
 - **log-reader**: nothing → system log lines
-- **bluetooth-lister**: nothing → paired and nearby devices
+- **bluetooth**: nothing → paired and nearby devices, connected or not, battery level
 - **monitor-lister**: nothing → connected screens, resolution, position
 - **font-lister**: nothing → installed fonts
 - **drive-health-reader**: nothing → each drive's health readings
@@ -90,7 +90,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **printer**: file → printed ← file-finder
 - **update-checker**: installed packages → available updates ← package-lister
 - **timer-checker**: timers → the ones that failed last run ← timer-lister
-- **bluetooth-battery**: paired devices → headphone, mouse, controller charge ← bluetooth-lister
 - **display-control**: screens + layout or brightness → applied; saved layouts to switch between ← monitor-lister
 - **font-sheet**: fonts → one sample page per font ← font-lister
 - **wifi-channel-picker**: nearby networks → least crowded channel ← wifi-scanner
@@ -160,7 +159,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 5
 
 - **searcher**: list + your words → matches ← catalog, document-index
-- **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, budget-report, warranty-tracker
+- **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, bluetooth, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, budget-report, warranty-tracker
 - **web-gallery**: albums → static web page ← photo-albums
 - **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, best-shot-picker
 - **slideshow-maker**: albums + songs → slideshow video ← photo-albums, cover-art
