@@ -146,8 +146,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **audiobook-maker**: spoken audio → chaptered audiobook file ← text-to-speech
 - **dubber**: video + translated speech → dubbed video ← text-to-speech, translator
 - **notifier**: signals → desktop pop-up, including what's playing now ← threshold-watcher, update-checker, crash-reporter, summariser, player
-- **recommender**: log + list → suggestions ← playback-log, catalog
-- **unwatched-finder**: list + log → things you own but never played ← catalog, playback-log
+- **recommender**: log + list → suggestions, or things you own but never played ← playback-log, catalog
 
 ## Tier 6
 
