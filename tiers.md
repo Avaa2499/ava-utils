@@ -160,7 +160,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 5
 
 - **searcher**: list + your words → matches ← catalog, document-index
-- **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, budget-report, warranty-tracker
+- **threshold-watcher**: readings + your rules → signals ("battery under 10%", "cert expires in 30 days", "over budget", "meeting starts now") ← clock, calendar, todo-list, system-sensor, network-sensor, battery-sensor, weather-fetcher, drive-health-reader, key-lister, cert-fetcher, public-ip, firmware-lister, budget-report, warranty-tracker
 - **web-gallery**: albums → static web page ← photo-albums
 - **photo-book-maker**: albums + best shots → printable pdf ← photo-albums, best-shot-picker
 - **slideshow-maker**: albums + songs → slideshow video ← photo-albums, cover-art
