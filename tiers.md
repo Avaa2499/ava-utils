@@ -79,6 +79,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **display-control**: screens + layout or brightness → applied; saved layouts to switch between ← monitor-lister
 - **font-sheet**: fonts → one sample page per font ← font-lister
 - **wifi-channel-picker**: nearby networks → least crowded channel ← wifi-scanner
+- **player**: file + start time (+ subtitles or lyrics if handed) → sound and picture ← file-finder
 
 ## Tier 2
 
@@ -102,6 +103,8 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
 - **secret-finder**: text → passwords and API keys left in files ← text-extractor
 - **updater**: available updates (you confirm) → installed ← update-checker
+- **playback-log**: what the player did → what you played, when, how far, where you skipped ← player
+- **visualiser**: sound → moving visuals ← player
 
 ## Tier 3
 
@@ -118,6 +121,9 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
 - **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
 - **album-splitter**: tracks + titles → named songs from one long rip ← loudness-meter, media-converter, song-identifier
+- **skip-tracker**: log → songs you always skip, suggested playlist removals ← playback-log
+- **history-report**: plays + app time → most played, hours per week, yearly review, habits, "on this day" ← playback-log, focus-tracker
+- **scrobbler**: plays → sent to a listening-log service ← playback-log
 
 ## Tier 4
 
@@ -139,27 +145,15 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **slideshow-maker**: albums + songs → slideshow video ← photo-albums, music-info
 - **audiobook-maker**: spoken audio → chaptered audiobook file ← text-to-speech
 - **dubber**: video + translated speech → dubbed video ← text-to-speech, translator
+- **notifier**: signals → desktop pop-up, including what's playing now ← threshold-watcher, update-checker, crash-reporter, summariser, player
+- **recommender**: log + list → suggestions ← playback-log, catalog
+- **continue-watching**: log + list → unfinished items with resume times ← playback-log, catalog
+- **unwatched-finder**: list + log → things you own but never played ← catalog, playback-log
 
 ## Tier 6
 
 - **meeting-follow-up**: action items → drafted emails ← meeting-notes
-- **player**: file + start time → sound and picture ← searcher, transcriber, translator, karaoke-maker
 - **playlist-maker**: matches → ordered list ← searcher
 - **related-finder**: item → similar items ← searcher, tagger
 - **search-history**: your searches → past queries ← searcher
 - **random-pick**: matches → one random item ← searcher
-
-## Tier 7
-
-- **playback-log**: what the player did → what you played, when, how far, where you skipped ← player
-- **notifier**: signals → desktop pop-up, including what's playing now ← threshold-watcher, update-checker, crash-reporter, summariser, player
-- **visualiser**: sound → moving visuals ← player
-
-## Tier 8
-
-- **recommender**: log + list → suggestions ← playback-log, catalog
-- **continue-watching**: log + list → unfinished items with resume times ← playback-log, catalog
-- **unwatched-finder**: list + log → things you own but never played ← catalog, playback-log
-- **skip-tracker**: log → songs you always skip, suggested playlist removals ← playback-log
-- **history-report**: plays + app time → most played, hours per week, yearly review, habits, "on this day" ← playback-log, focus-tracker
-- **scrobbler**: plays → sent to a listening-log service ← playback-log
