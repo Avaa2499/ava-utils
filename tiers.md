@@ -54,7 +54,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 - **metadata-probe**: file → technical facts (length, codec, resolution), photo info (date taken, camera, gps), embedded tags (title, artist, album) ← file-finder, file-watcher, downloader, camera-capture
 - **hasher**: file → content hash ← file-finder, file-watcher
-- **thumbnailer**: image or video + size → smaller image (a frame, for video) ← file-finder, file-watcher, camera-capture, screen-capturer
 - **type-detector**: file → real type, read from its content ← file-finder, file-watcher, downloader
 - **audio-extractor**: video → audio file ← file-finder, downloader
 - **subtitle-extractor**: video → subtitle text with times ← file-finder, downloader
@@ -75,7 +74,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **metadata-stripper**: file → same file without gps and camera info ← file-finder, camera-capture
 - **pdf-splitter**: pdf + pages → smaller pdfs ← file-finder
 - **image-to-pdf**: images → one pdf ← scanner, file-finder
-- **transcoder**: file + format, optional start/end → new file (any format including gif, or a short clip) ← file-finder
+- **media-converter**: image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still) ← file-finder, file-watcher, camera-capture, screen-capturer
 - **compressor**: files → archive file ← file-finder
 - **file-mover**: files + action (copy, move, trash, delete) + destination → done; covers backups, importing from a new drive, emptying old trash ← file-finder, usb-watcher, trash-lister
 - **syncer**: folder + another device → kept the same on both ← file-watcher
@@ -114,7 +113,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **invoice-reader**: text → amount, date, sender ← ocr, text-extractor
 - **palette-maker**: colours → theme file ← colour-picker
 - **reading-time**: text → minutes to read ← text-extractor
-- **similar-image-finder**: previews → groups of look-alike photos ← thumbnailer
+- **similar-image-finder**: previews → groups of look-alike photos ← media-converter
 - **checksum-verifier**: hash + expected hash → match or not ← hasher
 - **subtitle-sync**: subtitles + offset → shifted subtitles ← subtitle-extractor
 - **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
@@ -142,7 +141,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 4
 
 - **subtitle-maker**: timed text → .srt file ← transcriber, translator
-- **catalog**: file info → one list of all media ← metadata-probe, thumbnailer, tagger, chapter-maker, cover-art
+- **catalog**: file info → one list of all media ← metadata-probe, media-converter, tagger, chapter-maker, cover-art
 - **document-index**: text → full-text index of documents ← text-extractor, ocr, keyword-extractor, tagger
 - **karaoke-maker**: lyrics + spoken times → lyrics timed to the song ← lyrics-fetcher, transcriber
 - **photo-albums**: tags + people + places → albums by person, place, date ← tagger, people, place-namer
