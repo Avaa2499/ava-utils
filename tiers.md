@@ -84,7 +84,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 - **duplicate-finder**: hashes → groups of identical files ← hasher
 - **transcriber**: audio → spoken text with times ← media-converter, mic-recorder
-- **song-identifier**: audio → title + artist ← media-converter
+- **song-identifier**: audio → title + artist ← media-converter, mic-recorder
 - **language-detector**: text → language ← text-extractor, ocr, media-converter, mail-parser
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
 - **summariser**: text → short summary ← text-extractor, mail-parser
