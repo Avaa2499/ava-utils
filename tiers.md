@@ -1,8 +1,8 @@
-# Module tiers
+# Crate tiers
 
-Each module: what goes in → what comes out. `←` lists the modules whose output it uses.
-A module's tier is one below the deepest module it uses, so every arrow points down. No circles.
-A module that takes a plain input (a file, a list of files, some text) lists only its usual sources. Anything that produces the same kind of input can be handed to it, e.g. names from invoice-reader into bulk-renamer.
+Each crate: what goes in → what comes out. `←` lists the crates whose output it uses.
+A crate's tier is one below the deepest crate it uses, so every arrow points down. No circles.
+A crate that takes a plain input (a file, a list of files, some text) lists only its usual sources. Anything that produces the same kind of input can be handed to it, e.g. names from invoice-reader into bulk-renamer.
 
 ## Tier 0: needs nothing but you or the machine
 
