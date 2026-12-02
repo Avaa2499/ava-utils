@@ -52,14 +52,13 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 ## Tier 1
 
-- **media-probe**: file → length, codec, resolution ← file-finder, file-watcher, downloader, camera-capture
+- **metadata-probe**: file → technical facts (length, codec, resolution), photo info (date taken, camera, gps), embedded tags (title, artist, album) ← file-finder, file-watcher, downloader, camera-capture
 - **hasher**: file → content hash ← file-finder, file-watcher
 - **thumbnailer**: image or video + size → smaller image (a frame, for video) ← file-finder, file-watcher, camera-capture, screen-capturer
 - **type-detector**: file → real type, read from its content ← file-finder, file-watcher, downloader
 - **audio-extractor**: video → audio file ← file-finder, downloader
 - **subtitle-extractor**: video → subtitle text with times ← file-finder, downloader
 - **scene-splitter**: video → scene start times ← file-finder
-- **exif-reader**: photo → date taken, camera, gps ← file-finder, camera-capture
 - **face-finder**: image → face boxes ← file-finder, camera-capture, screen-capturer
 - **ocr**: image → text ← scanner, screen-capturer, clipboard
 - **text-extractor**: pdf/docx/html → plain text ← file-finder, downloader
@@ -100,11 +99,11 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **language-detector**: text → language ← text-extractor, ocr, subtitle-extractor, mail-parser
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
 - **summariser**: text → short summary ← text-extractor, mail-parser
-- **place-namer**: gps → "Paris, France" ← exif-reader
+- **place-namer**: gps → "Paris, France" ← metadata-probe
 - **face-grouper**: face boxes → "same person" groups ← face-finder
 - **spam-filter**: message → spam or not ← mail-parser
 - **attachment-saver**: attachments → saved file paths ← mail-parser
-- **broken-file-finder**: file info → files that won't open or have the wrong extension ← media-probe, type-detector
+- **broken-file-finder**: file info → files that won't open or have the wrong extension ← metadata-probe, type-detector
 - **normaliser**: audio + loudness → evened-out audio file ← loudness-meter
 - **silence-cutter**: audio + loudness → silences removed, or one file per track split at them ← loudness-meter
 - **crash-reporter**: crashes → one report per crash ← process-watchdog
@@ -118,7 +117,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **similar-image-finder**: previews → groups of look-alike photos ← thumbnailer
 - **checksum-verifier**: hash + expected hash → match or not ← hasher
 - **subtitle-sync**: subtitles + offset → shifted subtitles ← subtitle-extractor
-- **photo-date-fixer**: photo dates → corrected file dates ← exif-reader
+- **photo-date-fixer**: photo dates → corrected file dates ← metadata-probe
 - **secret-finder**: text → passwords and API keys left in files ← text-extractor
 - **updater**: available updates (you confirm) → installed ← update-checker
 
@@ -128,7 +127,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **chapter-maker**: scene times + spoken text → named chapters ← scene-splitter, transcriber
 - **cover-art**: title + artist → album image ← song-identifier
 - **lyrics-fetcher**: title + artist → lyrics ← song-identifier
-- **tagger**: file info → tags per file ← media-probe, exif-reader, keyword-extractor, place-namer, song-identifier
+- **tagger**: file info → tags per file ← metadata-probe, keyword-extractor, place-namer, song-identifier
 - **people**: face groups + names you give → named people ← face-grouper
 - **dedupe-planner**: duplicate groups → which copy to keep, by your rules (backups never count) ← duplicate-finder
 - **storage-report**: sizes + duplicates + what was deleted → what's eating your disk, what was freed ← disk-usage, duplicate-finder, file-mover
@@ -143,7 +142,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 4
 
 - **subtitle-maker**: timed text → .srt file ← transcriber, translator
-- **catalog**: file info → one list of all media ← media-probe, thumbnailer, tagger, chapter-maker, cover-art
+- **catalog**: file info → one list of all media ← metadata-probe, thumbnailer, tagger, chapter-maker, cover-art
 - **document-index**: text → full-text index of documents ← text-extractor, ocr, keyword-extractor, tagger
 - **karaoke-maker**: lyrics + spoken times → lyrics timed to the song ← lyrics-fetcher, transcriber
 - **photo-albums**: tags + people + places → albums by person, place, date ← tagger, people, place-namer
