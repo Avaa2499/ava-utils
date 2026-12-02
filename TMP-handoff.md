@@ -23,7 +23,27 @@ README.md is still the source of truth for the design. This file covers the hist
 - Commit after every small change and push after every commit (pull with rebase first). Never batch.
 - When discussing ideas, talk about the idea, not the code, unless she asks for code.
 - Research: search general concepts first, not specific products. She said "stop searching for specific stuff, search for more generalised stuff."
-- Never scan all of `$HOME`. No `pkill -f`. Nothing that opens a browser. Keep API keys and their paths out of the repo. `/tmp` gets wiped overnight, so anything durable goes in the repo.
+- Never scan all of `$HOME`. No `pkill -f`. Nothing that opens a browser. `/tmp` gets wiped overnight, so anything durable goes in the repo.
+
+## 2b. How the design came about (earlier in the session, in order)
+
+1. Ava came back after a long break. The old crates (`crates/ava-utils-*`, e.g. ava-utils-toy) were from the old design.
+2. Her worry: Rust doesn't allow circular crate dependencies, the idea seemed to need them, and every module was meant to be fully independent and clean. She asked to talk about ideas, not code.
+3. Her model: **each module is a box. Data in, other data out. Each talks only to the user or another module.** "Modules" were later renamed **crates**.
+4. Claude built a dependency tree, starting from 5 hypothetical modules and adding more in rounds. The one apparent circle (play history ↔ catalog) was fixed by asking who owns the data: play data belongs in play history, not the catalog. Ava: "so there isn't a circular dependency."
+5. Ava's insight: **tiers.** Tier 0 to tier 8, and each module depends only on tiers above it. This prevents circles permanently, and she argued that functionally any software can be built this way.
+6. Ava's idea for recommender: remember what was suggested and tell both the player and the history at the same time, so there's no circle.
+7. A zero-context subagent reviewed for circles. Ava asked whether its findings were real. Mostly not (thumbnails obviously ignore their own output, backups obviously aren't duplicates).
+8. Log filter vs crash reporter: Ava said they stay separate. crash-reporter was then fixed to read process-watchdog (and later log-reader too).
+9. Duplicates/gaps review: 183 modules were cut to 162 by merging duplicates ("the same tool fed a different input is the same crate"). Ava said "fix all apart from 1". Gap 1, **the wiring** (what hands output to the next crate), was left open and is still open.
+10. Docs: the old README and todo.txt were deleted, a new short README was written, CLAUDE.md and AGENTS.md point only to the README, and agents.txt was deleted. Ava tweaked the README, Claude evaluated the tweaks, and they were applied.
+11. Circles discussion: can they be fully prevented? Among crates, yes. Real learning needs feedback, though. Ava proposed a central hub/database. It was rejected as a single point of failure that also hides loops. She then proposed embracing circles as a graph. The outcome: **no circles by default; when one is truly needed, a declared one-way feedback arrow, or records read across time.** Hidden loops through files are prevented because sources never read where crates write and a crate ignores its own output.
+12. Map: Ava wanted to see who depends on whom, so `tools/crate-map` was built (moved out of /tmp).
+13. Folder layout: Ava worried a flat `crates/` would get cluttered, so crates are **grouped by the data they work on**. Each confirmed crate gets a folder with a README describing it (not an empty folder or `.gitkeep`).
+14. file-finder is used by many crates, which Ava flagged as sounding like a single point of failure. It isn't, because of the plain-input rule (anything can hand a crate a list of paths). The real shared risk is the path-list format, so keep it simple and frozen.
+15. Ava's question during media-converter: future realtime translation of screen text and audio. Does it belong in media-converter, and how do subtitles stay synced when a track has no timestamps? Answer: subtitle-sync (timing to the speech via transcriber); live translation is a future `crates/live/` group. Parked.
+16. Encryption discussion: why no home-made crypto, why RSA isn't used for bulk encryption (it's slow and only used to wrap keys), and why "random" must come from the kernel RNG. Ava settled on "encrypter" with standard formats.
+17. Ava asked whether the one-by-one walkthrough was worth it and how many were left. Answer: none were left (scrobbler was the last).
 
 ## 3. Design rules (summary; README.md has the full text)
 
@@ -103,13 +123,42 @@ scanner, rss-reader, bookmark-reader, battery-sensor, window-lister, monitor-lis
 - A **helper library crate** (Ava's "threads helper" idea) starts crates, gives each a mailbox, restarts crashed ones, delivers messages, and later forwards to other devices. It doesn't have a name yet.
 
 ### Still to decide
-1. **Default A or B.** A: everything starts as threads, and the watchdog moves misbehaving crates out. B (Claude's recommendation): C-code crates start in their own process from day one, everything else as threads.
+1. **Default A or B.** A: everything starts as threads, and the watchdog moves misbehaving crates out. B (Claude's recommendation): C-code crates start in their own process from day one, everything else as threads. Because placement is a config setting, the default can be changed at any time without touching crate code, including setting every crate to its own process.
 2. **Ava's "crash helper" crate idea:** it views per-crate resources and moves crates to their own process. Claude pointed out it overlaps process-watchdog and crash-reporter ("never two crates doing the same job") and suggested extending those two instead. Ava hasn't answered.
 3. **Who starts crates:** our own small launcher (not in the message path), or "the sender starts the crate if it's not running" (no launcher at all; needs a single-instance lock per crate).
 4. **Transport:** local sockets (Unix sockets / Windows named pipes; the `interprocess` crate covers both), folder inboxes (most durable: messages survive crashes and reboots), localhost TCP (needs a token), or ZeroMQ (brokerless, but a C library). A broker (NATS/MQTT) was rejected as a hub.
 5. Message format: not discussed yet.
 6. Whether idle crates stay running or start on demand.
 7. clock's README relies on systemd timers. It conflicts with "no systemd" and needs revisiting.
+
+### How the run-and-talk discussion went (in order)
+1. Ava asked how crates should talk, with phone/Windows/Mac in mind. Claude first suggested crates as libraries plus one host per device.
+2. Ava suggested **one thread per crate plus a threads helper crate**. Claude tested threads (section 7) and called it the actor model.
+3. Ava: one executable with add-ons is a single point of failure. Claude listed options (systemd socket activation, D-Bus, run-once CLI, broker, threads) and admitted thread-per-crate *is* one executable.
+4. Ava ruled out systemd and D-Bus. Claude proposed direct local sockets plus a tiny launcher that isn't in the message path and starts at login via desktop autostart.
+5. Ava asked for alternatives. Claude split the question into "how messages move" (sockets, folder inboxes, localhost TCP, ZeroMQ, broker) and "who starts crates" (launcher, sender starts it, run-once, OS service managers), and recommended folder inboxes plus sender-starts as the most durable pairing.
+6. Ava asked for general research instead of specific products. Claude found the classic styles and orchestration vs choreography.
+7. Ava: peer-to-peer is what she wants.
+8. Ava asked about the overhead of one program per crate vs one program for many, and what exactly a process contains. Claude measured it (section 7).
+9. Ava asked why about 120 kB per crate when the README is tiny. Answer: memory comes in 4 kB pages, every process needs private copies of each library's variables plus a stack and runtime state, and code is shared only between processes of the same program file.
+10. Ava understood the code-duplication point correctly: 88 separate program files load 88 copies of the std routines, while one program file loads them once.
+11. Option 2 (one program file, a process per crate) vs option 3 (one process, a thread per crate): code costs the same; the difference is about 120 kB vs about 14 kB private memory per crate, an OS-enforced wall vs none, a crash killing one crate vs all, restarting one crate vs all, and socket copies (µs) vs passing a pointer (ns).
+12. Ava doesn't want roughly 10× memory just for durability, and asked whether both could be config-switchable. Yes: the helper library has two delivery modes (in-memory channel or local socket), messages are packed into bytes in both modes so they behave the same, and crates never share memory.
+13. Ava's rule: **only-Rust crates in the shared process, anything else in its own process.** Claude agreed and said "include both": the automatic scan plus a manual override.
+14. Ava proposed a **crash-helper crate** (default everything to threads, view who uses the most, move crates to their own process). This is where the discussion stopped (see "Still to decide").
+
+### Placement criteria for "own process"
+1. It uses C or C++ underneath (ffmpeg in media-converter, Tesseract in ocr, whisper.cpp in transcriber, GPU drivers). A hard crash there can't be contained by a thread.
+2. It can use huge amounts of memory (AI models). When the machine runs out of memory Linux kills the biggest process, which would be the shared one.
+3. It has actually crashed (crash-reporter tells you), so a config line moves it.
+Everything else is pure Rust: a bug is a panic, and a panic stays in its thread (tested).
+
+### Downsides of the hybrid (as told to Ava)
+1. Two delivery modes to build and test; a bug can show up in only one mode.
+2. The shared process is still one failure point for all thread-crates (hidden C crash, running out of memory, a force-quit).
+3. "Only Rust" is hard to tell by eye, because many Rust libraries hide C (`-sys` crates). Fix: install scans the dependencies and places crates automatically.
+4. Harder to see per-crate usage: `top` shows one process. Threads can be named.
+5. A pure-Rust crate loading a big model would land in the shared process (the memory gap in Ava's rule). Fix: the config override.
 
 ### Architecture styles researched (general search)
 Pipes and filters, event-driven/pub-sub, message passing (actors), request/response, blackboard (rejected: central store = SPOF and bottleneck), peer-to-peer. Orchestration vs choreography: Microsoft's guidance says a central orchestrator can become a SPOF.
@@ -147,7 +196,6 @@ Pipes and filters, event-driven/pub-sub, message passing (actors), request/respo
 - **Live translation** (screen text and audio) would be a future `crates/live/` group. Discussed with subtitle timing. Parked.
 - **Reading speed:** Ava wants text-extractor's reading time to learn her real reading speed over time. Parked (it would be feedback across time).
 - **Wiring layer design:** still open (see section 6).
-- **API keys:** found during the secret-finder discussion. One key file in her home folder is world-readable, and `chmod 600` was suggested. **Not done.** Paths are deliberately not written here.
 - **Machine facts checked:** Fedora 44, KDE Plasma on Wayland, wired Ethernet, static IP, no battery, no printer, inotify max_user_watches = 552577, systemd 259, dbus-broker active.
 - **Moving the session:** `/remote-control` continues this session from the web or phone, but the PC must stay on. `/teleport` pulls a web session *into* the terminal. A fresh cloud session at claude.ai/code only sees the repo, which is why this file exists.
 
