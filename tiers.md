@@ -59,8 +59,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **ocr**: image → text ← scanner, screen-capturer, clipboard
 - **text-extractor**: pdf/docx/html → plain text ← file-finder, downloader
 - **loudness-meter**: audio → loudness ← file-finder, mic-recorder
-- **archive-lister**: zip/tar → list of files inside ← file-finder
-- **extractor**: zip/tar → unpacked files ← file-finder, downloader
+- **compression**: archive, or files → list of what's inside, unpacked files, or a new archive (zip, tar, 7z, zst) ← file-finder, downloader
 - **mail-parser**: raw message → sender, subject, body, attachments ← mail-fetcher
 - **link-checker**: links → dead links ← bookmark-reader, rss-reader
 - **process-watchdog**: programs + readings → "X crashed" or "X is using too much" ← process-lister, system-sensor
@@ -72,7 +71,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **pdf-splitter**: pdf + pages → smaller pdfs ← file-finder
 - **image-to-pdf**: images → one pdf ← scanner, file-finder
 - **media-converter**: image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still, or its separate streams) ← file-finder, file-watcher, downloader, camera-capture, screen-capturer
-- **compressor**: files → archive file ← file-finder
 - **file-mover**: files + action (copy, move, trash, delete) + destination → done; covers backups, importing from a new drive, emptying old trash ← file-finder, usb-watcher, trash-lister
 - **syncer**: folder + another device → kept the same on both ← file-watcher
 - **sharer**: file (including a playlist) → share link ← file-finder
