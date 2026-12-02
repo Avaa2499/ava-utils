@@ -54,7 +54,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 
 - **metadata-probe**: file → real type (from its first bytes), technical facts (length, codec, resolution), photo info (date taken, camera, gps), embedded tags (title, artist, album) ← file-finder, file-watcher, downloader, camera-capture
 - **hasher**: file → content hash ← file-finder, file-watcher
-- **audio-extractor**: video → audio file ← file-finder, downloader
 - **subtitle-extractor**: video → subtitle text with times ← file-finder, downloader
 - **scene-splitter**: video → scene start times ← file-finder
 - **face-finder**: image → face boxes ← file-finder, camera-capture, screen-capturer
@@ -73,7 +72,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **metadata-stripper**: file → same file without gps and camera info ← file-finder, camera-capture
 - **pdf-splitter**: pdf + pages → smaller pdfs ← file-finder
 - **image-to-pdf**: images → one pdf ← scanner, file-finder
-- **media-converter**: image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still) ← file-finder, file-watcher, camera-capture, screen-capturer
+- **media-converter**: image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still, or its separate streams) ← file-finder, file-watcher, downloader, camera-capture, screen-capturer
 - **compressor**: files → archive file ← file-finder
 - **file-mover**: files + action (copy, move, trash, delete) + destination → done; covers backups, importing from a new drive, emptying old trash ← file-finder, usb-watcher, trash-lister
 - **syncer**: folder + another device → kept the same on both ← file-watcher
@@ -92,8 +91,8 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 2
 
 - **duplicate-finder**: hashes → groups of identical files ← hasher
-- **transcriber**: audio → spoken text with times ← audio-extractor, mic-recorder
-- **song-identifier**: audio → title + artist ← audio-extractor, file-finder
+- **transcriber**: audio → spoken text with times ← media-converter, mic-recorder
+- **song-identifier**: audio → title + artist ← media-converter
 - **language-detector**: text → language ← text-extractor, ocr, subtitle-extractor, mail-parser
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
 - **summariser**: text → short summary ← text-extractor, mail-parser
@@ -132,7 +131,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **mail-sorter**: message → folder ← spam-filter, summariser, keyword-extractor
 - **expense-log**: amounts → running list of spending ← invoice-reader
 - **warranty-tracker**: receipts → product + warranty end date ← invoice-reader
-- **speaker-splitter**: spoken text + audio → who said what ← transcriber, audio-extractor
+- **speaker-splitter**: spoken text + audio → who said what ← transcriber, media-converter
 - **meeting-notes**: spoken text → notes with action items ← transcriber, summariser
 - **best-shot-picker**: look-alike groups + faces → sharpest photo per group ← similar-image-finder, face-finder
 - **album-splitter**: tracks + titles → named songs from one long rip ← silence-cutter, song-identifier
