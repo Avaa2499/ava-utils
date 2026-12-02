@@ -87,7 +87,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **song-identifier**: audio → title + artist ← media-converter, mic-recorder
 - **keyword-extractor**: text → key words ← text-extractor, ocr, mail-parser
 - **text-embedder**: text → numbers capturing its meaning, for search by meaning ← text-extractor, ocr, mail-parser
-- **summariser**: text → short summary ← text-extractor, mail-parser
+- **summariser**: text, or many texts → short summary, or one digest grouped by label ← text-extractor, mail-parser
 - **place-namer**: gps → "Paris, France" ← metadata-probe
 - **face-grouper**: face boxes → "same person" groups ← face-finder
 - **spam-filter**: message → spam or not ← mail-parser
@@ -128,7 +128,6 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **document-index**: text → full-text and by-meaning index of documents ← text-extractor, ocr, text-embedder, tagger
 - **karaoke-maker**: lyrics + spoken times → lyrics timed to the song ← music-info, transcriber
 - **photo-albums**: tags + people + places → albums by person, place, date ← tagger, people, place-namer
-- **mail-digest**: sorted mail → one daily summary ← mail-sorter
 - **text-to-speech**: text → spoken audio file ← summariser, translator
 - **flashcard-maker**: translated subtitles → language flashcards ← translator
 - **tax-pack**: a year of invoices + spending → one folder and a summary ← invoice-reader, expense-log
@@ -155,7 +154,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 7
 
 - **playback-log**: what the player did → what you played, when, how far, where you skipped ← player
-- **notifier**: signals → desktop pop-up, including what's playing now ← threshold-watcher, update-checker, crash-reporter, mail-digest, player
+- **notifier**: signals → desktop pop-up, including what's playing now ← threshold-watcher, update-checker, crash-reporter, summariser, player
 - **visualiser**: sound → moving visuals ← player
 
 ## Tier 8
