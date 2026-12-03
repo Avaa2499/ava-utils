@@ -73,7 +73,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - Disabled means "don't run it right now". A disabled crate never starts on its own; a crate that needs it reports that it is disabled.
 - A crate that needs another crate that isn't running (and isn't disabled) starts it, using the two locks below, so two crates never start the same crate twice.
 - systemd is never required. A crate may use it when present, as a second source for extra reliability, but works the same with or without it.
-- 64-bit only: x86_64 and aarch64. No 32-bit systems. Times and file sizes are always 64-bit in files and messages.
+- 64-bit only: x86_64 and aarch64. No 32-bit systems. Times and file sizes are always 64-bit in files and messages. A time is milliseconds since the Unix epoch (1970-01-01 UTC).
 - Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
 - Crate code never assumes it is a process, so another way of running (e.g. threads on Android) can be added later without changing crates.
 - All crates are built into one program file, `ava-utils` (`au` for short, the name set in the config file). Crates built together always share the same helper library and message format.
