@@ -4,7 +4,6 @@ A searchable index of all documents (PDFs, notes, mail, OCR'd screenshots), by e
 
 - **Depends on:** text-extractor, ocr, text-embedder, tagger (tier 4).
 - **Depended by:** searcher.
-- **Predicted usefulness:** 9/10. The memory half of the AI's RAG: "find that letter about the refund".
 - **Rules:**
   - Two kinds of search in one index: exact words (names, numbers, codes) and by meaning (from text-embedder).
   - It stores pieces of text with where they came from (file and page), so every answer can point to its source.

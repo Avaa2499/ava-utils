@@ -1,0 +1,9 @@
+[package]
+name = "recent-files"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+[dependencies]
+quick-xml = "0.42.0"

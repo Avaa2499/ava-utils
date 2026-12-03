@@ -4,7 +4,6 @@ Picks out the readable key words and topics in a piece of text ("tax", "refund",
 
 - **Depends on:** text-extractor, ocr, mail-parser (tier 2).
 - **Depended by:** tagger, mail-sorter.
-- **Predicted usefulness:** 5/10. Lets documents, mail and media get tagged and sorted by topic without manual labels.
 - **Rules:**
   - It runs locally: word statistics for quick jobs, the local AI model when real understanding is needed.
   - It gives words and topics with a weight, and never changes the text.

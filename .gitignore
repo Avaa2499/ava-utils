@@ -24,3 +24,7 @@ rustc-ice-*.txt
 #.idea/
 *.kate-swp
 /crate-map.html
+/benchmarks/ipc/work/
+/benchmarks/disk-wear/work/
+/.claude/worktrees/
+/benchmarks/parallel-sockets/work/

@@ -1,0 +1,47 @@
+== CPU
+model: Intel(R) Xeon(R) Processor @ 2.10GHz
+vendor: GenuineIntel
+family / model / stepping: 6 / 207 / 2
+microcode: 0x1
+sockets: 1
+cores per socket: 4
+threads per core: 1
+logical CPUs: 4
+base clock (from model name): 2.10GHz
+base clock (from firmware): not exposed
+max boost clock: not exposed
+min clock: not exposed
+bogomips: 4200.00
+instruction set flags: 115 flags, sha256 d23c6b90c1c87afe
+avx-512: yes
+hypervisor: KVM
+NUMA nodes: 1
+== CPU caches (totals)
+L1d: 192 KiB (4 instances)
+L1i: 128 KiB (4 instances)
+L2: 8 MiB (4 instances)
+L3: 260 MiB (1 instance)
+== CPU caches (each cache seen by CPU 0)
+L1 Data: 48K, 12-way, 64-byte lines, shared by CPUs 0
+L1 Instruction: 32K, 8-way, 64-byte lines, shared by CPUs 0
+L2 Unified: 2048K, 16-way, 64-byte lines, shared by CPUs 0
+L3 Unified: 266240K, 20-way, 64-byte lines, shared by CPUs 0-3
+== Memory
+total: 16473296 kB
+swap: 0 kB
+huge page size: 2048 kB
+modules / type / rated speed / configured speed: not exposed (needs root and DMI tables; none here)
+== GPU
+none found
+== Disk holding this repo
+device: /dev/vda
+filesystem: ext4
+size: 256G
+model: not exposed
+reported rotational: 1
+I/O scheduler: mq-deadline
+== System
+OS: Ubuntu 24.04.5 LTS
+kernel: 6.18.44-fc-v1157
+rustc: rustc 1.97.0 (2d8144b78 2026-07-07)
+cargo: cargo 1.97.0 (c980f4866 2026-06-30)

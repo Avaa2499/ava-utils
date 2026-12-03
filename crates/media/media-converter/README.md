@@ -3,8 +3,7 @@
 Turns one image, video or audio file into another: a different format, a different size, a clip, a gif, a single frame, or its separate streams (e.g. a silent video, its audio, its subtitles).
 
 - **Depends on:** file-finder, file-watcher, downloader, camera-capture, screen-capturer (tier 1).
-- **Depended by:** similar-image-finder, catalog, transcriber, song-identifier, speaker-splitter, language-detector, subtitle-sync, translator.
-- **Predicted usefulness:** 9/10. Previews, resizing, format changes, clips and gifs all come from here.
+- **Depended by:** catalog, transcriber, song-identifier, speaker-splitter, subtitle-sync, translator, duplicate-finder, voice-identifier.
 - **Rules:**
   - It takes a file plus a target (format, size, time range, or "one frame") and writes a new file. It never changes the original.
   - For a video frame it picks one a little way in, not the first black frame.

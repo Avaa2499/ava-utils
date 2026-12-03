@@ -5,7 +5,6 @@ A toolbox of small modular Rust crates. Each crate does one job: data goes in, o
 ## Crates
 
 - One job per crate. A crate is a black box, known only by what it takes and what it gives.
-- A crate runs when input arrives. It never goes looking for it.
 - Each piece of data has one owner: the crate that creates it. Other crates may read it, never keep their own copy.
 - A crate's input comes from the user or another crate. Its output goes to the user or another crate.
 - Never two crates doing the same job. A crate fed a different input is still the same crate.
@@ -23,8 +22,7 @@ A toolbox of small modular Rust crates. Each crate does one job: data goes in, o
 No circles by default. When one appears, fix it in this order:
 
 1. A crate holds another crate's data: move the data to the crate that creates it.
-2. A crate goes looking for its own input: make it run when the input arrives instead.
-3. Two crates do mostly the same work: merge them, or move the shared part into a library crate.
+2. Two crates do mostly the same work: merge them, or move the shared part into a library crate.
 
 If none of these work, the loop is real feedback (the crate learns from its own results). Then it is allowed as a **feedback arrow**:
 
@@ -41,10 +39,42 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - Writing a record never triggers anything. A crate reads records when it runs. Feedback is therefore always a loop across time, never a spiral.
 - Sources never read where crates write, and a crate ignores its own output.
 
+## Running
+
+- Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
+- Crate code never assumes it is a process, so another way of running (e.g. threads on Android) can be added later without changing crates.
+- All crates are built into one program file (`ava-utils <crate>`). Crates built together always share the same helper library and message format.
+- Tests cover every crate on its own and every possible chain of crates, so nothing that worked can break unnoticed.
+- Crates talk directly over local socket files (Unix domain sockets), one per crate.
+- On start, a crate makes its socket file, then says hello to the crates it uses and to the crates that use it.
+- Between two crates, the crate that uses the other opens the connection. There is one connection per pair.
+- Data is pushed to the receiver when it is ready. Nothing polls.
+- Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" is missed, the sender raises a warning at each step: yellow after 11 seconds and orange after 21 seconds (both only recorded, for a logging crate to come), then red after 31 seconds, which is sent to crash-reporter as a declared feedback arrow (see [tiers.md](tiers.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
+- A crashed crate is restarted after a wait that doubles each time it crashes again: 1, 2, 4, then 8 seconds.
+- After 5 crashes within 10 minutes, the crate is not restarted again, and red is sent to crash-reporter.
+
+## Messages
+
+- Each message starts with its length (4 bytes), then its kind: hello, data, received, still working or done.
+- The sender numbers each data message. Each reply carries the number of the message it is for.
+- Each data message says whether it holds bytes or a path.
+- Size limit (a setting, 64 KiB by default): data up to the limit goes as bytes in one message.
+- A result that is already a file goes as its absolute path. The sender does not change or delete it until "done". A file the sender did not make is never deleted.
+- A result made in memory is kept in memory while the job runs. If it passes the disk size (a setting, 256 MiB by default), it is written to a file, and the rest of the result goes to that file.
+- When the job is done: a result up to the size limit goes in one message; a bigger result in memory goes in 64 KiB pieces, which the receiver's helper library puts back together; a result on disk goes as its path.
+- After "done", the sender frees the memory or deletes its file. On start, a crate deletes files left from a crash.
+- If the receiver crashes, the sender sends the result again from memory or from the file. If the sender crashes, it does the job again.
+- If the disk is too full for a file, the sender sends an error and does not crash.
+- A crate that makes results over time (live captions, file changes) sends each result as its own message, as it is made. Each crate declares which kind of output it gives.
+- Neither setting can go above 4 GiB, the most the 4-byte length allows.
+
+## Benchmarks
+
+- Before running any benchmark, follow [benchmarks/README.md](benchmarks/README.md).
+
 ## Open
 
 - **Wiring:** what hands one crate's output to the next, other than the user.
-- How crates run and talk (process per crate, sockets, or something else).
 
 ## Git
 
