@@ -6,3 +6,4 @@ publish.workspace = true
 license-file.workspace = true
 
 [dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls"] }
