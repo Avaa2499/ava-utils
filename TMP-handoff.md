@@ -126,7 +126,7 @@ scanner, rss-reader, bookmark-reader, battery-sensor, window-lister, monitor-lis
 1. **Default A or B.** A: everything starts as threads, and the watchdog moves misbehaving crates out. B (Claude's recommendation): C-code crates start in their own process from day one, everything else as threads. Because placement is a config setting, the default can be changed at any time without touching crate code, including setting every crate to its own process.
 2. **Ava's "crash helper" crate idea:** it views per-crate resources and moves crates to their own process. Claude pointed out it overlaps process-watchdog and crash-reporter ("never two crates doing the same job") and suggested extending those two instead. Ava hasn't answered.
 3. **Who starts crates:** our own small launcher (not in the message path), or "the sender starts the crate if it's not running" (no launcher at all; needs a single-instance lock per crate).
-4. **Transport:** local sockets (Unix sockets / Windows named pipes; the `interprocess` crate covers both), folder inboxes (most durable: messages survive crashes and reboots), localhost TCP (needs a token), or ZeroMQ (brokerless, but a C library). A broker (NATS/MQTT) was rejected as a hub.
+4. **Transport:** local sockets (Unix sockets / Windows named pipes; the `interprocess` crate covers both), folder inboxes (most durable: messages survive crashes and reboots), localhost TCP (needs a token), or ZeroMQ (brokerless, but a C library).
 5. Message format: not discussed yet.
 6. Whether idle crates stay running or start on demand.
 7. clock's README relies on systemd timers. It conflicts with "no systemd" and needs revisiting.
@@ -134,9 +134,9 @@ scanner, rss-reader, bookmark-reader, battery-sensor, window-lister, monitor-lis
 ### How the run-and-talk discussion went (in order)
 1. Ava asked how crates should talk, with phone/Windows/Mac in mind. Claude first suggested crates as libraries plus one host per device.
 2. Ava suggested **one thread per crate plus a threads helper crate**. Claude tested threads (section 7) and called it the actor model.
-3. Ava: one executable with add-ons is a single point of failure. Claude listed options (systemd socket activation, D-Bus, run-once CLI, broker, threads) and admitted thread-per-crate *is* one executable.
+3. Ava: one executable with add-ons is a single point of failure. Claude listed options (systemd socket activation, D-Bus, run-once CLI, threads) and admitted thread-per-crate *is* one executable.
 4. Ava ruled out systemd and D-Bus. Claude proposed direct local sockets plus a tiny launcher that isn't in the message path and starts at login via desktop autostart.
-5. Ava asked for alternatives. Claude split the question into "how messages move" (sockets, folder inboxes, localhost TCP, ZeroMQ, broker) and "who starts crates" (launcher, sender starts it, run-once, OS service managers), and recommended folder inboxes plus sender-starts as the most durable pairing.
+5. Ava asked for alternatives. Claude split the question into "how messages move" (sockets, folder inboxes, localhost TCP, ZeroMQ) and "who starts crates" (launcher, sender starts it, run-once, OS service managers), and recommended folder inboxes plus sender-starts as the most durable pairing.
 6. Ava asked for general research instead of specific products. Claude found the classic styles and orchestration vs choreography.
 7. Ava: peer-to-peer is what she wants.
 8. Ava asked about the overhead of one program per crate vs one program for many, and what exactly a process contains. Claude measured it (section 7).
