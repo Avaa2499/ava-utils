@@ -148,10 +148,11 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 - Each device runs its own ava-utils. A flow names a crate on another device as `device:crate` (e.g. `phone:notifier`); a plain name means this device. Device names are given when pairing. The helper library forwards anything with a device part.
 - Devices trust each other by paired keys. Each device has its own key pair. Pairing shows a short code or QR on one device that the user confirms on the other. Only paired devices can connect, all traffic between them is encrypted, and a device can be unpaired at any time.
+- Devices reach each other directly over a network they share: found on the home network, or by an address set in config. Away from home, a VPN the user runs works the same way.
+- Relaying through other au devices, for when there is no direct path, will be a separate crate, left out for now. It is always disabled by default and is only ever turned on by the user explicitly, never by anyone or anything else (including the AI or a flow).
 
 ## Open
 
-- Other devices: forwarding to a phone or another PC.
 - Windows: whether Unix domain sockets work there.
 - How `au` and the GUI connect to crates as clients.
 
