@@ -77,22 +77,11 @@ pub struct TrashItem {
     /// For a per-drive trash a relative path is joined to the drive's top folder; in the
     /// home trash it is kept as written.
     pub original_path: Option<PathBuf>,
-    /// When it was deleted. `None` if its info file is missing or broken.
-    pub deleted_at: Option<DeletionDate>,
+    /// When it was deleted, as Unix seconds (UTC). The trash stores local time; it is
+    /// converted with the system's time zone. `None` if its info file is missing or broken.
+    pub deleted_at: Option<i64>,
     /// True if the item is a folder.
     pub is_dir: bool,
-}
-
-/// A deletion date as the trash stores it: local time, with no time zone. Dates compare
-/// in time order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DeletionDate {
-    pub year: i32,
-    pub month: u8,
-    pub day: u8,
-    pub hour: u8,
-    pub minute: u8,
-    pub second: u8,
 }
 
 /// Something that looked wrong while listing.
@@ -476,8 +465,8 @@ fn is_real_dir(path: &Path) -> bool {
 struct TrashInfo {
     /// The original path, decoded, exactly as written (absolute or relative).
     path: PathBuf,
-    /// The deletion date, if the file has one.
-    deleted_at: Option<DeletionDate>,
+    /// The deletion date as Unix seconds, if the file has one.
+    deleted_at: Option<i64>,
 }
 
 /// Reads the text of a `.trashinfo` file. A missing `Path` key, or a `DeletionDate` that
@@ -503,7 +492,8 @@ fn parse_trash_info(text: &str) -> Result<TrashInfo, String> {
         } else if let Some(value) = line.strip_prefix("DeletionDate=")
             && date.is_none()
         {
-            date = Some(parse_date(value)?);
+            let bad = || format!("bad DeletionDate: {value}");
+            date = Some(local_to_unix(parse_date(value)?).ok_or_else(bad)?);
         }
     }
     let path = path.ok_or("no Path key in a [Trash Info] group")?;
@@ -533,6 +523,34 @@ fn percent_decode(text: &str) -> Result<Vec<u8>, String> {
         }
     }
     Ok(out)
+}
+
+/// A deletion date as the trash stores it: local time, with no time zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DeletionDate {
+    year: i32,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
+}
+
+/// Local time to Unix seconds, using the system's time zone (and its daylight saving
+/// rules for that date). `None` if the system can't represent it.
+fn local_to_unix(d: DeletionDate) -> Option<i64> {
+    // SAFETY: `tm` is plain data; all-zero is a valid value (a null `tm_zone` is allowed).
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    tm.tm_year = d.year - 1900;
+    tm.tm_mon = i32::from(d.month) - 1;
+    tm.tm_mday = i32::from(d.day);
+    tm.tm_hour = i32::from(d.hour);
+    tm.tm_min = i32::from(d.minute);
+    tm.tm_sec = i32::from(d.second);
+    tm.tm_isdst = -1;
+    // SAFETY: `tm` is a valid, exclusively borrowed `tm`; mktime only reads and normalises it.
+    let t = unsafe { libc::mktime(&mut tm) };
+    (t != -1).then_some(t)
 }
 
 /// Parses `YYYY-MM-DDThh:mm:ss`. Anything after the seconds (some tools add a fraction
@@ -629,15 +647,40 @@ mod tests {
         }
     }
 
-    fn date(y: i32, mo: u8, d: u8, h: u8, mi: u8, s: u8) -> DeletionDate {
-        DeletionDate {
+    fn date(y: i32, mo: u8, d: u8, h: u8, mi: u8, s: u8) -> i64 {
+        local_to_unix(DeletionDate {
             year: y,
             month: mo,
             day: d,
             hour: h,
             minute: mi,
             second: s,
-        }
+        })
+        .expect("representable")
+    }
+
+    #[test]
+    fn local_times_become_unix_seconds_in_the_system_zone() {
+        let t = date(2024, 3, 5, 14, 7, 9);
+        // SAFETY: plain data, filled by localtime_r.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        let time = t as libc::time_t;
+        // SAFETY: both pointers are valid for the call.
+        assert!(!unsafe { libc::localtime_r(&time, &mut tm) }.is_null());
+        let back = (
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec,
+        );
+        assert_eq!(back, (2024, 3, 5, 14, 7, 9));
+        assert!(date(2023, 1, 1, 9, 30, 0) < date(2024, 5, 1, 10, 0, 0));
+        assert_eq!(
+            date(2024, 1, 2, 0, 0, 0) - date(2024, 1, 1, 0, 0, 0),
+            86_400
+        );
     }
 
     #[test]
@@ -918,8 +961,8 @@ mod tests {
     #[test]
     fn dates_with_extra_bits_and_order() {
         assert_eq!(
-            parse_date("2024-03-05T14:07:09.123+01:00"),
-            Ok(date(2024, 3, 5, 14, 7, 9))
+            parse_date("2024-03-05T14:07:09.123+01:00").map(local_to_unix),
+            Ok(Some(date(2024, 3, 5, 14, 7, 9)))
         );
         assert!(date(2023, 12, 31, 23, 59, 59) < date(2024, 1, 1, 0, 0, 0));
         assert!(date(2024, 1, 2, 0, 0, 0) > date(2024, 1, 1, 23, 0, 0));
