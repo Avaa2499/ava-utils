@@ -1,0 +1,17 @@
+name = "web-searcher"
+description = "words → web results"
+uses = []
+takes = ["words"]
+gives = ["title", "link", "snippet"]
+output = "one"
+listener = false
+max_job_time = 30
+
+[[commands]]
+name = "search"
+help = "Search the web: search <words>"
+
+[[settings]]
+name = "search_url"
+default = "http://127.0.0.1:8080/search"
+help = "SearXNG search endpoint with JSON enabled. Use a full HTTP or HTTPS URL without credentials, a query, or a fragment."

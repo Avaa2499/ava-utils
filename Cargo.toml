@@ -11,6 +11,7 @@ members = [
     "crates/files/trash-lister",
     "crates/network/downloader",
     "crates/network/weather-fetcher",
+    "crates/network/web-searcher",
     "crates/planning/calendar",
     "crates/planning/contacts",
     "crates/planning/notes",
