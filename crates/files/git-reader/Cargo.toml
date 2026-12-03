@@ -7,4 +7,5 @@ license-file.workspace = true
 
 [dependencies]
 au-core.workspace = true
+serde = { version = "1", features = ["derive"] }
 gix = { version = "0.91", default-features = false, features = ["parallel", "progress-tree", "revision", "sha1", "sha256", "status"] }

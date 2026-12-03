@@ -1,6 +1,7 @@
 //! Search and edit a local vCard address book.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
@@ -12,7 +13,7 @@ mod jobs;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Find {
         query: String,
@@ -33,7 +34,7 @@ pub enum Request {
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Contact {
     /// A card without a UID can be found but cannot be changed or deleted by UID.
     pub uid: Option<String>,
@@ -42,13 +43,13 @@ pub struct Contact {
     pub phones: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub outcome: Outcome,
     pub problems: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     Found(Vec<Contact>),
     Added(Contact),

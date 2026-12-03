@@ -3,6 +3,7 @@
 use au_core::{Ctx, Level};
 use jiff::{civil::DateTime, tz::TimeZone};
 use rustix::fs::{Mode, OFlags, open};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::env;
 use std::ffi::OsString;
@@ -16,25 +17,25 @@ use std::time::{Duration, SystemTime};
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     List,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub items: Vec<TrashItem>,
     pub unreadable: Vec<Unreadable>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrashItem {
     pub trashed_path: PathBuf,
     pub original_path: PathBuf,
     pub deleted_ms: i64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unreadable {
     pub path: PathBuf,
     pub error: String,

@@ -1,6 +1,7 @@
 //! Find files using names and filesystem metadata.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs::{self, DirEntry, Metadata, ReadDir};
 use std::io;
@@ -10,13 +11,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Find { folder: PathBuf, filters: Filters },
 }
 
 /// All selected filters must match. Bounds are inclusive.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Filters {
     /// A base name pattern. `*` matches any text and `?` matches one character.
     pub name: Option<String>,
@@ -34,13 +35,13 @@ pub struct Filters {
     pub unportable_name: bool,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub paths: Vec<PathBuf>,
     pub skipped: Vec<Skipped>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Skipped {
     pub path: PathBuf,
     pub error: String,

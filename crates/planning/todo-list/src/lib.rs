@@ -13,7 +13,7 @@ mod jobs;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Add {
         title: String,
@@ -34,7 +34,7 @@ pub enum Request {
     All,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum DueChange {
     Keep,
     Set(i64),

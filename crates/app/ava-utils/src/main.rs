@@ -1,7 +1,16 @@
 //! The ava-utils program (`au`): the visitor that sends a job to a crate, and the hidden
 //! `__serve <crate>` that runs a crate as its own process.
 
+mod args;
+mod calendar_adapter;
+mod contacts_adapter;
+mod disk_usage_adapter;
+mod file_finder_adapter;
+mod git_reader_adapter;
 mod notes_adapter;
+mod recent_files_adapter;
+mod todo_list_adapter;
+mod trash_lister_adapter;
 
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -12,9 +21,27 @@ use au_core::locks::{CratePaths, ensure_running, install_dir};
 use au_core::serve::{Reply, send_job, serve};
 use au_core::{CrateAdapter, command_help};
 
+static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
+static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
+static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
+static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
+static GIT_READER: git_reader_adapter::GitReader = git_reader_adapter::GitReader;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
+static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
+static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
+static TODO_LIST: todo_list_adapter::TodoList = todo_list_adapter::TodoList;
 
-const CRATES: &[&dyn CrateAdapter] = &[&NOTES];
+const CRATES: &[&dyn CrateAdapter] = &[
+    &CALENDAR,
+    &CONTACTS,
+    &DISK_USAGE,
+    &FILE_FINDER,
+    &GIT_READER,
+    &NOTES,
+    &RECENT_FILES,
+    &TODO_LIST,
+    &TRASH_LISTER,
+];
 
 fn find(name: &str) -> Option<&'static dyn CrateAdapter> {
     CRATES.iter().copied().find(|c| c.name() == name)

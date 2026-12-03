@@ -38,8 +38,17 @@ name = "ava-utils"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "calendar",
+ "contacts",
+ "disk-usage",
+ "file-finder",
+ "git-reader",
+ "jiff",
  "notes",
+ "recent-files",
  "serde_json",
+ "todo-list",
+ "trash-lister",
 ]
 
 [[package]]
@@ -102,11 +111,15 @@ dependencies = [
  "au-core",
  "cards",
  "jiff",
+ "serde",
 ]
 
 [[package]]
 name = "cards"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "cc"
@@ -157,6 +170,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "cards",
+ "serde",
 ]
 
 [[package]]
@@ -319,6 +333,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "rustix",
+ "serde",
 ]
 
 [[package]]
@@ -401,6 +416,7 @@ name = "file-finder"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]
@@ -496,6 +512,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "gix",
+ "serde",
 ]
 
 [[package]]
@@ -1712,6 +1729,7 @@ dependencies = [
  "au-core",
  "jiff",
  "quick-xml",
+ "serde",
 ]
 
 [[package]]
@@ -2053,6 +2071,7 @@ dependencies = [
  "au-core",
  "jiff",
  "rustix",
+ "serde",
 ]
 
 [[package]]

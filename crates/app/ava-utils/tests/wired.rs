@@ -1,0 +1,216 @@
+//! One harmless end-to-end command per wired crate, in a fresh `AU_HOME`.
+
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use serde_json::Value;
+
+const BIN: &str = env!("CARGO_BIN_EXE_ava-utils");
+
+/// A fresh install folder; on drop the crate process is killed by its `run/pid`.
+struct Home {
+    dir: PathBuf,
+    krate: &'static str,
+}
+
+impl Home {
+    fn new(krate: &'static str, config: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("au-wired-{krate}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("config.toml"), config).unwrap();
+        Home { dir, krate }
+    }
+
+    /// Answer yes, run the command, and return the reply JSON.
+    fn ok(&self, args: &[&str]) -> Value {
+        let mut child = Command::new(BIN)
+            .args(args)
+            .env("AU_HOME", &self.dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let out = String::from_utf8_lossy(&output.stdout).into_owned();
+        let err = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{out} {err}");
+        let json = out.split_once("Run? [y/N] ").expect("prompt").1;
+        serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}: {json}"))
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let pid = fs::read_to_string(self.dir.join(self.krate).join("run/pid"));
+        if let Ok(pid) = pid {
+            let _ = Command::new("kill").arg(pid.trim()).status();
+        }
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn calendar_between_and_add() {
+    let home = Home::new("calendar", "[calendar]\nfile = \"cal.ics\"\n");
+    let added = home.ok(&[
+        "calendar",
+        "add",
+        "lunch",
+        "2026-12-03T12:00:00Z",
+        "--place",
+        "home",
+    ]);
+    assert_eq!(added["Added"]["title"], "lunch");
+    let found = home.ok(&[
+        "calendar",
+        "between",
+        "2026-12-03T00:00:00Z",
+        "2026-12-04T00:00:00Z",
+    ]);
+    assert_eq!(found["Events"]["events"][0]["place"], "home");
+    assert!(home.dir.join("calendar/cal.ics").exists());
+}
+
+#[test]
+fn contacts_add_and_find() {
+    let home = Home::new("contacts", "[contacts]\nfile = \"book.vcf\"\n");
+    let added = home.ok(&["contacts", "add", "Ann Lee", "--email", "ann@example.org"]);
+    assert_eq!(added["outcome"]["Added"]["name"], "Ann Lee");
+    let found = home.ok(&["contacts", "find", "ann"]);
+    assert_eq!(found["outcome"]["Found"][0]["emails"][0], "ann@example.org");
+    assert!(home.dir.join("contacts/book.vcf").exists());
+}
+
+#[test]
+fn todo_list_add_and_all() {
+    let home = Home::new("todo-list", "[todo-list]\nfile = \"tasks.ics\"\n");
+    let added = home.ok(&["todo-list", "add", "milk", "2026-12-03T09:00:00Z"]);
+    assert_eq!(added["Added"]["task"]["due_ms"], 1_796_288_400_000_i64);
+    let all = home.ok(&["todo-list", "all"]);
+    assert_eq!(all["Tasks"]["tasks"][0]["title"], "milk");
+    assert!(home.dir.join("todo-list/tasks.ics").exists());
+}
+
+#[test]
+fn file_finder_find() {
+    let home = Home::new("file-finder", "");
+    let tree = home.dir.join("tree");
+    fs::create_dir_all(&tree).unwrap();
+    fs::write(tree.join("a.txt"), "hello").unwrap();
+    fs::write(tree.join("b.log"), "").unwrap();
+    let found = home.ok(&[
+        "file-finder",
+        "find",
+        tree.to_str().unwrap(),
+        "name",
+        "*.txt",
+    ]);
+    let paths = found["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 1, "{found}");
+    assert!(paths[0].as_str().unwrap().ends_with("a.txt"));
+}
+
+#[test]
+fn disk_usage_measure() {
+    let home = Home::new("disk-usage", "");
+    let tree = home.dir.join("tree");
+    fs::create_dir_all(tree.join("big")).unwrap();
+    fs::write(tree.join("big/f"), vec![0u8; 100_000]).unwrap();
+    let measured = home.ok(&["disk-usage", "measure", tree.to_str().unwrap()]);
+    let folders = measured["folders"].as_array().unwrap();
+    assert!(!folders.is_empty(), "{measured}");
+    assert!(folders[0]["bytes"].as_u64().unwrap() >= 100_000);
+    assert!(measured["drives"].is_array());
+}
+
+#[test]
+fn trash_lister_list() {
+    let home = Home::new("trash-lister", "");
+    let trash = home.dir.join("trash");
+    fs::create_dir_all(trash.join("files")).unwrap();
+    fs::create_dir_all(trash.join("info")).unwrap();
+    fs::write(trash.join("files/old.txt"), "x").unwrap();
+    fs::write(
+        trash.join("info/old.txt.trashinfo"),
+        "[Trash Info]\nPath=/home/someone/old.txt\nDeletionDate=2026-12-03T09:00:00\n",
+    )
+    .unwrap();
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[trash-lister]\nhome_trash = \"{}\"\ndrives = \"\"\ntimezone = \"UTC\"\n",
+            trash.display()
+        ),
+    )
+    .unwrap();
+    let listed = home.ok(&["trash-lister", "list"]);
+    let items = listed["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{listed}");
+    assert_eq!(items[0]["original_path"], "/home/someone/old.txt");
+    assert_eq!(items[0]["deleted_ms"], 1_796_288_400_000_i64);
+}
+
+#[test]
+fn recent_files_list() {
+    let home = Home::new("recent-files", "");
+    let xbel = home.dir.join("recent.xbel");
+    fs::write(
+        &xbel,
+        r#"<?xml version="1.0"?><xbel version="1.0" xmlns:b="http://www.freedesktop.org/standards/desktop-bookmarks"><bookmark href="file:///home/someone/a.txt" added="2026-12-03T09:00:00Z" modified="2026-12-03T09:00:00Z" visited="2026-12-03T09:00:00Z"><info><metadata owner="http://freedesktop.org"><b:applications><b:application name="editor" modified="2026-12-03T09:00:00Z" exec="editor %u" count="1"/></b:applications></metadata></info></bookmark></xbel>"#,
+    )
+    .unwrap();
+    fs::write(
+        home.dir.join("config.toml"),
+        format!("[recent-files]\nfile = \"{}\"\n", xbel.display()),
+    )
+    .unwrap();
+    let listed = home.ok(&["recent-files", "list"]);
+    let files = listed["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{listed}");
+    assert_eq!(files[0]["uri"], "file:///home/someone/a.txt");
+    assert_eq!(files[0]["app"], "editor");
+}
+
+#[test]
+fn git_reader_commits_and_summary() {
+    let home = Home::new("git-reader", "");
+    let repo = home.dir.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    fs::write(repo.join("a.txt"), "hello").unwrap();
+    git(&["add", "a.txt"]);
+    git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@example.org",
+        "commit",
+        "-q",
+        "-m",
+        "first",
+    ]);
+    let repo = repo.to_str().unwrap();
+    let commits = home.ok(&["git-reader", "commits", repo, "--files"]);
+    let list = commits["result"]["Commits"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{commits}");
+    assert_eq!(list[0]["message"], "first\n");
+    assert_eq!(list[0]["files"][0], "a.txt");
+    let summary = home.ok(&["git-reader", "summary", repo]);
+    assert_eq!(summary["result"]["Summary"]["total"], 1);
+    assert_eq!(summary["result"]["Summary"]["by_file"][0]["path"], "a.txt");
+}
