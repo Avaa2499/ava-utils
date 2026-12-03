@@ -57,7 +57,6 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 - **Wiring:** what hands one crate's output to the next, other than the user.
 
-
 ## Git
 
 - Commit after every small change, with a clear message. Never batch changes.
