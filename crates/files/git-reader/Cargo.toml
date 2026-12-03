@@ -6,3 +6,4 @@ publish.workspace = true
 license-file.workspace = true
 
 [dependencies]
+gix = { version = "0.91.0", default-features = false, features = ["sha1", "status", "blob-diff", "revision"] }
