@@ -6,6 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
+static SCRIPT_ACCESS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn locked_run(request: Request, ctx: &mut TestCtx<Response>) -> Result<Response, Error> {
+    let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+    run(request, ctx)
+}
+
 struct Scratch(TestCtx<Response>);
 
 impl Scratch {
@@ -25,6 +32,7 @@ impl Scratch {
 
     fn tool(&mut self, name: &str, script: &str) {
         let path = self.0.data_dir.join(name);
+        let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
         fs::write(
             &path,
             format!("#!/bin/sh\nset -eu\ncd -- \"$(dirname -- \"$0\")\"\n{script}\n"),
@@ -37,11 +45,11 @@ impl Scratch {
     }
 
     fn write_text(&mut self, text: &str) -> Result<Response, Error> {
-        run(Request::Set(Content::Text(text.into())), &mut self.0)
+        locked_run(Request::Set(Content::Text(text.into())), &mut self.0)
     }
 
     fn read(&mut self) -> Result<Response, Error> {
-        run(Request::Read, &mut self.0)
+        locked_run(Request::Read, &mut self.0)
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -125,13 +133,13 @@ fn round_trips_an_x11_image_once_for_a_job() {
         bytes: vec![0x89, b'P', b'N', b'G', 0, 0xff],
     };
     assert_eq!(
-        run(Request::Set(image()), &mut scratch.0).unwrap(),
+        locked_run(Request::Set(image()), &mut scratch.0).unwrap(),
         Response::Set
     );
     assert_eq!(scratch.read().unwrap(), Response::Read(image()));
     fs::write(scratch.file("selection"), [0x42]).unwrap();
     assert_eq!(
-        run(Request::Set(image()), &mut scratch.0).unwrap(),
+        locked_run(Request::Set(image()), &mut scratch.0).unwrap(),
         Response::Set
     );
     assert_eq!(fs::read(scratch.file("selection")).unwrap(), [0x42]);
@@ -194,7 +202,7 @@ fn rejects_invalid_image_before_starting_tool() {
             bytes,
         });
         assert!(matches!(
-            run(request, &mut scratch.0),
+            locked_run(request, &mut scratch.0),
             Err(Error::InvalidImage)
         ));
     }
