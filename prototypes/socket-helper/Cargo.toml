@@ -1,0 +1,11 @@
+# PROTOTYPE: not part of the ava-utils workspace. See README.md.
+[package]
+name = "socket-helper"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+
+# Empty table: keeps the root workspace from claiming this prototype.
+[workspace]
