@@ -133,9 +133,13 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 - Before running any benchmark, follow [benchmarks/README.md](benchmarks/README.md).
 
+## Wiring
+
+- Output goes only along chains (flows) that have been defined, never automatically to every crate that could use it. A crate's `uses` limits which flows are allowed.
+
 ## Open
 
-- **Wiring:** what hands one crate's output to the next, other than the user.
+- **Wiring:** where flows are written, who carries them out, and how the AI and the GUI use them.
 
 ## Git
 
