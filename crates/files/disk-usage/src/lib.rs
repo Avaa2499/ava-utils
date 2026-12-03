@@ -1,11 +1,9 @@
-//! Measures what takes up space.
+//! Measures what takes up space. See README.md for the rules.
 //!
-//! The core job only: no sockets and no message format yet. See README.md for the rules.
-//!
-//! [`measure`] walks a folder once, when called, and gives the size of every folder under
-//! it (biggest first) plus how full each drive it touched is. A file with several hard
-//! links is counted once. The walk stays on the folder's own drive unless the request
-//! says to cross into others. Symbolic links are never followed.
+//! [`run`] walks a folder once, when asked, and gives the size of every folder under it
+//! (biggest first) plus how full each drive it touched is. A file with several hard links
+//! is counted once. The walk stays on the folder's own drive unless the `cross_drives`
+//! setting says to cross into others. Symbolic links are never followed.
 
 use std::collections::HashSet;
 use std::ffi::CString;
@@ -15,19 +13,18 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-/// What to measure.
+use au_core::{Ctx, Level};
+
+/// One variant per command in `manifest.toml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Request {
-    /// The folder to measure.
-    pub folder: PathBuf,
-    /// When false (the safe default), folders on other drives, such as a mounted network
-    /// share, are skipped and listed in [`Usage::skipped_mounts`].
-    pub cross_drives: bool,
+pub enum Request {
+    /// Measure a folder and every folder under it.
+    Measure { folder: PathBuf },
 }
 
 /// What the measurement found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Usage {
+pub struct Response {
     /// Every folder under the requested one (itself included), biggest first. Each size
     /// includes everything below that folder.
     pub folders: Vec<FolderSize>,
@@ -73,25 +70,55 @@ pub struct Unreadable {
 
 /// Why a measurement could not run at all.
 #[derive(Debug)]
-pub enum UsageError {
+pub enum Error {
     /// The folder could not be read.
     Folder { path: PathBuf, error: io::Error },
     /// The given path is not a folder.
     NotAFolder(PathBuf),
+    /// A setting has a value the crate does not understand.
+    BadSetting { name: String, value: String },
 }
 
-impl std::fmt::Display for UsageError {
+impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            UsageError::Folder { path, error } => {
+            Error::Folder { path, error } => {
                 write!(f, "cannot read folder {}: {error}", path.display())
             }
-            UsageError::NotAFolder(path) => write!(f, "not a folder: {}", path.display()),
+            Error::NotAFolder(path) => write!(f, "not a folder: {}", path.display()),
+            Error::BadSetting { name, value } => {
+                write!(f, "setting {name} has a bad value: {value:?}")
+            }
         }
     }
 }
 
-impl std::error::Error for UsageError {}
+impl std::error::Error for Error {}
+
+/// The crate's one door. Runs only when called; nothing happens in the background.
+pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    match request {
+        Request::Measure { folder } => {
+            let cross_drives = cross_drives(ctx)?;
+            measure(&folder, cross_drives, ctx)
+        }
+    }
+}
+
+/// The `cross_drives` setting; the default (manifest.toml) is false.
+fn cross_drives(ctx: &dyn Ctx<Response>) -> Result<bool, Error> {
+    match ctx.setting("cross_drives") {
+        None => Ok(false),
+        Some(value) => match value.trim() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(Error::BadSetting {
+                name: "cross_drives".to_string(),
+                value,
+            }),
+        },
+    }
+}
 
 /// One folder seen during the walk.
 struct Node {
@@ -106,29 +133,33 @@ fn disk_bytes(meta: &fs::Metadata) -> u64 {
     meta.blocks().saturating_mul(512)
 }
 
-/// Measures `request.folder`. Runs only when called; nothing happens in the background.
-pub fn measure(request: &Request) -> Result<Usage, UsageError> {
-    let root_meta = fs::metadata(&request.folder).map_err(|error| UsageError::Folder {
-        path: request.folder.clone(),
+/// Measures `folder`, reporting progress once per folder walked.
+fn measure(
+    folder: &Path,
+    cross_drives: bool,
+    ctx: &mut dyn Ctx<Response>,
+) -> Result<Response, Error> {
+    let root_meta = fs::metadata(folder).map_err(|error| Error::Folder {
+        path: folder.to_path_buf(),
         error,
     })?;
     if !root_meta.is_dir() {
-        return Err(UsageError::NotAFolder(request.folder.clone()));
+        return Err(Error::NotAFolder(folder.to_path_buf()));
     }
-    let root_entries = fs::read_dir(&request.folder).map_err(|error| UsageError::Folder {
-        path: request.folder.clone(),
+    let root_entries = fs::read_dir(folder).map_err(|error| Error::Folder {
+        path: folder.to_path_buf(),
         error,
     })?;
 
-    let mut usage = Usage::default();
+    let mut usage = Response::default();
     let mut nodes = vec![Node {
-        path: request.folder.clone(),
+        path: folder.to_path_buf(),
         parent: None,
         disk: disk_bytes(&root_meta),
         apparent: root_meta.len(),
     }];
     // Drives reached so far, by device number, with the first folder seen on each.
-    let mut drives: Vec<(u64, PathBuf)> = vec![(root_meta.dev(), request.folder.clone())];
+    let mut drives: Vec<(u64, PathBuf)> = vec![(root_meta.dev(), folder.to_path_buf())];
     // Hard-linked files already counted, and folders already walked (a bind mount can
     // show the same folder twice).
     let mut seen_files: HashSet<(u64, u64)> = HashSet::new();
@@ -140,16 +171,14 @@ pub fn measure(request: &Request) -> Result<Usage, UsageError> {
     while next < nodes.len() {
         let index = next;
         next += 1;
+        ctx.progress();
         let entries = match first_entries.take() {
             Some(entries) => entries,
             None => match fs::read_dir(&nodes[index].path) {
                 Ok(entries) => entries,
                 Err(e) => {
                     let path = nodes[index].path.clone();
-                    usage.unreadable.push(Unreadable {
-                        path,
-                        error: e.to_string(),
-                    });
+                    unreadable(&mut usage, ctx, path, e);
                     continue;
                 }
             },
@@ -160,20 +189,14 @@ pub fn measure(request: &Request) -> Result<Usage, UsageError> {
                 Ok(entry) => entry,
                 Err(e) => {
                     let path = nodes[index].path.clone();
-                    usage.unreadable.push(Unreadable {
-                        path,
-                        error: e.to_string(),
-                    });
+                    unreadable(&mut usage, ctx, path, e);
                     continue;
                 }
             };
             let path = entry.path();
             match fs::symlink_metadata(&path) {
                 Ok(meta) => children.push((path, meta)),
-                Err(e) => usage.unreadable.push(Unreadable {
-                    path,
-                    error: e.to_string(),
-                }),
+                Err(e) => unreadable(&mut usage, ctx, path, e),
             }
         }
         // Sorted, so which hard link is counted where does not depend on disk order.
@@ -181,7 +204,11 @@ pub fn measure(request: &Request) -> Result<Usage, UsageError> {
 
         for (path, meta) in children {
             if meta.is_dir() {
-                if meta.dev() != root_meta.dev() && !request.cross_drives {
+                if meta.dev() != root_meta.dev() && !cross_drives {
+                    ctx.log(
+                        Level::Info,
+                        &format!("not crossing into another drive: {}", path.display()),
+                    );
                     usage.skipped_mounts.push(path);
                     continue;
                 }
@@ -234,17 +261,26 @@ pub fn measure(request: &Request) -> Result<Usage, UsageError> {
     for (_, path) in drives {
         match drive_fill(&path) {
             Ok(fill) => usage.drives.push(fill),
-            Err(e) => usage.unreadable.push(Unreadable {
-                path,
-                error: e.to_string(),
-            }),
+            Err(e) => unreadable(&mut usage, ctx, path, e),
         }
     }
     Ok(usage)
 }
 
+/// Notes a place that could not be read, in the result and in the log.
+fn unreadable(usage: &mut Response, ctx: &mut dyn Ctx<Response>, path: PathBuf, e: io::Error) {
+    ctx.log(
+        Level::Yellow,
+        &format!("cannot read {}: {e}", path.display()),
+    );
+    usage.unreadable.push(Unreadable {
+        path,
+        error: e.to_string(),
+    });
+}
+
 /// How full the drive holding `path` is.
-pub fn drive_fill(path: &Path) -> io::Result<DriveFill> {
+fn drive_fill(path: &Path) -> io::Result<DriveFill> {
     let c_path = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a NUL byte"))?;
     // SAFETY: statvfs is a plain C struct of integers, for which all zero bytes is valid.
@@ -270,7 +306,8 @@ pub fn drive_fill(path: &Path) -> io::Result<DriveFill> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use au_core::TestCtx;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// A temporary folder that is removed when dropped.
@@ -304,15 +341,28 @@ mod tests {
         }
     }
 
-    fn run(dir: &TempDir) -> Usage {
-        measure(&Request {
-            folder: dir.0.clone(),
-            cross_drives: false,
-        })
-        .expect("measure runs")
+    /// A test context whose data folder is its own temp folder, outside the measured one.
+    fn ctx() -> (TempDir, TestCtx<Response>) {
+        let data = TempDir::new();
+        let ctx = TestCtx::new(data.0.clone());
+        (data, ctx)
     }
 
-    fn size_of<'a>(usage: &'a Usage, path: &Path) -> &'a FolderSize {
+    fn measure_in(dir: &TempDir, ctx: &mut TestCtx<Response>) -> Result<Response, Error> {
+        run(
+            Request::Measure {
+                folder: dir.0.clone(),
+            },
+            ctx,
+        )
+    }
+
+    fn measure_ok(dir: &TempDir) -> Response {
+        let (_data, mut ctx) = ctx();
+        measure_in(dir, &mut ctx).expect("measure runs")
+    }
+
+    fn size_of<'a>(usage: &'a Response, path: &Path) -> &'a FolderSize {
         usage
             .folders
             .iter()
@@ -327,7 +377,7 @@ mod tests {
         dir.file("a/one.bin", 100_000);
         dir.file("a/deep/two.bin", 50_000);
         dir.file("b/three.bin", 1_000);
-        let usage = run(&dir);
+        let usage = measure_ok(&dir);
 
         let paths: Vec<_> = usage.folders.iter().map(|f| f.path.clone()).collect();
         assert_eq!(paths.len(), 4);
@@ -347,13 +397,26 @@ mod tests {
     }
 
     #[test]
+    fn progress_is_reported_once_per_folder() {
+        let dir = TempDir::new();
+        dir.file("a/b/c/x", 1);
+        dir.file("d/y", 1);
+        let (_data, mut ctx) = ctx();
+        let usage = measure_in(&dir, &mut ctx).expect("measure runs");
+        assert_eq!(usage.folders.len(), 5);
+        assert_eq!(ctx.progress_calls, 5);
+        assert!(ctx.logs.is_empty());
+        assert!(ctx.emitted.is_empty());
+    }
+
+    #[test]
     fn a_hard_linked_file_is_counted_once() {
         let dir = TempDir::new();
         let original = dir.file("a/big.bin", 200_000);
         fs::create_dir_all(dir.0.join("b")).expect("mkdir");
         fs::hard_link(&original, dir.0.join("b/same.bin")).expect("hard link");
         fs::hard_link(&original, dir.0.join("a/again.bin")).expect("hard link");
-        let usage = run(&dir);
+        let usage = measure_ok(&dir);
         let a = size_of(&usage, &dir.0.join("a"));
         let b = size_of(&usage, &dir.0.join("b"));
         let root = size_of(&usage, &dir.0);
@@ -369,7 +432,7 @@ mod tests {
         dir.file("real/big.bin", 100_000);
         symlink(dir.0.join("real"), dir.0.join("link-to-real")).expect("link");
         symlink(&dir.0, dir.0.join("loop")).expect("link");
-        let usage = run(&dir);
+        let usage = measure_ok(&dir);
         assert_eq!(usage.folders.len(), 2);
         assert!(size_of(&usage, &dir.0).apparent_bytes < 200_000);
     }
@@ -378,7 +441,7 @@ mod tests {
     fn the_drive_it_walked_is_reported() {
         let dir = TempDir::new();
         dir.file("x", 1);
-        let usage = run(&dir);
+        let usage = measure_ok(&dir);
         assert_eq!(usage.drives.len(), 1);
         let drive = &usage.drives[0];
         assert_eq!(drive.path, dir.0);
@@ -392,25 +455,67 @@ mod tests {
     fn an_empty_folder_is_listed() {
         let dir = TempDir::new();
         fs::create_dir(dir.0.join("empty")).expect("mkdir");
-        let usage = run(&dir);
+        let usage = measure_ok(&dir);
         let own = fs::metadata(dir.0.join("empty")).expect("stat").len();
         assert_eq!(size_of(&usage, &dir.0.join("empty")).apparent_bytes, own);
+    }
+
+    #[test]
+    fn an_unreadable_folder_is_listed_and_logged() {
+        let dir = TempDir::new();
+        dir.file("locked/secret", 10);
+        let locked = dir.0.join("locked");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
+        // Root can read anything; then there is nothing to check.
+        let readable_anyway = fs::read_dir(&locked).is_ok();
+        let (_data, mut ctx) = ctx();
+        let usage = measure_in(&dir, &mut ctx);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("chmod back");
+        let usage = usage.expect("measure runs");
+        if readable_anyway {
+            return;
+        }
+        assert_eq!(usage.unreadable.len(), 1);
+        assert_eq!(usage.unreadable[0].path, locked);
+        assert_eq!(ctx.logs.len(), 1);
+        assert_eq!(ctx.logs[0].level, Level::Yellow);
+        assert!(ctx.logs[0].message.contains("locked"));
+    }
+
+    #[test]
+    fn cross_drives_setting_is_read() {
+        let dir = TempDir::new();
+        dir.file("x", 1);
+        for value in ["true", "false"] {
+            let (_data, ctx) = ctx();
+            let mut ctx = ctx.with_setting("cross_drives", value);
+            assert!(measure_in(&dir, &mut ctx).is_ok());
+        }
+        let (_data, ctx) = ctx();
+        let mut ctx = ctx.with_setting("cross_drives", "maybe");
+        match measure_in(&dir, &mut ctx) {
+            Err(Error::BadSetting { name, value }) => {
+                assert_eq!(name, "cross_drives");
+                assert_eq!(value, "maybe");
+            }
+            other => panic!("expected BadSetting, got {other:?}"),
+        }
+        assert_eq!(ctx.progress_calls, 0);
     }
 
     #[test]
     fn missing_folder_or_file_is_an_error() {
         let dir = TempDir::new();
         let file = dir.file("f", 1);
-        let missing = Request {
+        let (_data, mut ctx) = ctx();
+        let missing = Request::Measure {
             folder: dir.0.join("nope"),
-            cross_drives: false,
         };
-        assert!(matches!(measure(&missing), Err(UsageError::Folder { .. })));
-        let not_dir = Request {
-            folder: file,
-            cross_drives: false,
-        };
-        assert!(matches!(measure(&not_dir), Err(UsageError::NotAFolder(_))));
+        let err = run(missing, &mut ctx).unwrap_err();
+        assert!(matches!(err, Error::Folder { .. }));
+        assert!(err.to_string().contains("nope"));
+        let not_dir = Request::Measure { folder: file };
+        assert!(matches!(run(not_dir, &mut ctx), Err(Error::NotAFolder(_))));
     }
 
     #[test]

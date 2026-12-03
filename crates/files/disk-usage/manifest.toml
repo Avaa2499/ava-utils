@@ -1,0 +1,20 @@
+name = "disk-usage"
+description = "folder → size of every folder, biggest first"
+
+uses = []
+
+takes = ["folder"]
+gives = ["folder sizes", "drive fill"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "measure"
+help = "Size of every folder under a folder, biggest first, plus how full each drive is: measure <folder>"
+
+[[settings]]
+name = "cross_drives"
+default = "false"
+help = "true to walk into folders on other drives (mounts, network shares); false stays on the folder's own drive"
