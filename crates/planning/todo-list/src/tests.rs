@@ -94,6 +94,29 @@ fn writes_standard_vtodo_and_round_trips_text_and_milliseconds() {
 }
 
 #[test]
+fn reads_named_zone_and_floating_due_times() {
+    let mut scratch = Scratch::new();
+    fs::write(
+        scratch.path("todo.ics"),
+        concat!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n",
+            "BEGIN:VTODO\r\nUID:london\r\n",
+            "DUE;TZID=Europe/London:20250701T090000\r\nEND:VTODO\r\n",
+            "BEGIN:VTODO\r\nUID:floating\r\n",
+            "DUE:20250701T090000\r\nEND:VTODO\r\n",
+            "END:VCALENDAR\r\n"
+        ),
+    )
+    .unwrap();
+    let tasks = scratch.list(Request::All);
+    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks[0].uid, "london");
+    assert_eq!(tasks[0].due_ms, Some(1_751_356_800_000));
+    assert_eq!(tasks[1].uid, "floating");
+    assert_eq!(tasks[1].due_ms, Some(1_751_360_400_000));
+}
+
+#[test]
 fn lists_all_and_only_open_tasks_due_by_the_cutoff() {
     let mut scratch = Scratch::new();
     assert!(scratch.list(Request::All).is_empty());

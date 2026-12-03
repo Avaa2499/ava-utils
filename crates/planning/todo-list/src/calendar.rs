@@ -1,6 +1,6 @@
 use super::*;
 use cards::{Component, ContentLine, Logical};
-use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Utc};
+use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use std::collections::HashSet;
 
 const EMPTY: &str =
@@ -122,7 +122,8 @@ impl Calendar {
             due_ms,
             done: false,
         };
-        let stamp = DateTime::<Utc>::from(SystemTime::now()).format("%Y%m%dT%H%M%SZ");
+        let stamp = Timestamp::now().to_zoned_datetime(TimeZone::UTC);
+        let stamp = stamp.strftime("%Y%m%dT%H%M%SZ");
         let mut component = format!("BEGIN:VTODO\r\nUID:{}\r\nDTSTAMP:{stamp}\r\n", task.uid);
         component.push_str(&summary(&task.title));
         component.push_str(&due_lines(due_ms)?);
@@ -199,11 +200,13 @@ fn due_lines(due_ms: Option<i64>) -> Result<String, Error> {
     let Some(ms) = due_ms else {
         return Ok(String::new());
     };
-    let time = DateTime::from_timestamp_millis(ms)
+    let time = Timestamp::from_millisecond(ms)
+        .ok()
+        .map(|stamp| stamp.to_zoned_datetime(TimeZone::UTC))
         .filter(|time| (1..=9999).contains(&time.year()))
         .ok_or(Error::InvalidDue(ms))?;
-    let mut lines = format!("DUE:{}\r\n", time.format("%Y%m%dT%H%M%SZ"));
-    let fraction = time.timestamp_subsec_millis();
+    let mut lines = format!("DUE:{}\r\n", time.strftime("%Y%m%dT%H%M%SZ"));
+    let fraction = ms.rem_euclid(1000);
     if fraction != 0 {
         lines.push_str(&format!("{DUE_FRACTION}:{fraction}\r\n"));
     }
@@ -224,7 +227,10 @@ fn parse_task(component: &Component) -> Result<Task, &'static str> {
         .get("STATUS")
         .is_some_and(|line| line.value.eq_ignore_ascii_case("COMPLETED"))
         || component.get("COMPLETED").is_some();
-    let due_ms = component.get("DUE").map(parse_due).transpose()?;
+    let due_ms = component
+        .get("DUE")
+        .map(|line| parse_due(line).ok_or("invalid DUE"))
+        .transpose()?;
     let due_ms = match (due_ms, component.get(DUE_FRACTION)) {
         (Some(ms), Some(line)) => {
             let fraction = line
@@ -245,24 +251,31 @@ fn parse_task(component: &Component) -> Result<Task, &'static str> {
     })
 }
 
-fn parse_due(line: &ContentLine) -> Result<i64, &'static str> {
-    if line.param("TZID").is_some() {
-        return Err("TZID due times are unsupported");
+fn parse_due(line: &ContentLine) -> Option<i64> {
+    let raw = &line.value;
+    let is_date = raw.len() == 8;
+    let utc = raw.ends_with('Z');
+    let local = raw.strip_suffix('Z').unwrap_or(raw);
+    match line.param("VALUE").map(str::to_ascii_uppercase).as_deref() {
+        Some("DATE") if is_date => {}
+        Some("DATE-TIME") if !is_date => {}
+        None => {}
+        _ => return None,
     }
-    let value = line.value.as_str();
-    let time = match line.param("VALUE") {
-        Some(kind) if kind.eq_ignore_ascii_case("DATE") && value.len() == 8 => {
-            NaiveDate::parse_from_str(value, "%Y%m%d")
-                .ok()
-                .and_then(|date| date.and_hms_opt(0, 0, 0))
-        }
-        kind if kind.is_none_or(|kind| kind.eq_ignore_ascii_case("DATE-TIME"))
-            && value.len() == 16 =>
+    let digits = |bytes: &[u8]| bytes.iter().all(u8::is_ascii_digit);
+    let dt = match local.as_bytes() {
+        date if is_date && digits(date) => DateTime::strptime("%Y%m%d", local).ok()?,
+        [date @ .., b'T', h1, h2, m1, m2, s1, s2]
+            if date.len() == 8 && digits(date) && digits(&[*h1, *h2, *m1, *m2, *s1, *s2]) =>
         {
-            NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%SZ").ok()
+            DateTime::strptime("%Y%m%dT%H%M%S", local).ok()?
         }
-        _ => None,
+        _ => return None,
     };
-    time.map(|time| time.and_utc().timestamp_millis())
-        .ok_or("expected a UTC DUE time or a DATE")
+    let zone = match line.param("TZID") {
+        Some(_) if utc || is_date => return None,
+        Some(zone) => TimeZone::get(zone).ok()?,
+        None => TimeZone::UTC,
+    };
+    Some(zone.to_timestamp(dt).ok()?.as_millisecond())
 }
