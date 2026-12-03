@@ -117,7 +117,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 ## Trust
 
-- A crate can never pretend to be another crate.
+- A crate can never pretend to be another crate. Every crate is Ava's own code in one program file, so the name a crate gives in hello is trusted; there is no extra identity check.
 - For now, every action a crate takes waits for Ava's yes, not only destructive ones. Later, only chosen actions will. The yes comes before the job is sent; without it, nothing is sent and nothing runs.
 
 ## Upgrades
