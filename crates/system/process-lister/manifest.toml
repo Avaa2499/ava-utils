@@ -1,0 +1,30 @@
+name = "process-lister"
+description = "nothing → running programs"
+
+uses = []
+
+takes = []
+gives = ["running programs"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "list"
+help = "Running programs with name, pid, CPU and memory use, start time and owner: list"
+
+[[settings]]
+name = "proc_root"
+default = "/proc"
+help = "Where the proc filesystem is mounted"
+
+[[settings]]
+name = "passwd"
+default = "/etc/passwd"
+help = "Passwd file used to turn user ids into names; if it can't be read, names are left empty"
+
+[[settings]]
+name = "ticks_per_second"
+default = "100"
+help = "Clock ticks per second for CPU times in /proc (USER_HZ)"
