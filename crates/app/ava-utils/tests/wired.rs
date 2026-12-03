@@ -214,3 +214,14 @@ fn git_reader_commits_and_summary() {
     assert_eq!(summary["result"]["Summary"]["total"], 1);
     assert_eq!(summary["result"]["Summary"]["by_file"][0]["path"], "a.txt");
 }
+
+#[test]
+fn system_sensor_read() {
+    let home = Home::new("system-sensor", "[system-sensor]\ncpu_window_ms = \"10\"\n");
+    let reading = home.ok(&["system-sensor", "read"]);
+    assert!(
+        reading["memory"]["total_bytes"].as_u64().unwrap() > 0,
+        "{reading}"
+    );
+    assert!(reading["cpu_core_use_percent"].is_object());
+}

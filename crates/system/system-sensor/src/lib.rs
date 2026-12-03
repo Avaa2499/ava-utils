@@ -1,6 +1,7 @@
 //! Read Linux system counters and hardware sensors on request.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
@@ -14,12 +15,12 @@ mod procfs;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Read,
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     /// Percent of aggregate CPU time spent busy during the sample window.
     pub cpu_use_percent: Option<f64>,
@@ -31,14 +32,14 @@ pub struct Response {
     pub unreadable: Vec<Unreadable>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Memory {
     pub total_bytes: u64,
     /// Total bytes minus the kernel's estimate of available bytes.
     pub used_bytes: u64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sensor {
     pub chip: String,
     pub path: PathBuf,
@@ -47,7 +48,7 @@ pub struct Sensor {
     pub value: i64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unreadable {
     pub path: PathBuf,
     pub error: String,

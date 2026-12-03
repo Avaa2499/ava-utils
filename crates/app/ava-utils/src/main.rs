@@ -9,6 +9,7 @@ mod file_finder_adapter;
 mod git_reader_adapter;
 mod notes_adapter;
 mod recent_files_adapter;
+mod system_sensor_adapter;
 mod todo_list_adapter;
 mod trash_lister_adapter;
 
@@ -26,6 +27,7 @@ static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
 static GIT_READER: git_reader_adapter::GitReader = git_reader_adapter::GitReader;
+static SYSTEM_SENSOR: system_sensor_adapter::SystemSensor = system_sensor_adapter::SystemSensor;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
@@ -38,6 +40,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &FILE_FINDER,
     &GIT_READER,
     &NOTES,
+    &SYSTEM_SENSOR,
     &RECENT_FILES,
     &TODO_LIST,
     &TRASH_LISTER,

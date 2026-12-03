@@ -47,6 +47,7 @@ dependencies = [
  "notes",
  "recent-files",
  "serde_json",
+ "system-sensor",
  "todo-list",
  "trash-lister",
 ]
@@ -1972,6 +1973,7 @@ name = "system-sensor"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]
