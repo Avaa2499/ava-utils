@@ -9,7 +9,7 @@ pub mod vcard;
 
 use std::fmt;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use vcard::Problem;
 
@@ -105,3 +105,96 @@ impl std::error::Error for Error {
         }
     }
 }
+
+fn io_err(path: &Path) -> impl FnOnce(io::Error) -> Error + '_ {
+    move |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+/// Reads the contacts file. A missing file has no contacts.
+fn read_text(path: &Path) -> Result<String, Error> {
+    match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes).map_err(|_| Error::Io {
+            path: path.to_path_buf(),
+            source: io::Error::new(io::ErrorKind::InvalidData, "file is not UTF-8"),
+        }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(io_err(path)(e)),
+    }
+}
+
+/// Turns one card into a Contact.
+fn to_contact(card: &vcard::Card) -> Contact {
+    let text = |name| card.get(name).map(|l| vcard::unescape(l.value.trim()));
+    let name = text("FN")
+        .filter(|n| !n.trim().is_empty())
+        .or_else(|| {
+            // N is family;given;additional;prefix;suffix.
+            card.get("N").map(|l| {
+                let p = vcard::split_structured(&l.value);
+                let order = [3, 1, 2, 0, 4];
+                order
+                    .iter()
+                    .filter_map(|&i| p.get(i))
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        })
+        .unwrap_or_default();
+    let list = |name| {
+        card.all(name)
+            .map(|l| vcard::unescape(l.value.trim()))
+            .filter(|v| !v.is_empty())
+            .collect()
+    };
+    Contact {
+        uid: text("UID"),
+        name,
+        emails: list("EMAIL"),
+        phones: list("TEL"),
+    }
+}
+
+/// Every contact in the file, sorted by name, plus the entries that could not be read.
+pub fn all_contacts(path: &Path) -> Result<(Vec<Contact>, Vec<Problem>), Error> {
+    let text = read_text(path)?;
+    let lines = vcard::unfold(&text);
+    let (cards, problems) = vcard::cards(&lines);
+    let mut contacts: Vec<Contact> = cards.iter().map(to_contact).collect();
+    contacts.sort_by_key(|c| c.name.to_lowercase());
+    Ok((contacts, problems))
+}
+
+fn digits(s: &str) -> String {
+    s.chars().filter(char::is_ascii_digit).collect()
+}
+
+/// Does this contact match the query? Name and emails: contains, ignoring case.
+/// Phones: contains the query's digits, if the query has at least three.
+pub fn matches(contact: &Contact, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    if contact.name.to_lowercase().contains(&q)
+        || contact.emails.iter().any(|e| e.to_lowercase().contains(&q))
+    {
+        return true;
+    }
+    let qd = digits(&q);
+    qd.len() >= 3 && contact.phones.iter().any(|p| digits(p).contains(&qd))
+}
+
+/// Finds a person by name, email or phone number.
+pub fn find(path: &Path, query: &str) -> Result<(Vec<Contact>, Vec<Problem>), Error> {
+    let (contacts, problems) = all_contacts(path)?;
+    let found = contacts.into_iter().filter(|c| matches(c, query)).collect();
+    Ok((found, problems))
+}
+
+#[cfg(test)]
+mod tests;
