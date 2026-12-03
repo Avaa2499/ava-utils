@@ -1,0 +1,201 @@
+//! The real [`Ctx`]: what a crate sees when it runs as part of the program.
+
+use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use crate::{Ctx, Level};
+
+fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Info => "info",
+        Level::Yellow => "yellow",
+        Level::Orange => "orange",
+        Level::Red => "red",
+    }
+}
+
+/// Append `YYYY-MM-DD HH:MM:SS level crate: message` to `<crate folder>/logs/<crate>.log`.
+/// A failure to log is returned, never raised.
+pub fn append_log(crate_dir: &Path, name: &str, level: Level, message: &str) -> io::Result<()> {
+    let logs = crate_dir.join("logs");
+    fs::create_dir_all(&logs)?;
+    let time = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S");
+    let line = format!("{time} {} {name}: {message}\n", level_name(level));
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(logs.join(format!("{name}.log")))?;
+    file.write_all(line.as_bytes())
+}
+
+/// Read the `[name]` section of `<install>/config.toml`. A missing file is no settings.
+fn load_settings(install: &Path, name: &str) -> Result<HashMap<String, String>, String> {
+    let path = install.join("config.toml");
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(error) => return Err(format!("read {}: {error}", path.display())),
+    };
+    let table: toml::Table = text
+        .parse()
+        .map_err(|error| format!("parse {}: {error}", path.display()))?;
+    let mut settings = HashMap::new();
+    if let Some(toml::Value::Table(section)) = table.get(name) {
+        for (key, value) in section {
+            let text = match value {
+                toml::Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            settings.insert(key.clone(), text);
+        }
+    }
+    Ok(settings)
+}
+
+/// The [`Ctx`] of one job, running inside the program.
+pub struct RealCtx {
+    name: String,
+    crate_dir: PathBuf,
+    settings: HashMap<String, String>,
+    job_id: String,
+    progress_calls: usize,
+}
+
+impl RealCtx {
+    /// A context for a job of crate `name`. Creates the crate folder.
+    pub fn new(install: &Path, name: &str, job_id: &str) -> io::Result<Self> {
+        let crate_dir = install.join(name);
+        fs::create_dir_all(&crate_dir)?;
+        let mut ctx = Self {
+            name: name.to_string(),
+            crate_dir,
+            settings: HashMap::new(),
+            job_id: job_id.to_string(),
+            progress_calls: 0,
+        };
+        match load_settings(install, name) {
+            Ok(settings) => ctx.settings = settings,
+            Err(error) => ctx.write_log(Level::Red, &format!("config.toml ignored: {error}")),
+        }
+        Ok(ctx)
+    }
+
+    /// How many times the crate reported progress.
+    pub fn progress_calls(&self) -> usize {
+        self.progress_calls
+    }
+
+    fn write_log(&self, level: Level, message: &str) {
+        let _ = append_log(&self.crate_dir, &self.name, level, message);
+    }
+}
+
+impl<R> Ctx<R> for RealCtx {
+    fn progress(&mut self) {
+        self.progress_calls += 1;
+    }
+
+    fn setting(&self, name: &str) -> Option<String> {
+        self.settings.get(name).cloned()
+    }
+
+    fn log(&mut self, level: Level, message: &str) {
+        self.write_log(level, message);
+    }
+
+    fn data_dir(&self) -> &Path {
+        &self.crate_dir
+    }
+
+    fn emit(&mut self, _result: R) {
+        self.write_log(
+            Level::Yellow,
+            "emit: over-time output is not wired yet, result dropped",
+        );
+    }
+
+    fn job_id(&self) -> &str {
+        &self.job_id
+    }
+
+    fn stopping(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn scratch(name: &str) -> PathBuf {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "au-ctx-{name}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn no_config_means_no_settings() {
+        let dir = scratch("none");
+        let ctx = RealCtx::new(&dir, "notes", "j1").unwrap();
+        assert_eq!(Ctx::<()>::setting(&ctx, "folder"), None);
+        assert_eq!(Ctx::<()>::job_id(&ctx), "j1");
+        assert!(!Ctx::<()>::stopping(&ctx));
+        assert!(Ctx::<()>::data_dir(&ctx).ends_with("notes"));
+    }
+
+    #[test]
+    fn settings_come_from_the_crate_section() {
+        let dir = scratch("cfg");
+        fs::write(
+            dir.join("config.toml"),
+            "name = \"au\"\n[notes]\nfolder = \"mine\"\njob_memory_days = 3\n[other]\nfolder = \"x\"\n",
+        )
+        .unwrap();
+        let ctx = RealCtx::new(&dir, "notes", "j1").unwrap();
+        assert_eq!(Ctx::<()>::setting(&ctx, "folder").as_deref(), Some("mine"));
+        assert_eq!(
+            Ctx::<()>::setting(&ctx, "job_memory_days").as_deref(),
+            Some("3")
+        );
+        assert_eq!(Ctx::<()>::setting(&ctx, "name"), None);
+    }
+
+    #[test]
+    fn log_line_format_and_emit_warning() {
+        let dir = scratch("log");
+        let mut ctx = RealCtx::new(&dir, "notes", "j1").unwrap();
+        Ctx::<u8>::log(&mut ctx, Level::Orange, "hello");
+        Ctx::<u8>::emit(&mut ctx, 1);
+        Ctx::<u8>::progress(&mut ctx);
+        assert_eq!(ctx.progress_calls(), 1);
+        let text = fs::read_to_string(dir.join("notes/logs/notes.log")).unwrap();
+        let mut lines = text.lines();
+        let first = lines.next().unwrap();
+        // "2026-12-03 09:41:07 orange notes: hello"
+        let (time, rest) = first.split_at(19);
+        assert_eq!(time.len(), 19);
+        assert_eq!(&time[4..5], "-");
+        assert_eq!(&time[13..14], ":");
+        assert_eq!(rest, " orange notes: hello");
+        assert!(lines.next().unwrap().contains("yellow notes: emit"));
+    }
+
+    #[test]
+    fn broken_config_is_logged_not_fatal() {
+        let dir = scratch("bad");
+        fs::write(dir.join("config.toml"), "[[[").unwrap();
+        let ctx = RealCtx::new(&dir, "notes", "j1").unwrap();
+        assert_eq!(Ctx::<()>::setting(&ctx, "folder"), None);
+        let text = fs::read_to_string(dir.join("notes/logs/notes.log")).unwrap();
+        assert!(text.contains("red notes: config.toml ignored"));
+    }
+}

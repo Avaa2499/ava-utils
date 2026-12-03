@@ -1,0 +1,68 @@
+//! The adapter that lets the program host any crate.
+
+use serde_json::Value;
+
+use crate::RealCtx;
+
+/// A crate as the program sees it: its name, its manifest, how to turn command-line
+/// arguments into its `Request`, and how to run one.
+pub trait CrateAdapter: Sync {
+    fn name(&self) -> &'static str;
+
+    /// The text of the crate's `manifest.toml`.
+    fn manifest(&self) -> &'static str;
+
+    /// Turn command-line arguments (the command first) into the crate's `Request`, as JSON.
+    /// A bad command or arguments return a message.
+    fn parse_args(&self, args: &[String]) -> Result<Value, String>;
+
+    /// Run one request (as JSON) and return the `Response` as JSON, or the error's message.
+    fn run(&self, request: Value, ctx: &mut RealCtx) -> Result<Value, String>;
+}
+
+/// The help lines of a manifest's commands: one command, or all if `command` is `None` or unknown.
+pub fn command_help(manifest: &str, command: Option<&str>) -> String {
+    let Ok(table) = manifest.parse::<toml::Table>() else {
+        return "manifest could not be read".to_string();
+    };
+    let Some(toml::Value::Array(commands)) = table.get("commands") else {
+        return "no commands".to_string();
+    };
+    let entries: Vec<(&str, &str)> = commands
+        .iter()
+        .filter_map(|c| {
+            Some((
+                c.get("name")?.as_str()?,
+                c.get("help").and_then(toml::Value::as_str).unwrap_or(""),
+            ))
+        })
+        .collect();
+    let chosen: Vec<&(&str, &str)> = entries
+        .iter()
+        .filter(|(name, _)| Some(*name) == command)
+        .collect();
+    let shown: Vec<&(&str, &str)> = if chosen.is_empty() {
+        entries.iter().collect()
+    } else {
+        chosen
+    };
+    shown
+        .iter()
+        .map(|(name, help)| format!("  {name}: {help}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MANIFEST: &str = "[[commands]]\nname = \"a\"\nhelp = \"do a\"\n[[commands]]\nname = \"b\"\nhelp = \"do b\"\n";
+
+    #[test]
+    fn help_for_one_or_all() {
+        assert_eq!(command_help(MANIFEST, Some("b")), "  b: do b");
+        assert_eq!(command_help(MANIFEST, None), "  a: do a\n  b: do b");
+        assert_eq!(command_help(MANIFEST, Some("zzz")), "  a: do a\n  b: do b");
+    }
+}
