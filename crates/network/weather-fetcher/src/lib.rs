@@ -1,7 +1,7 @@
 //! Fetch an hourly forecast for an explicitly supplied place.
 
 use au_core::{Ctx, Level};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::fmt;
 use std::io::{self, Read};
 use std::time::Duration;
@@ -10,13 +10,13 @@ use ureq::{Agent, http::Uri};
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     /// A town (optionally qualified by country) or a latitude,longitude pair.
     Forecast { place: String, days: Option<u64> },
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     pub place: String,
     pub latitude: f64,
@@ -24,7 +24,7 @@ pub struct Response {
     pub hourly: Vec<Hour>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hour {
     pub time_ms: i64,
     pub temperature_c: Option<f64>,

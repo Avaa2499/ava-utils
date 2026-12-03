@@ -57,6 +57,7 @@ dependencies = [
  "system-sensor",
  "todo-list",
  "trash-lister",
+ "weather-fetcher",
 ]
 
 [[package]]

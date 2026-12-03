@@ -394,3 +394,47 @@ fn downloader_get_from_local_server() {
     assert!(path.starts_with(home.dir.join("downloader")), "{got}");
     assert_eq!(fs::read(&path).unwrap(), b"abcdef");
 }
+
+/// A local HTTP server that answers its first request with `body` as JSON; returns its base URL.
+fn serve_json(body: &'static str) -> (String, std::thread::JoinHandle<()>) {
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+        }
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(reply.as_bytes()).unwrap();
+    });
+    (url, server)
+}
+
+#[test]
+fn weather_fetcher_forecast_from_local_server() {
+    let (url, server) = serve_json(
+        r#"{"hourly":{"time":[1796306400,1796310000],"temperature_2m":[9.25,null],"rain":[0.4,null],"precipitation_probability":[80,null],"weather_code":[61,null]}}"#,
+    );
+    let home = Home::new(
+        "weather-fetcher",
+        &format!(
+            "[weather-fetcher]\nforecast_url = \"{url}\"\ngeocoding_url = \"http://127.0.0.1:1/\"\n"
+        ),
+    );
+    let forecast = home.ok(&["weather-fetcher", "forecast", "51.5,-0.12", "1"]);
+    server.join().unwrap();
+    assert_eq!(forecast["latitude"], 51.5, "{forecast}");
+    assert_eq!(forecast["hourly"].as_array().unwrap().len(), 2);
+    assert_eq!(forecast["hourly"][0]["temperature_c"], 9.25);
+    assert!(forecast["hourly"][1]["temperature_c"].is_null());
+}

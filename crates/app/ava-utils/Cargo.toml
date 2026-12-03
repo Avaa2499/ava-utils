@@ -30,3 +30,4 @@ serde_json = "1"
 system-sensor = { path = "../../system/system-sensor" }
 todo-list = { path = "../../planning/todo-list" }
 trash-lister = { path = "../../files/trash-lister" }
+weather-fetcher = { path = "../../network/weather-fetcher" }
