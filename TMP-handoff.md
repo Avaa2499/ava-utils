@@ -34,7 +34,7 @@ Written 2026-12-03 at the end of a cloud session. Branch: `claude/magical-meitne
 ## Code state
 
 - Done, tested, pushed: file-finder, disk-usage, trash-lister, process-lister, system-sensor, downloader, weather-fetcher. Core job only: plain Rust, no sockets yet.
-- Started but not finished: file-watcher, recent-files, git-reader, notes, todo-list, calendar, contacts. Two subagents stopped at the usage limit. Their work is pushed. Run `cargo test -p <crate>` to see where each one is.
+- Started but not finished: file-watcher, recent-files, git-reader, notes, todo-list, calendar, contacts. Two subagents stopped at the usage limit. Their work is pushed. All 7 build and their tests pass (checked at the end of the cloud session), but nobody has checked them against their READMEs yet.
 - Not started (19 tier-0 crates): they need systemd or D-Bus services, hardware, a desktop or accounts that the cloud machine did not have. They may be buildable on the PC.
 - `ring` (via rustls, in downloader and weather-fetcher) compiles C and assembly. The pure-Rust alternative was not checked.
 - `tools/tier-check/`: checks tiers.md. Run `cd tools/tier-check && cargo run --release -- ../../tiers.md`.
