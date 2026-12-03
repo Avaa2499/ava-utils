@@ -10,6 +10,7 @@ members = [
     "crates/files/recent-files",
     "crates/files/trash-lister",
     "crates/network/downloader",
+    "crates/network/network-sensor",
     "crates/network/weather-fetcher",
     "crates/planning/calendar",
     "crates/planning/contacts",

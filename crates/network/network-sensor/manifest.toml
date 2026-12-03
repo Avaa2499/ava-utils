@@ -1,0 +1,40 @@
+name = "network-sensor"
+description = "nothing → connection up or down, speed"
+uses = []
+takes = []
+gives = ["connection up or down", "wired or Wi-Fi links", "link speed", "download speed"]
+output = "over-time"
+listener = true
+
+[[commands]]
+name = "watch"
+help = "Report current connection state and changes from NetworkManager until stopped"
+
+[[commands]]
+name = "speed"
+help = "Measure internet download speed with one test transfer"
+
+[[settings]]
+name = "nmcli_path"
+default = "/usr/bin/nmcli"
+help = "Absolute path to the NetworkManager command"
+
+[[settings]]
+name = "iw_path"
+default = "/usr/bin/iw"
+help = "Absolute path to the Wi-Fi link speed command"
+
+[[settings]]
+name = "sys_net_path"
+default = "/sys/class/net"
+help = "Absolute path to the Linux network interface folder for wired link speeds"
+
+[[settings]]
+name = "speed_url"
+default = "https://speed.cloudflare.com/__down?bytes=10000000"
+help = "HTTP or HTTPS URL for the download speed test data"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep speed test job records"
