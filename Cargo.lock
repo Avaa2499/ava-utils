@@ -1718,6 +1718,9 @@ dependencies = [
 [[package]]
 name = "system-sensor"
 version = "0.1.0"
+dependencies = [
+ "au-core",
+]
 
 [[package]]
 name = "tempfile"
