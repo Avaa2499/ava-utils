@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ava-utils-*"]
+members = ["crates/ava-utils-*", "crates/files/file-finder"]
 
 [workspace.package]
 version = "0.1.0"
