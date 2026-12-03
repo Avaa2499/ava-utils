@@ -33,8 +33,3 @@ help = "Absolute path to the Linux network interface folder for wired link speed
 name = "speed_url"
 default = "https://speed.cloudflare.com/__down?bytes=10000000"
 help = "HTTP or HTTPS URL for the download speed test data"
-
-[[settings]]
-name = "job_memory_days"
-default = "7"
-help = "Number of days to keep speed test job records"
