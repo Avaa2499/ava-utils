@@ -17,4 +17,4 @@ help = "Files opened recently through desktop apps, newest first, with when and 
 [[settings]]
 name = "file"
 default = "~/.local/share/recently-used.xbel"
-help = "The desktop's recent-files list (recently-used.xbel); ~ is the home folder"
+help = "The desktop XBEL file. Use an absolute path, a path relative to the crate data folder, or a path starting with ~/ for the home folder."
