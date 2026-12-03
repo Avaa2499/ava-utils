@@ -11,6 +11,7 @@
 //! Units are fixed: temperatures in °C, rain in mm, wind in km/h, probabilities in %.
 //! Times are local to the place (`timezone=auto`), as ISO 8601 without an offset.
 
+use serde::Deserialize;
 use std::fmt;
 use std::time::Duration;
 
@@ -167,3 +168,226 @@ impl fmt::Display for WeatherError {
 }
 
 impl std::error::Error for WeatherError {}
+
+/// Fetches the forecast. Makes one geocoding request for a town, then one forecast request.
+pub fn fetch_forecast(req: &ForecastRequest) -> Result<Forecast, WeatherError> {
+    if req.days == 0 || req.days > MAX_DAYS {
+        return Err(WeatherError::InvalidDays(req.days));
+    }
+    let agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(req.service.timeout))
+        .build()
+        .new_agent();
+
+    let (name, country, latitude, longitude) = match &req.place {
+        Place::Coordinates {
+            latitude,
+            longitude,
+        } => {
+            check_coordinates(*latitude, *longitude)?;
+            (None, None, *latitude, *longitude)
+        }
+        Place::Town(town) => {
+            let town = town.trim();
+            if town.is_empty() {
+                return Err(WeatherError::EmptyTown);
+            }
+            let hit = geocode(&agent, &req.service.geocoding_base_url, town)?;
+            (Some(hit.name), hit.country, hit.latitude, hit.longitude)
+        }
+    };
+
+    let url = format!(
+        "{}/v1/forecast?latitude={latitude}&longitude={longitude}\
+         &hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m\
+         &daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,weather_code\
+         &timezone=auto&forecast_days={}",
+        req.service.forecast_base_url.trim_end_matches('/'),
+        req.days
+    );
+    let raw: RawForecast = get_json(&agent, &url)?;
+    Ok(Forecast {
+        place: ResolvedPlace {
+            name,
+            country,
+            latitude: raw.latitude,
+            longitude: raw.longitude,
+            timezone: raw.timezone,
+        },
+        hours: raw.hourly.map(RawHourly::into_hours).unwrap_or_default(),
+        days: raw.daily.map(RawDaily::into_days).unwrap_or_default(),
+    })
+}
+
+fn check_coordinates(lat: f64, lon: f64) -> Result<(), WeatherError> {
+    if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
+        Ok(())
+    } else {
+        Err(WeatherError::InvalidCoordinates)
+    }
+}
+
+fn geocode(agent: &ureq::Agent, base: &str, town: &str) -> Result<GeoHit, WeatherError> {
+    let url = format!(
+        "{}/v1/search?name={}&count=1&format=json",
+        base.trim_end_matches('/'),
+        encode_query(town)
+    );
+    let raw: RawGeocoding = get_json(agent, &url)?;
+    raw.results
+        .and_then(|r| r.into_iter().next())
+        .ok_or_else(|| WeatherError::PlaceNotFound(town.to_string()))
+}
+
+fn get_json<T: for<'de> Deserialize<'de>>(
+    agent: &ureq::Agent,
+    url: &str,
+) -> Result<T, WeatherError> {
+    let mut response = agent
+        .get(url)
+        .call()
+        .map_err(|e| WeatherError::Network(e.to_string()))?;
+    let code = response.status().as_u16();
+    let body = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| WeatherError::Network(e.to_string()))?;
+    if !(200..300).contains(&code) {
+        let reason = serde_json::from_str::<RawError>(&body)
+            .ok()
+            .and_then(|e| e.reason)
+            .unwrap_or_else(|| body.chars().take(200).collect());
+        return Err(WeatherError::Status { code, reason });
+    }
+    serde_json::from_str(&body).map_err(|e| WeatherError::BadResponse(e.to_string()))
+}
+
+/// Percent-encodes everything except unreserved characters (RFC 3986).
+fn encode_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+#[derive(Deserialize)]
+struct RawError {
+    reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawGeocoding {
+    results: Option<Vec<GeoHit>>,
+}
+
+#[derive(Deserialize)]
+struct GeoHit {
+    name: String,
+    country: Option<String>,
+    latitude: f64,
+    longitude: f64,
+}
+
+#[derive(Deserialize)]
+struct RawForecast {
+    latitude: f64,
+    longitude: f64,
+    timezone: String,
+    hourly: Option<RawHourly>,
+    daily: Option<RawDaily>,
+}
+
+#[derive(Deserialize)]
+struct RawHourly {
+    time: Vec<String>,
+    #[serde(default)]
+    temperature_2m: Vec<Option<f64>>,
+    #[serde(default)]
+    precipitation: Vec<Option<f64>>,
+    #[serde(default)]
+    precipitation_probability: Vec<Option<f64>>,
+    #[serde(default)]
+    weather_code: Vec<Option<f64>>,
+    #[serde(default)]
+    wind_speed_10m: Vec<Option<f64>>,
+}
+
+#[derive(Deserialize)]
+struct RawDaily {
+    time: Vec<String>,
+    #[serde(default)]
+    temperature_2m_max: Vec<Option<f64>>,
+    #[serde(default)]
+    temperature_2m_min: Vec<Option<f64>>,
+    #[serde(default)]
+    precipitation_sum: Vec<Option<f64>>,
+    #[serde(default)]
+    precipitation_probability_max: Vec<Option<f64>>,
+    #[serde(default)]
+    weather_code: Vec<Option<f64>>,
+}
+
+/// The value at `i`, or `None` if the list is shorter or the value is null.
+fn at(v: &[Option<f64>], i: usize) -> Option<f64> {
+    v.get(i).copied().flatten()
+}
+
+fn code_at(v: &[Option<f64>], i: usize) -> Option<u8> {
+    at(v, i)
+        .filter(|c| (0.0..=255.0).contains(c))
+        .map(|c| c as u8)
+}
+
+impl RawHourly {
+    fn into_hours(self) -> Vec<Hour> {
+        let Self {
+            time,
+            temperature_2m,
+            precipitation,
+            precipitation_probability,
+            weather_code,
+            wind_speed_10m,
+        } = self;
+        time.into_iter()
+            .enumerate()
+            .map(|(i, time)| Hour {
+                time,
+                temperature_c: at(&temperature_2m, i),
+                precipitation_mm: at(&precipitation, i),
+                precipitation_probability_pct: at(&precipitation_probability, i),
+                weather_code: code_at(&weather_code, i),
+                wind_speed_kmh: at(&wind_speed_10m, i),
+            })
+            .collect()
+    }
+}
+
+impl RawDaily {
+    fn into_days(self) -> Vec<Day> {
+        let Self {
+            time,
+            temperature_2m_max,
+            temperature_2m_min,
+            precipitation_sum,
+            precipitation_probability_max,
+            weather_code,
+        } = self;
+        time.into_iter()
+            .enumerate()
+            .map(|(i, date)| Day {
+                date,
+                temperature_max_c: at(&temperature_2m_max, i),
+                temperature_min_c: at(&temperature_2m_min, i),
+                precipitation_sum_mm: at(&precipitation_sum, i),
+                precipitation_probability_max_pct: at(&precipitation_probability_max, i),
+                weather_code: code_at(&weather_code, i),
+            })
+            .collect()
+    }
+}
