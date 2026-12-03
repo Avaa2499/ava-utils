@@ -6,6 +6,7 @@ members = [
     "crates/files/disk-usage",
     "crates/files/file-finder",
     "crates/files/file-watcher",
+    "crates/files/recent-files",
     "crates/network/downloader",
     "crates/network/weather-fetcher",
     "crates/planning/calendar",
