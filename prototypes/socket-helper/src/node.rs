@@ -429,8 +429,12 @@ impl Inner {
                 self.serve_receiver(peer, stream);
             }
             Kind::HelloExist if self.uses.contains(&peer) => {
-                drop(stream);
                 self.connect_source(&peer, Some(hello.id));
+                // Tell the sender of the hello we have acted on it, so its
+                // start returns only once every live user had its chance
+                // to connect.
+                let _ = Frame::new(Kind::Welcome, self.instance, self.name.as_bytes())
+                    .write_to(&mut stream);
             }
             _ => {} // Unknown crate or unexpected frame: just close.
         }
@@ -526,10 +530,15 @@ impl Inner {
     }
 
     /// Tells `user` "I exist" on a short connection. Refused = not running.
+    /// Waits (up to `hello_timeout`) until the user has acted on it.
     fn say_i_exist(&self, user: &str) {
-        if let Ok(mut s) = UnixStream::connect(socket_path(&self.base_dir, user)) {
-            let _ =
-                Frame::new(Kind::HelloExist, self.instance, self.name.as_bytes()).write_to(&mut s);
+        let Ok(mut s) = UnixStream::connect(socket_path(&self.base_dir, user)) else {
+            return;
+        };
+        let hello = Frame::new(Kind::HelloExist, self.instance, self.name.as_bytes());
+        if hello.write_to(&mut s).is_ok() {
+            let _ = s.set_read_timeout(Some(self.timings.hello_timeout));
+            let _ = Frame::read_from(&mut s);
         }
     }
 

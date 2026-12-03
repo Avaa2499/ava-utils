@@ -23,7 +23,8 @@ pub enum Kind {
     /// User -> used crate, first frame on a new connection: "I use you".
     /// Body: the user's crate name.
     HelloUse = 1,
-    /// Used crate -> user, reply to `HelloUse`. Id: instance id. Body: name.
+    /// Reply to `HelloUse` (from the used crate) and to `HelloExist` once the
+    /// user has acted on it. Id: instance id. Body: name.
     Welcome = 2,
     /// Used crate -> user, on its own short connection: "I exist, connect to
     /// me". Id: instance id. Body: name.
