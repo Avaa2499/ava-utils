@@ -25,3 +25,4 @@ rustc-ice-*.txt
 *.kate-swp
 /crate-map.html
 /benchmarks/ipc/work/
+/benchmarks/disk-wear/work/
