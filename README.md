@@ -98,7 +98,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 ## Upgrades
 
 1. The new program file is renamed into place over the old one. Running crates keep running the old code.
-2. Every running crate stops taking new jobs, finishes the job in hand, sends "goodbye" and exits. The time limit for finishing is a setting, with no limit by default.
+2. Every running crate stops taking new jobs, finishes the job in hand, sends "goodbye" and exits. The time limit for finishing is a setting, 5 minutes by default. A job still running after that is stopped and lost.
 3. The crates that were running before start again from the new file. Disabled crates stay off.
 4. "hello" carries a build id. Crates from different builds refuse to talk to each other, so old and new never mix.
 
