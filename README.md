@@ -75,7 +75,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - 64-bit only: x86_64 and aarch64. No 32-bit systems. Times and file sizes are always 64-bit in files and messages.
 - Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
 - Crate code never assumes it is a process, so another way of running (e.g. threads on Android) can be added later without changing crates.
-- All crates are built into one program file (`ava-utils <crate>`). Crates built together always share the same helper library and message format.
+- All crates are built into one program file, `ava-utils` (`au` for short, the name set in the config file). Crates built together always share the same helper library and message format.
 - Tests cover every crate on its own and every possible chain of crates, so nothing that worked can break unnoticed.
 - Crates talk directly over local socket files (Unix domain sockets), one per crate. Windows uses the same sockets (Windows 10 April 2018 and later), through a separate crate until Rust's own Windows support is stable.
 - On start, a crate makes its socket file, then says hello to the crates it uses and to the crates that use it.
