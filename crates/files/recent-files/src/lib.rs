@@ -1,23 +1,38 @@
 //! Lists files the user opened recently, with when and in which app.
 //!
-//! The core job only: no sockets and no message format yet. See README.md for the rules.
-//!
-//! Input: the path of the desktop's recent-files list (`recently-used.xbel`), or its
-//! text. Output: a list of [`RecentFile`]s, most recently opened first. The list is
-//! only read, never changed.
+//! It reads the desktop's own recent-files list (`recently-used.xbel`) and changes
+//! nothing. See README.md for the rules.
 
 use std::borrow::Cow;
+use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use au_core::{Ctx, Level};
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
+/// The `file` setting's default, as in manifest.toml.
+const DEFAULT_FILE: &str = "~/.local/share/recently-used.xbel";
+
 /// Seconds since 1970-01-01 00:00:00 UTC.
 pub type UnixTime = i64;
+
+/// One command per variant, as in manifest.toml.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// Every file in the recent-files list, most recently opened first.
+    List,
+}
+
+/// The files in the recent-files list, most recently opened first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Response {
+    pub files: Vec<RecentFile>,
+}
 
 /// One file from the recent-files list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,109 +78,229 @@ pub struct AppUse {
     /// When the app last opened the file.
     pub last_used: Option<UnixTime>,
     /// How many times the app opened the file.
-    pub count: u32,
+    pub count: u64,
 }
 
 /// Why the list could not be read.
 #[derive(Debug)]
-pub enum RecentFilesError {
+pub enum Error {
+    /// The `file` setting starts with `~` but there is no home folder.
+    NoHome,
     /// The file exists but could not be read.
     Read { path: PathBuf, error: io::Error },
     /// The file is not valid XML.
-    Xml { position: u64, reason: String },
+    Xml {
+        path: PathBuf,
+        position: u64,
+        reason: String,
+    },
 }
 
-impl fmt::Display for RecentFilesError {
+impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoHome => write!(f, "the file setting starts with ~ but HOME is not set"),
             Self::Read { path, error } => write!(f, "cannot read {}: {error}", path.display()),
-            Self::Xml { position, reason } => write!(f, "bad XML at byte {position}: {reason}"),
+            Self::Xml {
+                path,
+                position,
+                reason,
+            } => write!(
+                f,
+                "bad XML in {} at byte {position}: {reason}",
+                path.display()
+            ),
         }
     }
 }
 
-impl std::error::Error for RecentFilesError {
+impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Read { error, .. } => Some(error),
-            Self::Xml { .. } => None,
+            Self::NoHome | Self::Xml { .. } => None,
         }
     }
 }
 
-/// Reads the recent-files list at `xbel`. A list that does not exist yet means nothing
-/// was opened, so it gives an empty list.
-pub fn read(xbel: &Path) -> Result<Vec<RecentFile>, RecentFilesError> {
-    match fs::read_to_string(xbel) {
-        Ok(text) => parse(&text),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(RecentFilesError::Read {
-            path: xbel.to_path_buf(),
-            error,
-        }),
+/// The crate's one door.
+pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    match request {
+        Request::List => list(ctx),
     }
 }
 
-/// Parses the text of a recent-files list. Entries are sorted most recently opened
-/// first. A bad date or count in one entry leaves that value empty instead of failing.
-pub fn parse(xml: &str) -> Result<Vec<RecentFile>, RecentFilesError> {
-    let mut reader = Reader::from_str(xml);
-    let mut files = Vec::new();
-    let mut current: Option<RecentFile> = None;
-    loop {
-        let event = reader.read_event().map_err(|e| RecentFilesError::Xml {
-            position: reader.error_position(),
-            reason: e.to_string(),
+fn list(ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    let setting = ctx
+        .setting("file")
+        .unwrap_or_else(|| DEFAULT_FILE.to_string());
+    let path = resolve(&setting, std::env::var_os("HOME"))?;
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            ctx.log(
+                Level::Info,
+                &format!("no recent-files list at {}", path.display()),
+            );
+            return Ok(Response::default());
+        }
+        Err(error) => return Err(Error::Read { path, error }),
+    };
+    ctx.progress();
+    let mut parser = Parser { ctx, bad_values: 0 };
+    let files = parser
+        .parse(&text)
+        .map_err(|(position, reason)| Error::Xml {
+            path: path.clone(),
+            position,
+            reason,
         })?;
-        match event {
-            Event::Start(_) | Event::Empty(_) => {
-                let is_empty = matches!(event, Event::Empty(_));
-                let (Event::Start(e) | Event::Empty(e)) = event else {
-                    continue;
-                };
-                match e.local_name().as_ref() {
-                    "bookmark" => {
-                        if let Some(done) = current.take() {
-                            files.push(done);
+    if parser.bad_values > 0 {
+        let message = format!(
+            "{} unreadable dates or counts in {} left empty",
+            parser.bad_values,
+            path.display()
+        );
+        parser.ctx.log(Level::Yellow, &message);
+    }
+    parser.ctx.log(
+        Level::Info,
+        &format!("read {} recent files from {}", files.len(), path.display()),
+    );
+    Ok(Response { files })
+}
+
+/// The `file` setting as a path: a leading `~/` (or a lone `~`) is the home folder.
+fn resolve(setting: &str, home: Option<OsString>) -> Result<PathBuf, Error> {
+    let rest = match setting.strip_prefix('~') {
+        None => return Ok(PathBuf::from(setting)),
+        Some("") => "",
+        Some(rest) => match rest.strip_prefix('/') {
+            Some(rest) => rest,
+            None => return Ok(PathBuf::from(setting)),
+        },
+    };
+    let home = home.filter(|h| !h.is_empty()).ok_or(Error::NoHome)?;
+    Ok(Path::new(&home).join(rest))
+}
+
+struct Parser<'a> {
+    ctx: &'a mut dyn Ctx<Response>,
+    bad_values: u64,
+}
+
+impl Parser<'_> {
+    /// Entries sorted most recently opened first. A bad date or count in one entry
+    /// leaves that value empty instead of failing.
+    fn parse(&mut self, xml: &str) -> Result<Vec<RecentFile>, (u64, String)> {
+        let mut reader = Reader::from_str(xml);
+        let mut files = Vec::new();
+        let mut current: Option<RecentFile> = None;
+        loop {
+            let event = reader
+                .read_event()
+                .map_err(|e| (reader.error_position(), e.to_string()))?;
+            match event {
+                Event::Start(_) | Event::Empty(_) => {
+                    let is_empty = matches!(event, Event::Empty(_));
+                    let (Event::Start(e) | Event::Empty(e)) = event else {
+                        continue;
+                    };
+                    match e.local_name().as_ref() {
+                        "bookmark" => {
+                            if let Some(done) = current.take() {
+                                files.push(done);
+                            }
+                            self.ctx.progress();
+                            let file = self.bookmark(&e);
+                            if is_empty {
+                                files.push(file);
+                            } else {
+                                current = Some(file);
+                            }
                         }
-                        let file = bookmark(&e);
-                        if is_empty {
-                            files.push(file);
-                        } else {
-                            current = Some(file);
+                        "mime-type" => {
+                            if let Some(file) = current.as_mut() {
+                                file.mime_type = attr(&e, "type");
+                            }
                         }
+                        "application" => {
+                            let app = self.application(&e);
+                            if let Some(file) = current.as_mut() {
+                                file.apps.push(app);
+                            }
+                        }
+                        _ => {}
                     }
-                    "mime-type" => {
-                        if let Some(file) = current.as_mut() {
-                            file.mime_type = attr(&e, "type");
-                        }
-                    }
-                    "application" => {
-                        if let Some(file) = current.as_mut() {
-                            file.apps.push(application(&e));
-                        }
-                    }
-                    _ => {}
                 }
-            }
-            Event::End(e) if e.local_name().as_ref() == "bookmark" => {
-                if let Some(done) = current.take() {
-                    files.push(done);
+                Event::End(e) if e.local_name().as_ref() == "bookmark" => {
+                    if let Some(done) = current.take() {
+                        files.push(done);
+                    }
                 }
+                Event::Eof => break,
+                _ => {}
             }
-            Event::Eof => break,
-            _ => {}
+        }
+        if let Some(done) = current.take() {
+            files.push(done);
+        }
+        files.sort_by(|a, b| {
+            b.last_opened()
+                .cmp(&a.last_opened())
+                .then(a.uri.cmp(&b.uri))
+        });
+        Ok(files)
+    }
+
+    fn time(&mut self, e: &BytesStart, name: &str) -> Option<UnixTime> {
+        let text = attr(e, name)?;
+        let time = parse_time(&text);
+        if time.is_none() {
+            self.bad_values += 1;
+        }
+        time
+    }
+
+    fn bookmark(&mut self, e: &BytesStart) -> RecentFile {
+        let uri = attr(e, "href").unwrap_or_default();
+        RecentFile {
+            path: file_path(&uri),
+            uri,
+            added: self.time(e, "added"),
+            modified: self.time(e, "modified"),
+            visited: self.time(e, "visited"),
+            ..RecentFile::default()
         }
     }
-    if let Some(done) = current.take() {
-        files.push(done);
+
+    fn application(&mut self, e: &BytesStart) -> AppUse {
+        // Newer lists write `modified` as a date; older GLib ones wrote `timestamp` as
+        // seconds since 1970.
+        let last_used = match self.time(e, "modified") {
+            Some(t) => Some(t),
+            None => attr(e, "timestamp").and_then(|t| {
+                let seconds = t.trim().parse().ok();
+                if seconds.is_none() {
+                    self.bad_values += 1;
+                }
+                seconds
+            }),
+        };
+        let count = match attr(e, "count") {
+            None => 0,
+            Some(c) => c.trim().parse().unwrap_or_else(|_| {
+                self.bad_values += 1;
+                0
+            }),
+        };
+        AppUse {
+            name: attr(e, "name").unwrap_or_default(),
+            exec: attr(e, "exec"),
+            last_used,
+            count,
+        }
     }
-    files.sort_by(|a, b| {
-        b.last_opened()
-            .cmp(&a.last_opened())
-            .then(a.uri.cmp(&b.uri))
-    });
-    Ok(files)
 }
 
 fn attr(e: &BytesStart, name: &str) -> Option<String> {
@@ -176,36 +311,8 @@ fn attr(e: &BytesStart, name: &str) -> Option<String> {
         .map(Cow::into_owned)
 }
 
-fn bookmark(e: &BytesStart) -> RecentFile {
-    let uri = attr(e, "href").unwrap_or_default();
-    RecentFile {
-        path: file_path(&uri),
-        uri,
-        added: attr(e, "added").and_then(|t| parse_time(&t)),
-        modified: attr(e, "modified").and_then(|t| parse_time(&t)),
-        visited: attr(e, "visited").and_then(|t| parse_time(&t)),
-        ..RecentFile::default()
-    }
-}
-
-fn application(e: &BytesStart) -> AppUse {
-    // Newer lists write `modified` as a date; older GLib ones wrote `timestamp` as
-    // seconds since 1970.
-    let last_used = attr(e, "modified")
-        .and_then(|t| parse_time(&t))
-        .or_else(|| attr(e, "timestamp").and_then(|t| t.trim().parse().ok()));
-    AppUse {
-        name: attr(e, "name").unwrap_or_default(),
-        exec: attr(e, "exec"),
-        last_used,
-        count: attr(e, "count")
-            .and_then(|c| c.trim().parse().ok())
-            .unwrap_or(0),
-    }
-}
-
 /// The local path of a `file://` address, with `%XX` escapes decoded.
-pub fn file_path(uri: &str) -> Option<PathBuf> {
+fn file_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     if !rest.starts_with('/') {
@@ -243,7 +350,7 @@ fn percent_decode(s: &str) -> Option<Vec<u8>> {
 
 /// Parses an ISO 8601 date and time such as `2024-03-05T14:07:09.123456Z` or
 /// `2024-03-05T14:07:09+01:00` into seconds since 1970 (fractions dropped).
-pub fn parse_time(s: &str) -> Option<UnixTime> {
+fn parse_time(s: &str) -> Option<UnixTime> {
     let s = s.trim();
     let num = |range: std::ops::Range<usize>| -> Option<i64> {
         let part = s.get(range)?;
@@ -328,6 +435,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use au_core::TestCtx;
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <xbel version="1.0"
@@ -359,9 +467,25 @@ mod tests {
 </xbel>
 "#;
 
+    /// A fresh temp folder holding `recently-used.xbel` with `xml` (if given), and a
+    /// test ctx whose `file` setting points at it.
+    fn setup(name: &str, xml: Option<&str>) -> (PathBuf, TestCtx<Response>) {
+        let dir =
+            std::env::temp_dir().join(format!("recent-files-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let xbel = dir.join("recently-used.xbel");
+        if let Some(xml) = xml {
+            fs::write(&xbel, xml).unwrap();
+        }
+        let ctx = TestCtx::new(dir.join("data")).with_setting("file", xbel.to_str().unwrap());
+        (dir, ctx)
+    }
+
     #[test]
-    fn parses_entries_newest_first() {
-        let files = parse(SAMPLE).unwrap();
+    fn lists_entries_newest_first() {
+        let (dir, mut ctx) = setup("list", Some(SAMPLE));
+        let files = run(Request::List, &mut ctx).unwrap().files;
         assert_eq!(files.len(), 3);
 
         let song = &files[0];
@@ -397,6 +521,78 @@ mod tests {
         let remote = &files[2];
         assert_eq!(remote.path, None);
         assert!(remote.apps.is_empty());
+
+        assert!(ctx.progress_calls >= 3);
+        assert_eq!(ctx.logs.len(), 2);
+        assert_eq!(ctx.logs[0].level, Level::Yellow);
+        assert!(ctx.logs[0].message.starts_with("2 unreadable"));
+        assert_eq!(ctx.logs[1].level, Level::Info);
+        assert!(ctx.logs[1].message.starts_with("read 3 recent files"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn does_not_change_the_list() {
+        let (dir, mut ctx) = setup("unchanged", Some(SAMPLE));
+        let xbel = dir.join("recently-used.xbel");
+        run(Request::List, &mut ctx).unwrap();
+        assert_eq!(fs::read_to_string(&xbel).unwrap(), SAMPLE);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn missing_list_is_empty() {
+        let (dir, mut ctx) = setup("missing", None);
+        assert_eq!(run(Request::List, &mut ctx).unwrap(), Response::default());
+        assert_eq!(ctx.logs.len(), 1);
+        assert!(ctx.logs[0].message.starts_with("no recent-files list"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn unreadable_list_is_an_error() {
+        let (dir, mut ctx) = setup("unreadable", None);
+        ctx.settings
+            .insert("file".into(), dir.to_str().unwrap().into());
+        let err = run(Request::List, &mut ctx).unwrap_err();
+        assert!(matches!(err, Error::Read { .. }));
+        assert!(err.to_string().starts_with("cannot read"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn bad_xml_is_an_error() {
+        let (dir, mut ctx) = setup("badxml", Some("<xbel><bookmark href='a'></xbel>"));
+        let err = run(Request::List, &mut ctx).unwrap_err();
+        assert!(matches!(err, Error::Xml { .. }));
+        assert!(err.to_string().contains("bad XML"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn resolves_the_file_setting() {
+        let home = Some(OsString::from("/home/me"));
+        assert_eq!(
+            resolve(DEFAULT_FILE, home.clone()).unwrap(),
+            PathBuf::from("/home/me/.local/share/recently-used.xbel")
+        );
+        assert_eq!(
+            resolve("~", home.clone()).unwrap(),
+            PathBuf::from("/home/me")
+        );
+        assert_eq!(
+            resolve("/x/r.xbel", None).unwrap(),
+            PathBuf::from("/x/r.xbel")
+        );
+        assert_eq!(
+            resolve("~other/r.xbel", None).unwrap(),
+            PathBuf::from("~other/r.xbel")
+        );
+        assert!(matches!(resolve("~/r.xbel", None), Err(Error::NoHome)));
+        assert!(matches!(
+            resolve("~/r.xbel", Some(OsString::new())),
+            Err(Error::NoHome)
+        ));
     }
 
     #[test]
@@ -426,25 +622,5 @@ mod tests {
         assert_eq!(file_path("file://other/a"), None);
         assert_eq!(file_path("file:///a%2"), None);
         assert_eq!(file_path("https://x/a"), None);
-    }
-
-    #[test]
-    fn bad_xml_is_an_error() {
-        assert!(matches!(
-            parse("<xbel><bookmark href='a'></xbel>"),
-            Err(RecentFilesError::Xml { .. })
-        ));
-    }
-
-    #[test]
-    fn reads_from_a_file_and_treats_missing_as_empty() {
-        let dir = std::env::temp_dir().join(format!("recent-files-test-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let xbel = dir.join("recently-used.xbel");
-        fs::write(&xbel, SAMPLE).unwrap();
-        assert_eq!(read(&xbel).unwrap().len(), 3);
-        assert!(read(&dir.join("missing.xbel")).unwrap().is_empty());
-        assert!(matches!(read(&dir), Err(RecentFilesError::Read { .. })));
-        fs::remove_dir_all(&dir).unwrap();
     }
 }
