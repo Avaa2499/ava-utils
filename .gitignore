@@ -27,3 +27,4 @@ rustc-ice-*.txt
 /benchmarks/ipc/work/
 /benchmarks/disk-wear/work/
 /.claude/worktrees/
+/benchmarks/parallel-sockets/work/
