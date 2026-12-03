@@ -107,7 +107,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - A result that is already a file goes as its absolute path. The sender does not change or delete it until "done". A file the sender did not make is never deleted.
 - A result made in memory is kept in memory while the job runs. If it passes the disk size (a setting, 256 MiB by default), it is written to a file, and the rest of the result goes to that file.
 - When the job is done: a result up to the size limit goes in one message; a bigger result in memory goes in 64 KiB pieces, which the receiver's helper library puts back together; a result on disk goes as its path.
-- After "done", the sender frees the memory or deletes its file.
+- After "done", the sender frees the memory or deletes the temporary file it made to carry the result. These are only safety copies for delivery; a real result (e.g. a finished download) is never deleted by this.
 - Temp files all use one naming pattern, `.<name>.tmp-<id>`. Each crate manages its own temp files, in its own folder. On start, a temp file it doesn't know is left from a crash: the crate checks its dates and decides what to do with it (resume, keep or delete).
 - If the receiver crashes, the sender sends the result again from memory or from the file. If the sender crashes, it does the job again.
 - Every job carries an ID, given once by whoever starts it and kept when the job is sent again. A crate that changes something (adds an event, saves a note, downloads a file) remembers the IDs it has done, in its own folder, and never does the same job twice: a repeat gets the same reply as the first time.
