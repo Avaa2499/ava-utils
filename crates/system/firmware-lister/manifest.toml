@@ -1,0 +1,18 @@
+name = "firmware-lister"
+description = "nothing → devices and their firmware versions"
+
+uses = []
+takes = []
+gives = ["devices and their firmware versions"]
+output = "one"
+listener = false
+max_job_time = 120
+
+[[commands]]
+name = "list"
+help = "List updatable devices, their installed firmware, and updates known to fwupd"
+
+[[settings]]
+name = "fwupdmgr_path"
+default = "/usr/bin/fwupdmgr"
+help = "Absolute path to the fwupd command-line client"
