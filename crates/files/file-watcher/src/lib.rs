@@ -9,6 +9,8 @@ use std::time::{Duration, SystemTime};
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
 
 #[derive(Debug)]
 pub enum Request {
