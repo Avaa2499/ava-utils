@@ -2,7 +2,10 @@ use super::*;
 use au_core::TestCtx;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+static SCRIPT_ACCESS: Mutex<()> = Mutex::new(());
 
 struct Scratch {
     folder: PathBuf,
@@ -30,18 +33,22 @@ impl Scratch {
     }
 
     fn fake(&self, body: &str) {
+        let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
         let executable = self.folder.join("fake busctl");
+        let staging = self.folder.join(".fake-busctl.tmp-script");
         fs::write(
-            &executable,
+            &staging,
             format!(
                 "#!/bin/sh\n[ \"$1 $2 $3 $4 $5 $6\" = '--system --json=short --allow-interactive-authorization=no --timeout=5s call org.freedesktop.UDisks2' ] || exit 99\n{body}\n"
             ),
         )
         .unwrap();
-        fs::set_permissions(executable, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::rename(staging, executable).unwrap();
     }
 
     fn read(&mut self) -> Result<Response, Error> {
+        let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
         run(Request::Read, &mut self.ctx)
     }
 }
