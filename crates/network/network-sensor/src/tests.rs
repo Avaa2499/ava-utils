@@ -1,12 +1,11 @@
 use super::*;
 use au_core::{Level, TestCtx};
-use std::fs::{self, File, FileTimes};
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use tempfile::TempDir;
 
 fn scratch() -> (TempDir, TestCtx<Response>) {
@@ -39,26 +38,21 @@ fn accept_request(listener: &TcpListener) -> TcpStream {
     stream
 }
 
-fn endpoint(ctx: &mut TestCtx<Response>, reply: &'static [u8]) -> thread::JoinHandle<TcpListener> {
+fn endpoint<const N: usize>(
+    ctx: &mut TestCtx<Response>,
+    replies: [&'static [u8]; N],
+) -> thread::JoinHandle<()> {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     ctx.settings.insert(
         "speed_url".into(),
         format!("http://{}/test", listener.local_addr().unwrap()),
     );
     thread::spawn(move || {
-        let mut stream = accept_request(&listener);
-        stream.write_all(reply).unwrap();
-        listener
+        for reply in replies {
+            let mut stream = accept_request(&listener);
+            stream.write_all(reply).unwrap();
+        }
     })
-}
-
-fn mark_old(path: &Path, seconds: u64) {
-    File::options()
-        .write(true)
-        .open(path)
-        .unwrap()
-        .set_times(FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(seconds)))
-        .unwrap();
 }
 
 #[test]
@@ -199,8 +193,6 @@ fn rejects_invalid_settings() {
         (Request::Watch, "iw_path", ""),
         (Request::Watch, "sys_net_path", "relative"),
         (Request::Speed, "speed_url", "file:///tmp/data"),
-        (Request::Speed, "job_memory_days", "0"),
-        (Request::Speed, "job_memory_days", "18446744073709551615"),
     ] {
         let mut attempt = TestCtx::new(&ctx.data_dir).with_setting(setting, value);
         assert!(matches!(run(request, &mut attempt), Err(Error::Setting(name)) if name == setting));
@@ -208,109 +200,39 @@ fn rejects_invalid_settings() {
 }
 
 #[test]
-fn deletes_only_old_temp_files_and_logs_each_removal() {
-    let (_dir, mut ctx) = scratch();
-    let jobs = ctx.data_dir.join("jobs");
-    fs::create_dir(&jobs).unwrap();
-    let old = ctx.data_dir.join(".x.tmp-old");
-    let old_job = jobs.join(".x.tmp-old");
-    let young = ctx.data_dir.join(".x.tmp-young");
-    let other = ctx.data_dir.join("x.tmp-old");
-    for path in [&old, &old_job, &young, &other] {
-        fs::write(path, "").unwrap();
+fn speed_downloads_twice_for_same_job_id_without_writing_files() {
+    let (dir, mut ctx) = scratch();
+    ctx = ctx.with_job_id("repeated-speed-test");
+    let server = endpoint(
+        &mut ctx,
+        [
+            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi",
+        ],
+    );
+    for expected_bytes in [5, 2] {
+        assert!(matches!(
+            run(Request::Speed, &mut ctx).unwrap(),
+            Response::Speed {
+                bytes,
+                bits_per_second: 1..,
+                ..
+            } if bytes == expected_bytes
+        ));
+        assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
     }
-    for path in [&old, &old_job, &other] {
-        mark_old(path, 7_200);
-    }
-    ctx.stop_after_emits = Some(0);
-    assert_eq!(run(Request::Watch, &mut ctx).unwrap(), Response::Stopped);
-    assert!(!old.exists());
-    assert!(!old_job.exists());
-    assert!(young.exists());
-    assert!(other.exists());
-    assert_eq!(ctx.logs.len(), 2);
-    assert!(ctx.logs.iter().all(|line| line.level == Level::Info));
+    server.join().unwrap();
 }
 
 #[test]
-fn speed_records_and_replays_result_without_another_transfer() {
+fn speed_reports_failed_transfer() {
     let (_dir, mut ctx) = scratch();
     let server = endpoint(
         &mut ctx,
-        b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+        [b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n"],
     );
-    let first = run(Request::Speed, &mut ctx).unwrap();
-    assert!(matches!(
-        first,
-        Response::Speed {
-            bytes: 5,
-            bits_per_second: 1..,
-            ..
-        }
-    ));
-    let listener = server.join().unwrap();
-    assert_eq!(run(Request::Speed, &mut ctx).unwrap(), first);
-    listener.set_nonblocking(true).unwrap();
-    assert!(matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock));
-}
-
-#[test]
-fn speed_replays_failed_transfer() {
-    let (_dir, mut ctx) = scratch();
-    let server = endpoint(
-        &mut ctx,
-        b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n",
-    );
-    let first = run(Request::Speed, &mut ctx).unwrap_err();
-    assert!(matches!(&first, Error::Transfer(message) if message.contains("503")));
-    drop(server.join().unwrap());
-    assert_eq!(
-        run(Request::Speed, &mut ctx).unwrap_err().to_string(),
-        first.to_string()
-    );
-}
-
-#[test]
-fn interrupted_speed_job_is_never_sent_again() {
-    let (_dir, mut ctx) = scratch();
-    let server = endpoint(&mut ctx, b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\na");
-    run(Request::Speed, &mut ctx).unwrap();
-    drop(server.join().unwrap());
-    let folder = ctx.data_dir.join("jobs");
-    let record = fs::read_dir(folder)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.extension().is_some_and(|extension| extension == "job"))
-        .unwrap();
-    fs::write(&record, "started").unwrap();
-    assert!(matches!(
-        run(Request::Speed, &mut ctx),
-        Err(Error::Interrupted)
-    ));
-    fs::write(record, "invalid").unwrap();
     assert!(
-        matches!(run(Request::Speed, &mut ctx), Err(Error::Io(error))
-        if error.kind() == io::ErrorKind::InvalidData)
+        matches!(run(Request::Speed, &mut ctx), Err(Error::Transfer(message)) if message.contains("503"))
     );
-}
-
-#[test]
-fn expires_records_using_configured_retention() {
-    let (_dir, ctx) = scratch();
-    let mut ctx = ctx.with_setting("job_memory_days", "1");
-    let server = endpoint(&mut ctx, b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\na");
-    run(Request::Speed, &mut ctx).unwrap();
-    drop(server.join().unwrap());
-    for entry in fs::read_dir(ctx.data_dir.join("jobs")).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|extension| extension == "job") {
-            mark_old(&path, 2 * 86_400);
-        }
-    }
-    let server = endpoint(&mut ctx, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nab");
-    assert!(matches!(
-        run(Request::Speed, &mut ctx),
-        Ok(Response::Speed { bytes: 2, .. })
-    ));
-    drop(server.join().unwrap());
+    server.join().unwrap();
 }

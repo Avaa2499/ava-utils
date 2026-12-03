@@ -3,7 +3,7 @@
 use au_core::Ctx;
 use std::{fmt, io};
 
-mod jobs;
+mod speed;
 mod watch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +47,6 @@ pub enum Error {
     Setting(&'static str),
     NetworkManager(String),
     Transfer(String),
-    Interrupted,
 }
 
 impl fmt::Display for Error {
@@ -57,7 +56,6 @@ impl fmt::Display for Error {
             Self::Setting(name) => write!(f, "Invalid setting {name}"),
             Self::NetworkManager(message) => write!(f, "NetworkManager: {message}"),
             Self::Transfer(message) => write!(f, "Speed test: {message}"),
-            Self::Interrupted => f.write_str("The previous speed test was interrupted"),
         }
     }
 }
@@ -78,15 +76,12 @@ impl From<io::Error> for Error {
 }
 
 pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
-    let data = ctx.data_dir().to_path_buf();
-    jobs::prune(&data, None, ctx)?;
-    jobs::prune(&data.join("jobs"), None, ctx)?;
     if ctx.stopping() {
         return Ok(Response::Stopped);
     }
     match request {
         Request::Watch => watch::run(ctx),
-        Request::Speed => jobs::run(&data.join("jobs"), ctx),
+        Request::Speed => speed::run(ctx),
     }
 }
 
