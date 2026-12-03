@@ -22,7 +22,7 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 - **web-searcher**: words → web results
 - **system-sensor**: nothing → cpu, memory, temperature
 - **disk-usage**: folder → size of every folder, biggest first
-- **clock**: schedules → ticks at set times; lists every timer with its last result
+- **clock**: schedules → ticks at set times; lists its schedules with their last result
 - **usb-watcher**: nothing → drives plugged in or out
 - **network-sensor**: nothing → connection up or down, speed
 - **process-lister**: nothing → running programs
