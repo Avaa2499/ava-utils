@@ -45,6 +45,8 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 - Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
 - Crate code never assumes it is a process, so another way of running (e.g. threads on Android) can be added later without changing crates.
+- All crates are built into one program file (`ava-utils <crate>`). Crates built together always share the same helper library and message format.
+- Tests cover every crate on its own and every possible chain of crates, so nothing that worked can break unnoticed.
 
 ## Open
 
