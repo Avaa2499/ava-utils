@@ -139,9 +139,12 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - A flow is a saved recipe (e.g. "when a new photo lands in ~/Photos, read its info, then tag it"). Each flow is its own TOML file in a `flows` folder next to the program file.
 - A flow is carried out like a parcel with a route list. The first crate in a flow reads the flows that start with it, and sends its result with the remaining stops attached. Each crate does its part and its helper library passes the result to the next stop. No crate needs to know any other recipe, and there is no middleman. Changing a flow only affects new parcels; ones already on their way finish their old route.
 
+- The AI reaches crates three ways: `au mcp` (an MCP server that shows groups, then crates and their commands, runs crate commands, and makes or changes flows), plain `au` commands in a shell, and flow files that Ava approves for more automated work. Every action still waits for Ava's yes.
+- The GUI is its own crate, but it is only a front end for `au`: each button saves typing a command. It also has a drag-and-drop flowchart view for making flows.
+
 ## Open
 
-- **Wiring:** where flows are written, who carries them out, and how the AI and the GUI use them.
+- Nothing open in the architecture right now.
 
 ## Git
 
