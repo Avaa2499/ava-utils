@@ -1,0 +1,17 @@
+name = "drive-health-reader"
+description = "nothing → each drive's health readings"
+
+uses = []
+takes = []
+gives = ["each drive's health readings"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "read"
+help = "Read SMART health readings for each drive"
+
+[[settings]]
+name = "busctl_path"
+default = "/usr/bin/busctl"
+help = "Absolute path to the busctl executable used to query UDisks"
