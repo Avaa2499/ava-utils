@@ -282,7 +282,16 @@ fn crash_note_text(paths: &CratePaths, now: u64) -> String {
     let gone = fs::read_to_string(&paths.pid_file)
         .ok()
         .map(|pid| pid.trim().to_string())
-        .is_some_and(|pid| process_gone(&pid));
+        .is_some_and(|pid| {
+            // The kernel closes a dying process's files (and frees its locks) a moment
+            // before it is a zombie.
+            (0..40).any(|_| {
+                process_gone(&pid) || {
+                    sleep(Duration::from_millis(25));
+                    false
+                }
+            })
+        });
     if gone {
         format!("crashed (seen at {now}): process gone")
     } else {
