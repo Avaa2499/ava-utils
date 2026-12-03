@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+pub mod frame;
 mod test_ctx;
 pub use test_ctx::{LogLine, TestCtx};
 
