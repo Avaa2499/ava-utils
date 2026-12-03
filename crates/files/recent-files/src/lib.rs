@@ -6,9 +6,15 @@
 //! text. Output: a list of [`RecentFile`]s, most recently opened first. The list is
 //! only read, never changed.
 
+use std::borrow::Cow;
 use std::fmt;
+use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use quick_xml::XmlVersion;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::reader::Reader;
 
 /// Seconds since 1970-01-01 00:00:00 UTC.
 pub type UnixTime = i64;
@@ -80,6 +86,113 @@ impl std::error::Error for RecentFilesError {
             Self::Read { error, .. } => Some(error),
             Self::Xml { .. } => None,
         }
+    }
+}
+
+/// Reads the recent-files list at `xbel`. A list that does not exist yet means nothing
+/// was opened, so it gives an empty list.
+pub fn read(xbel: &Path) -> Result<Vec<RecentFile>, RecentFilesError> {
+    match fs::read_to_string(xbel) {
+        Ok(text) => parse(&text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(RecentFilesError::Read {
+            path: xbel.to_path_buf(),
+            error,
+        }),
+    }
+}
+
+/// Parses the text of a recent-files list. Entries are sorted most recently opened
+/// first. A bad date or count in one entry leaves that value empty instead of failing.
+pub fn parse(xml: &str) -> Result<Vec<RecentFile>, RecentFilesError> {
+    let mut reader = Reader::from_str(xml);
+    let mut files = Vec::new();
+    let mut current: Option<RecentFile> = None;
+    loop {
+        let event = reader.read_event().map_err(|e| RecentFilesError::Xml {
+            position: reader.error_position(),
+            reason: e.to_string(),
+        })?;
+        match event {
+            Event::Start(_) | Event::Empty(_) => {
+                let is_empty = matches!(event, Event::Empty(_));
+                let (Event::Start(e) | Event::Empty(e)) = event else {
+                    continue;
+                };
+                match e.local_name().as_ref() {
+                    "bookmark" => {
+                        if let Some(done) = current.take() {
+                            files.push(done);
+                        }
+                        let file = bookmark(&e);
+                        if is_empty {
+                            files.push(file);
+                        } else {
+                            current = Some(file);
+                        }
+                    }
+                    "mime-type" => {
+                        if let Some(file) = current.as_mut() {
+                            file.mime_type = attr(&e, "type");
+                        }
+                    }
+                    "application" => {
+                        if let Some(file) = current.as_mut() {
+                            file.apps.push(application(&e));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Event::End(e) if e.local_name().as_ref() == "bookmark" => {
+                if let Some(done) = current.take() {
+                    files.push(done);
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if let Some(done) = current.take() {
+        files.push(done);
+    }
+    files.sort_by(|a, b| b.last_opened().cmp(&a.last_opened()).then(a.uri.cmp(&b.uri)));
+    Ok(files)
+}
+
+fn attr(e: &BytesStart, name: &str) -> Option<String> {
+    e.attributes()
+        .flatten()
+        .find(|a| a.key.local_name().as_ref() == name)
+        .and_then(|a| a.normalized_value(XmlVersion::Implicit1_0).ok())
+        .map(Cow::into_owned)
+}
+
+fn bookmark(e: &BytesStart) -> RecentFile {
+    let uri = attr(e, "href").unwrap_or_default();
+    RecentFile {
+        path: file_path(&uri),
+        uri,
+        added: attr(e, "added").and_then(|t| parse_time(&t)),
+        modified: attr(e, "modified").and_then(|t| parse_time(&t)),
+        visited: attr(e, "visited").and_then(|t| parse_time(&t)),
+        ..RecentFile::default()
+    }
+}
+
+fn application(e: &BytesStart) -> AppUse {
+    // Newer lists write `modified` as a date; older GLib ones wrote `timestamp` as
+    // seconds since 1970.
+    let last_used = attr(e, "modified")
+        .and_then(|t| parse_time(&t))
+        .or_else(|| attr(e, "timestamp").and_then(|t| t.trim().parse().ok()));
+    AppUse {
+        name: attr(e, "name").unwrap_or_default(),
+        exec: attr(e, "exec"),
+        last_used,
+        count: attr(e, "count")
+            .and_then(|c| c.trim().parse().ok())
+            .unwrap_or(0),
     }
 }
 
@@ -208,6 +321,76 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 mod tests {
     use super::*;
 
+    const SAMPLE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xbel version="1.0"
+      xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"
+      xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info"
+>
+  <bookmark href="file:///data/docs/My%20Report.pdf" added="2024-03-01T09:00:00Z" modified="2024-03-05T14:07:09.123456Z" visited="2024-03-05T14:07:09Z">
+    <info>
+      <metadata owner="http://freedesktop.org">
+        <mime:mime-type type="application/pdf"/>
+        <bookmark:applications>
+          <bookmark:application name="okular" exec="&apos;okular %u&apos;" modified="2024-03-05T14:07:09Z" count="3"/>
+          <bookmark:application name="Firefox" exec="&apos;firefox %u&apos;" timestamp="1709200000" count="1"/>
+        </bookmark:applications>
+      </metadata>
+    </info>
+  </bookmark>
+  <bookmark href="file:///data/music/song.flac" added="2024-03-06T08:00:00+01:00" modified="2024-03-06T08:00:00+01:00" visited="bad date">
+    <info>
+      <metadata owner="http://freedesktop.org">
+        <mime:mime-type type="audio/flac"/>
+        <bookmark:applications>
+          <bookmark:application name="elisa" exec="&apos;elisa %u&apos;" modified="2024-03-06T08:00:00+01:00" count="x"/>
+        </bookmark:applications>
+      </metadata>
+    </info>
+  </bookmark>
+  <bookmark href="sftp://server/remote.txt" added="2024-01-01T00:00:00Z"/>
+</xbel>
+"#;
+
+    #[test]
+    fn parses_entries_newest_first() {
+        let files = parse(SAMPLE).unwrap();
+        assert_eq!(files.len(), 3);
+
+        let song = &files[0];
+        assert_eq!(song.path, Some(PathBuf::from("/data/music/song.flac")));
+        assert_eq!(song.mime_type.as_deref(), Some("audio/flac"));
+        assert_eq!(song.added, parse_time("2024-03-06T07:00:00Z"));
+        assert_eq!(song.visited, None);
+        assert_eq!(song.apps[0].count, 0);
+
+        let pdf = &files[1];
+        assert_eq!(pdf.uri, "file:///data/docs/My%20Report.pdf");
+        assert_eq!(pdf.path, Some(PathBuf::from("/data/docs/My Report.pdf")));
+        assert_eq!(pdf.mime_type.as_deref(), Some("application/pdf"));
+        assert_eq!(
+            pdf.apps,
+            vec![
+                AppUse {
+                    name: "okular".into(),
+                    exec: Some("'okular %u'".into()),
+                    last_used: parse_time("2024-03-05T14:07:09Z"),
+                    count: 3,
+                },
+                AppUse {
+                    name: "Firefox".into(),
+                    exec: Some("'firefox %u'".into()),
+                    last_used: Some(1_709_200_000),
+                    count: 1,
+                },
+            ]
+        );
+        assert_eq!(pdf.last_opened(), parse_time("2024-03-05T14:07:09Z"));
+
+        let remote = &files[2];
+        assert_eq!(remote.path, None);
+        assert!(remote.apps.is_empty());
+    }
+
     #[test]
     fn parses_times() {
         assert_eq!(parse_time("1970-01-01T00:00:00Z"), Some(0));
@@ -229,5 +412,25 @@ mod tests {
         assert_eq!(file_path("file://other/a"), None);
         assert_eq!(file_path("file:///a%2"), None);
         assert_eq!(file_path("https://x/a"), None);
+    }
+
+    #[test]
+    fn bad_xml_is_an_error() {
+        assert!(matches!(
+            parse("<xbel><bookmark href='a'></xbel>"),
+            Err(RecentFilesError::Xml { .. })
+        ));
+    }
+
+    #[test]
+    fn reads_from_a_file_and_treats_missing_as_empty() {
+        let dir = std::env::temp_dir().join(format!("recent-files-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let xbel = dir.join("recently-used.xbel");
+        fs::write(&xbel, SAMPLE).unwrap();
+        assert_eq!(read(&xbel).unwrap().len(), 3);
+        assert!(read(&dir.join("missing.xbel")).unwrap().is_empty());
+        assert!(matches!(read(&dir), Err(RecentFilesError::Read { .. })));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
