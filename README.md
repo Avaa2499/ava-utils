@@ -41,10 +41,15 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - Writing a record never triggers anything. A crate reads records when it runs. Feedback is therefore always a loop across time, never a spiral.
 - Sources never read where crates write, and a crate ignores its own output.
 
+## Running
+
+- Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
+- Crate code never assumes it is a process, so another way of running (e.g. threads on Android) can be added later without changing crates.
+
 ## Open
 
 - **Wiring:** what hands one crate's output to the next, other than the user.
-- How crates run and talk (process per crate, sockets, or something else).
+- How crates talk to each other.
 
 ## Git
 
