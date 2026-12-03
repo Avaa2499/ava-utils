@@ -9,7 +9,7 @@ The rules themselves live in the [architecture doc](../../../docs/architecture.m
 ## What it does
 
 1. **The door:** reads a message, calls the crate's `run(request, ctx)`, sends back the `Response` or `Error`. ([Declarations](../../../docs/architecture.md#declarations))
-2. **`ctx`:** `progress()`, settings (config and flow values), the crate's log, its data folder, `emit()` for results over time, and `stopping()`. `TestCtx` records all of it for tests. `manifest-example.toml` is the template for every crate's manifest.
+2. **`ctx`:** `progress()`, settings (config and flow values), the crate's log, its data folder, `emit()` for results over time, `stopping()`, and `job_id()`. `TestCtx` records all of it for tests. `manifest-example.toml` is the template for every crate's manifest.
 3. **Sockets and messages:** one socket per crate, hello (with build id), data, received, still working, done, goodbye; numbering, the size limit, 64 KiB pieces, results kept in memory or written to a file past the disk size. ([Running](../../../docs/architecture.md#running), [Messages](../../../docs/architecture.md#messages))
 4. **Keep until done:** holds each sent message until "done", sends "still working" only on real progress, raises yellow, orange and red, resends after a receiver restarts.
 5. **Starting and restarting:** the alive lock and restart lock, starting a needed crate, restarting a crashed neighbour with the 1, 2, 4, 8 s waits, the crash file, giving up after 5 crashes in 10 minutes. ([Running](../../../docs/architecture.md#running))

@@ -38,6 +38,10 @@ pub trait Ctx<R> {
     /// Send one result now, for crates whose manifest says `output = "over-time"`.
     fn emit(&mut self, result: R);
 
+    /// This job's ID. It stays the same when the job is sent again after a crash, so a
+    /// crate that changes something can tell a repeat from a new job.
+    fn job_id(&self) -> &str;
+
     /// True once the crate is asked to stop (disable, upgrade, logout).
     /// A crate that runs for a long time checks this and returns.
     fn stopping(&self) -> bool;

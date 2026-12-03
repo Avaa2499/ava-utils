@@ -20,6 +20,8 @@ pub struct TestCtx<R> {
     /// `stopping()` returns true once this many `emit` calls have happened.
     /// `None` means never.
     pub stop_after_emits: Option<usize>,
+    /// What `job_id()` returns. `"job-1"` unless set.
+    pub job_id: String,
 }
 
 impl<R> TestCtx<R> {
@@ -34,12 +36,19 @@ impl<R> TestCtx<R> {
             logs: Vec::new(),
             emitted: Vec::new(),
             stop_after_emits: None,
+            job_id: "job-1".to_string(),
         }
     }
 
     /// Set a setting, as config or a flow would.
     pub fn with_setting(mut self, name: &str, value: &str) -> Self {
         self.settings.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// Set the job ID, as the sender of a job would.
+    pub fn with_job_id(mut self, id: &str) -> Self {
+        self.job_id = id.to_string();
         self
     }
 }
@@ -66,6 +75,10 @@ impl<R> Ctx<R> for TestCtx<R> {
 
     fn emit(&mut self, result: R) {
         self.emitted.push(result);
+    }
+
+    fn job_id(&self) -> &str {
+        &self.job_id
     }
 
     fn stopping(&self) -> bool {
@@ -106,6 +119,14 @@ mod tests {
         let ctx: TestCtx<()> = TestCtx::new(scratch("settings")).with_setting("folder", "~/Photos");
         assert_eq!(ctx.setting("folder").as_deref(), Some("~/Photos"));
         assert_eq!(ctx.setting("missing"), None);
+    }
+
+    #[test]
+    fn job_id_is_set_or_default() {
+        let ctx: TestCtx<()> = TestCtx::new(scratch("job"));
+        assert_eq!(ctx.job_id(), "job-1");
+        let ctx: TestCtx<()> = TestCtx::new(scratch("job2")).with_job_id("au-42");
+        assert_eq!(ctx.job_id(), "au-42");
     }
 
     #[test]

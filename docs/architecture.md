@@ -29,7 +29,7 @@ The rules ava-utils is built on. Settings and their defaults are listed in [conf
 - `tiers.md` is generated from the manifests and never edited by hand.
 - Install checks each manifest against its crate's code, so the two can't drift apart.
 - Every crate has the same shape: a `Request` (one variant per command in its manifest), a `Response`, an `Error`, and one door, `run(request, ctx)`. Errors are sent back as messages and never crash the crate.
-- `ctx` comes from the helper library and is all a crate sees of the outside: `progress()` for "still working", its settings (config and flow values), its log, its own data folder, `emit()` for crates that give results over time, and `stopping()`, which tells a long-running crate to return. A crate never knows whether it runs as a process or a thread.
+- `ctx` comes from the helper library and is all a crate sees of the outside: `progress()` for "still working", its settings (config and flow values), its log, its own data folder, `emit()` for crates that give results over time, `stopping()`, which tells a long-running crate to return, and `job_id()`, the job's ID. A crate never knows whether it runs as a process or a thread.
 - All settings live in one `config.toml` next to the program file: a general section, then one `[crate-name]` section per crate. A missing value uses the default from the manifest (or the README for general settings).
 - Each crate has its own folder next to the program file, named after the crate (e.g. `calendar/`). It holds everything the crate makes: its data and its `logs/`. Only that crate writes in it. A setting may point a crate's data elsewhere (e.g. downloader's `folder`).
 
