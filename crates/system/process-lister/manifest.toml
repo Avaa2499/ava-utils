@@ -12,7 +12,7 @@ listener = false
 
 [[commands]]
 name = "list"
-help = "Running programs with name, pid, CPU and memory use, start time and owner: list"
+help = "List running programs with PID, name, cumulative CPU time in ms, resident memory in bytes, start time, and owner: list"
 
 [[settings]]
 name = "proc_root"
@@ -22,7 +22,7 @@ help = "Where the proc filesystem is mounted"
 [[settings]]
 name = "passwd"
 default = "/etc/passwd"
-help = "Passwd file used to turn user ids into names; if it can't be read, names are left empty"
+help = "Passwd file used to turn user ids into names; if it can't be read, only user IDs are available"
 
 [[settings]]
 name = "ticks_per_second"
