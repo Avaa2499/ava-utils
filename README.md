@@ -144,6 +144,10 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - The AI reaches crates three ways: `au mcp` (an MCP server that shows groups, then crates and their commands, runs crate commands, and makes or changes flows), plain `au` commands in a shell, and flow files that Ava approves for more automated work. Every action still waits for Ava's yes.
 - The GUI is its own crate, but it is only a front end for `au`: each button saves typing a command. It also has a drag-and-drop flowchart view for making flows.
 
+## Other devices
+
+- Each device runs its own ava-utils. A flow names a crate on another device as `device:crate` (e.g. `phone:notifier`); a plain name means this device. Device names are given when pairing. The helper library forwards anything with a device part.
+
 ## Open
 
 - Other devices: forwarding to a phone or another PC.
