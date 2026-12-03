@@ -1,0 +1,40 @@
+name = "downloader"
+description = "url → file"
+
+uses = []
+
+takes = ["url"]
+gives = ["file"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "get"
+help = "Download a URL into the downloads folder, resuming and retrying: get <url>"
+
+[[settings]]
+name = "folder"
+default = "downloads"
+help = "The downloads folder, relative to the data folder unless absolute"
+
+[[settings]]
+name = "max_attempts"
+default = "5"
+help = "Total tries, the first one included"
+
+[[settings]]
+name = "retry_delay_secs"
+default = "1"
+help = "Wait before the first retry, in seconds; doubles after each further failed try"
+
+[[settings]]
+name = "connect_timeout_secs"
+default = "30"
+help = "Give up connecting after this many seconds"
+
+[[settings]]
+name = "read_timeout_secs"
+default = "60"
+help = "Give up when no bytes arrive for this many seconds"
