@@ -62,6 +62,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "disk-usage"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "rustix",
+]
+
+[[package]]
 name = "downloader"
 version = "0.1.0"
 dependencies = [
