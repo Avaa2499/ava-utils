@@ -44,7 +44,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - Nothing starts on its own. The user runs `au` (the name is set in the config file) to install, remove, list, start, stop and talk to crates, with the same commands as the old `au`: `install`, `remove`, `list`, `status`, `enable`, `disable`, `check`, `help`, and `au <crate> <args>`.
 - Starting at login is a setting, off by default. When it is on, every crate starts at login, except disabled ones. The GUI also starts every crate except disabled ones.
 - Disabled means "don't run it right now". A disabled crate never starts on its own; a crate that needs it reports that it is disabled.
-- A crate that needs another crate that isn't running (and isn't disabled) starts it. The helper library does this, with a lock file so two crates never start the same crate twice.
+- A crate that needs another crate that isn't running (and isn't disabled) starts it, using the two locks below, so two crates never start the same crate twice.
 - Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
 - Crate code never assumes it is a process, so another way of running (e.g. threads on Android) can be added later without changing crates.
 - All crates are built into one program file (`ava-utils <crate>`). Crates built together always share the same helper library and message format.
@@ -56,6 +56,16 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" is missed, the sender raises a warning at each step: yellow after 11 seconds and orange after 21 seconds (both only recorded, for a logging crate to come), then red after 31 seconds, which is sent to crash-reporter as a declared feedback arrow (see [tiers.md](tiers.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
 - "Still working" means progress, not only that the process is alive: the helper library sends it only if the crate's own code reported progress since the last one (per file, per chunk, per percent). Work that can't report progress (one long external call) uses that tool's own progress output where it has one; otherwise the crate declares a maximum time per job, and going over it counts as red.
 - A crashed crate is restarted after a wait that doubles each time it crashes again: 1, 2, 4, then 8 seconds.
+- A crashed crate is restarted by a crate connected to it, which sees the connection drop. Each crate has two locks (OS file locks, so the kernel makes sure only one process holds each; the same on Linux and Windows):
+  - the alive lock, held by the running crate itself
+  - the restart lock, held by whoever is starting it
+- To start or restart a crate:
+  1. Try the restart lock. Taken: someone is already starting it. Stop.
+  2. Got it: try the alive lock. Taken: the crate is alive. Let go and stop.
+  3. Alive lock free: the crate is dead. Let go of the alive lock, start the crate, and wait until the new crate holds its alive lock.
+  4. Only then let go of the restart lock.
+- The crash count and times are kept in a small file next to the locks, changed only while holding the restart lock.
+- If the connection dropped but the alive lock is still taken (Windows can free a dead process's lock late), try again after the next wait.
 - After 5 crashes within 10 minutes, the crate is not restarted again, and red is sent to crash-reporter.
 
 ## Messages
