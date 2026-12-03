@@ -3,7 +3,7 @@ description = "tasks → stored tasks with due dates"
 
 uses = []
 
-takes = ["task to add", "task to change", "task to tick off", "what's due"]
+takes = ["task to add", "task to change", "task to tick off", "what's due", "all tasks"]
 gives = ["tasks with due dates and done or not done", "added task", "changed task"]
 
 output = "one"
@@ -12,11 +12,11 @@ listener = false
 
 [[commands]]
 name = "add"
-help = "Add a task, not done: add <title> [<due>]"
+help = "Add a task, not done: add <title> [<due-ms>]. Times are Unix milliseconds."
 
 [[commands]]
 name = "change"
-help = "Change a task's title, due date or done state: change <uid> [--title <title>] [--due <due>|--no-due] [--done|--not-done]"
+help = "Change a task's title, due date or done state: change <uid> [--title <title>] [--due <due-ms>|--no-due] [--done|--not-done]"
 
 [[commands]]
 name = "tick"
@@ -24,13 +24,18 @@ help = "Tick a task off: tick <uid>"
 
 [[commands]]
 name = "due"
-help = "Tasks not done, due at or before a moment: due <by>"
+help = "Tasks not done, due at or before a moment: due <by-ms>. Times are Unix milliseconds."
 
 [[commands]]
 name = "all"
-help = "Every task, sorted by due date"
+help = "Every task, sorted by due date, with undated tasks last"
 
 [[settings]]
 name = "file"
 default = "todo.ics"
 help = "The .ics file of tasks, relative to the data folder unless absolute"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Days to retain replies for completed changes"
