@@ -137,6 +137,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 - Output goes only along chains (flows) that have been defined, never automatically to every crate that could use it. A crate's `uses` limits which flows are allowed.
 - A flow is a saved recipe (e.g. "when a new photo lands in ~/Photos, read its info, then tag it"). Each flow is its own TOML file in a `flows` folder next to the program file.
+- A flow is carried out like a parcel with a route list. The first crate in a flow reads the flows that start with it, and sends its result with the remaining stops attached. Each crate does its part and its helper library passes the result to the next stop. No crate needs to know any other recipe, and there is no middleman. Changing a flow only affects new parcels; ones already on their way finish their old route.
 
 ## Open
 
