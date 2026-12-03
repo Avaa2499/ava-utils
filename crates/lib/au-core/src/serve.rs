@@ -5,6 +5,7 @@ use std::io::{self, BufReader};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::process::Child;
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread::sleep;
@@ -15,7 +16,7 @@ use serde_json::Value;
 
 use crate::frame::{BUILD_ID, DEFAULT_SIZE_LIMIT, Frame, FrameError, Kind};
 use crate::link::{Conn, JobLink};
-use crate::locks::{CratePaths, START_TIMEOUT, take_alive_lock};
+use crate::locks::{CRASH_LIMIT, CratePaths, START_TIMEOUT, recover_crashed, take_alive_lock};
 use crate::{CrateAdapter, Level, RealCtx, append_log};
 
 /// How often a running job that made progress says "still working".
@@ -49,9 +50,38 @@ pub fn serve(adapter: &'static dyn CrateAdapter, install: &Path) -> Result<(), S
     }
     let listener = UnixListener::bind(&paths.socket)
         .map_err(|e| format!("bind {}: {e}", paths.socket.display()))?;
+    if let Ok(note) = fs::read_to_string(&paths.crash_note) {
+        log(&paths.crate_dir, adapter.name(), Level::Red, note.trim());
+        let _ = fs::remove_file(&paths.crash_note);
+    }
+    install_panic_hook(paths.crate_dir.clone(), adapter.name());
     log(&paths.crate_dir, adapter.name(), Level::Info, "started");
     serve_listener(adapter, install, &listener);
     Ok(())
+}
+
+/// On a panic, write one last red line `panic: <message>` to the crate's log, then let the
+/// previous hook run. The panic itself is not caught here.
+fn install_panic_hook(crate_dir: std::path::PathBuf, name: &'static str) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown".into());
+        let at = info
+            .location()
+            .map_or(String::new(), |l| format!(" at {l}"));
+        log(
+            &crate_dir,
+            name,
+            Level::Red,
+            &format!("panic: {message}{at}"),
+        );
+        previous(info);
+    }));
 }
 
 /// Accept connections on `listener`, one thread each. Never returns while the listener works.
@@ -284,6 +314,7 @@ pub fn send_job_as_build(
         &mut |_| {},
         &mut |_| {},
     )
+    .map_err(String::from)
 }
 
 /// [`send_job`] for jobs that give results over time. `on_result` gets each emitted message
@@ -309,6 +340,76 @@ pub fn send_job_streaming(
         on_result,
         on_warning,
     )
+    .map_err(String::from)
+}
+
+/// [`send_job_streaming`] for a visitor that restarts a crashed crate. When the connection
+/// drops while waiting for the reply, [`recover_crashed`] brings the crate back (or says why
+/// not: the 5th crash in 10 minutes is not restarted), and the same job, with the same job ID,
+/// is sent again. Each crash costs at most one resend.
+#[allow(clippy::too_many_arguments)]
+pub fn send_job_restarting(
+    paths: &CratePaths,
+    visitor: &str,
+    job_id: &str,
+    request: Value,
+    silent: bool,
+    spawn: &dyn Fn() -> io::Result<Child>,
+    on_result: &mut dyn FnMut(&Value),
+    on_warning: &mut dyn FnMut(&str),
+) -> Result<Reply, String> {
+    let name = paths
+        .crate_dir
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    for _ in 0..=CRASH_LIMIT {
+        match visit_job(
+            &paths.socket,
+            visitor,
+            BUILD_ID,
+            job_id,
+            request.clone(),
+            silent,
+            on_result,
+            on_warning,
+        ) {
+            Err(VisitError::Dropped) => recover_crashed(paths, &name, spawn)?,
+            other => return other.map_err(String::from),
+        }
+    }
+    Err(format!("{name}: connection kept dropping"))
+}
+
+/// Why a visit ended without a reply.
+enum VisitError {
+    /// The connection dropped (end of stream or reset) while waiting for the reply.
+    Dropped,
+    Failed(String),
+}
+
+impl From<String> for VisitError {
+    fn from(message: String) -> Self {
+        VisitError::Failed(message)
+    }
+}
+
+impl From<VisitError> for String {
+    fn from(error: VisitError) -> Self {
+        match error {
+            VisitError::Dropped => "connection closed".into(),
+            VisitError::Failed(message) => message,
+        }
+    }
+}
+
+fn dropped(error: &FrameError) -> bool {
+    matches!(error, FrameError::Io(e) if matches!(
+        e.kind(),
+        io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe
+    ))
 }
 
 const WARNINGS: [(u64, &str); 3] = [(11, "yellow"), (21, "orange"), (31, "red")];
@@ -323,7 +424,7 @@ fn visit_job(
     silent: bool,
     on_result: &mut dyn FnMut(&Value),
     on_warning: &mut dyn FnMut(&str),
-) -> Result<Reply, String> {
+) -> Result<Reply, VisitError> {
     let stream = connect_retry(socket)?;
     let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
     let mut reader = BufReader::new(stream);
@@ -337,7 +438,8 @@ fn visit_job(
         return Err(format!(
             "crate refused the connection: {}",
             String::from_utf8_lossy(&answer.payload)
-        ));
+        )
+        .into());
     }
     answer.check_hello().map_err(err)?;
 
@@ -366,7 +468,9 @@ fn visit_job(
     let mut warned = 0;
     loop {
         let frame = match arrived.recv_timeout(Duration::from_millis(250)) {
-            Ok(frame) => frame.map_err(err)?,
+            Ok(Ok(frame)) => frame,
+            Ok(Err(error)) if dropped(&error) => return Err(VisitError::Dropped),
+            Ok(Err(error)) => return Err(err(error).into()),
             Err(RecvTimeoutError::Timeout) => {
                 let silence = last_frame.elapsed().as_secs();
                 while !silent && warned < WARNINGS.len() && silence >= WARNINGS[warned].0 {
@@ -376,7 +480,7 @@ fn visit_job(
                 }
                 continue;
             }
-            Err(RecvTimeoutError::Disconnected) => return Err("connection closed".into()),
+            Err(RecvTimeoutError::Disconnected) => return Err(VisitError::Dropped),
         };
         last_frame = Instant::now();
         warned = 0;
@@ -399,7 +503,9 @@ fn visit_job(
                     .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
                     .map_err(err)?;
             }
-            Kind::Goodbye => return Err("crate said goodbye before it was done".into()),
+            Kind::Goodbye => {
+                return Err(String::from("crate said goodbye before it was done").into());
+            }
             _ => {}
         }
     }
