@@ -7,9 +7,13 @@
 //! per item, with its original path and deletion date). It only reads; nothing is
 //! restored, moved or removed.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
+use std::fs;
+use std::io;
 use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 /// Where to look. Every location comes in from the caller; nothing is guessed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +86,86 @@ pub enum ProblemKind {
     /// A drive's `.Trash` folder failed the spec's safety checks (it must be a real
     /// folder, not a link, with the sticky bit set), so it was not read.
     UnsafeTrashFolder(String),
+}
+
+/// A trash folder to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashFolder {
+    /// The folder holding `files/` and `info/`.
+    pub path: PathBuf,
+    /// The drive's top folder for a per-drive trash; relative original paths are joined
+    /// to it. `None` for the home trash.
+    pub top: Option<PathBuf>,
+}
+
+/// The trash folders that exist for a request: the home trash, then per drive
+/// `.Trash/<uid>` (only if `.Trash` passes the spec's safety checks) and `.Trash-<uid>`.
+/// Folders that do not exist are skipped quietly; the same folder is never given twice.
+pub fn trash_folders(request: &Request) -> (Vec<TrashFolder>, Vec<Problem>) {
+    let mut folders = Vec::new();
+    let mut problems = Vec::new();
+    if let Some(home) = &request.home_trash
+        && is_real_dir(home)
+    {
+        folders.push(TrashFolder {
+            path: home.clone(),
+            top: None,
+        });
+    }
+    for root in &request.drive_roots {
+        let shared = root.join(".Trash");
+        match fs::symlink_metadata(&shared) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => problems.push(Problem {
+                path: shared,
+                kind: ProblemKind::Unreadable(e.to_string()),
+            }),
+            Ok(meta) => {
+                let kind = meta.file_type();
+                let reason = if kind.is_symlink() {
+                    Some("it is a symbolic link")
+                } else if !kind.is_dir() {
+                    Some("it is not a folder")
+                } else if meta.permissions().mode() & 0o1000 == 0 {
+                    Some("its sticky bit is not set")
+                } else {
+                    None
+                };
+                match reason {
+                    Some(reason) => problems.push(Problem {
+                        path: shared,
+                        kind: ProblemKind::UnsafeTrashFolder(reason.to_string()),
+                    }),
+                    None => {
+                        let own = shared.join(request.uid.to_string());
+                        if is_real_dir(&own) {
+                            folders.push(TrashFolder {
+                                path: own,
+                                top: Some(root.clone()),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        let own = root.join(format!(".Trash-{}", request.uid));
+        if is_real_dir(&own) {
+            folders.push(TrashFolder {
+                path: own,
+                top: Some(root.clone()),
+            });
+        }
+    }
+    // The same folder can be reached twice, e.g. when the home trash is on a listed drive
+    // root or a drive root is given twice.
+    let mut seen = HashSet::new();
+    folders.retain(|f| seen.insert(fs::canonicalize(&f.path).unwrap_or_else(|_| f.path.clone())));
+    (folders, problems)
+}
+
+/// True if `path` is a folder and not a symbolic link.
+fn is_real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir())
 }
 
 /// What one `.trashinfo` file says.
@@ -188,6 +272,119 @@ fn parse_date(text: &str) -> Result<DeletionDate, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// A temporary folder that is removed when dropped.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> TempDir {
+            static COUNT: AtomicU32 = AtomicU32::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "trash-lister-test-{}-{}",
+                std::process::id(),
+                COUNT.fetch_add(1, Ordering::SeqCst)
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("create temp dir");
+            TempDir(path)
+        }
+        fn mkdir(&self, rel: &str) -> PathBuf {
+            let path = self.0.join(rel);
+            fs::create_dir_all(&path).expect("mkdir");
+            path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn request(home: Option<PathBuf>, roots: Vec<PathBuf>) -> Request {
+        Request {
+            home_trash: home,
+            drive_roots: roots,
+            uid: 1000,
+        }
+    }
+
+    #[test]
+    fn finds_home_and_per_drive_trash_folders() {
+        let dir = TempDir::new();
+        let home = dir.mkdir("home/.local/share/Trash");
+        let drive = dir.mkdir("drive");
+        let shared = dir.mkdir("drive/.Trash");
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o1777)).expect("chmod");
+        let shared_own = dir.mkdir("drive/.Trash/1000");
+        dir.mkdir("drive/.Trash/1001");
+        let own = dir.mkdir("drive/.Trash-1000");
+        let empty_drive = dir.mkdir("empty-drive");
+
+        let (folders, problems) = trash_folders(&request(
+            Some(home.clone()),
+            vec![drive.clone(), empty_drive],
+        ));
+        assert_eq!(problems, vec![]);
+        let top = Some(drive);
+        assert_eq!(
+            folders,
+            vec![
+                TrashFolder {
+                    path: home,
+                    top: None
+                },
+                TrashFolder {
+                    path: shared_own,
+                    top: top.clone()
+                },
+                TrashFolder { path: own, top },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shared_trash_without_the_sticky_bit_is_refused() {
+        let dir = TempDir::new();
+        let drive = dir.mkdir("drive");
+        let shared = dir.mkdir("drive/.Trash");
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).expect("chmod");
+        dir.mkdir("drive/.Trash/1000");
+        let (folders, problems) = trash_folders(&request(None, vec![drive]));
+        assert!(folders.is_empty());
+        assert_eq!(problems.len(), 1);
+        assert!(matches!(
+            problems[0].kind,
+            ProblemKind::UnsafeTrashFolder(_)
+        ));
+    }
+
+    #[test]
+    fn a_shared_trash_that_is_a_link_is_refused() {
+        let dir = TempDir::new();
+        let drive = dir.mkdir("drive");
+        let elsewhere = dir.mkdir("elsewhere");
+        fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o1777)).expect("chmod");
+        dir.mkdir("elsewhere/1000");
+        std::os::unix::fs::symlink(&elsewhere, drive.join(".Trash")).expect("link");
+        let (folders, problems) = trash_folders(&request(None, vec![drive]));
+        assert!(folders.is_empty());
+        assert!(matches!(
+            problems[0].kind,
+            ProblemKind::UnsafeTrashFolder(_)
+        ));
+    }
+
+    #[test]
+    fn the_same_folder_is_given_once() {
+        let dir = TempDir::new();
+        let drive = dir.mkdir("drive");
+        let own = dir.mkdir("drive/.Trash-1000");
+        let (folders, _) = trash_folders(&request(Some(own), vec![drive.clone(), drive]));
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0].top, None);
+    }
 
     fn date(y: i32, mo: u8, d: u8, h: u8, mi: u8, s: u8) -> DeletionDate {
         DeletionDate {
