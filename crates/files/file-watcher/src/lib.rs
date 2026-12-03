@@ -1,50 +1,34 @@
 //! Reports file changes in watched folders the moment they happen.
 //!
-//! The core job only: no sockets and no message format yet. See README.md for the rules.
-//!
-//! Input: a [`WatchRequest`] (folders to watch, folders to never watch, timings).
-//! Output: [`Report`]s sent into a std channel the caller passes in. Each
-//! [`Report::Changes`] holds the paths that were added, changed or removed during one
-//! burst of edits.
+//! One command, [`Request::Watch`]: each burst of edits is sent with `ctx.emit` as a
+//! [`Response::Changes`] holding the paths that were added, changed or removed. The
+//! watch returns [`Response::Stopped`] once `ctx.stopping()` is true. See README.md.
 //!
 //! The kernel (inotify, through `notify`) tells us about each change: nothing polls.
-//! Each folder is watched on its own (not recursively through `notify`), so ignored
-//! folders, such as where crates write, are never watched at all.
+//! Each folder is watched on its own (not recursively through `notify`), so the folder
+//! crates write to is never watched at all.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread::{self, JoinHandle};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use au_core::{Ctx, Level};
 use notify::event::{EventKind, ModifyKind, RenameMode};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 
-/// What to watch.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WatchRequest {
-    /// Folders to watch, with everything below them.
-    pub folders: Vec<PathBuf>,
-    /// Folders never to watch, such as the cache and state folders crates write to.
-    pub ignore: Vec<PathBuf>,
-    /// A burst ends once nothing has changed for this long.
-    pub quiet_period: Duration,
-    /// A burst that never goes quiet is still sent after this long.
-    pub max_delay: Duration,
-}
+/// How often the watch checks `ctx.stopping()` and reports progress.
+const TICK: Duration = Duration::from_millis(200);
+const DEFAULT_QUIET_MS: u64 = 500;
+const DEFAULT_MAX_DELAY_MS: u64 = 5000;
 
-impl WatchRequest {
-    /// A request with the default timings (0.5 s quiet period, 5 s max delay).
-    pub fn new(folders: Vec<PathBuf>, ignore: Vec<PathBuf>) -> Self {
-        Self {
-            folders,
-            ignore,
-            quiet_period: Duration::from_millis(500),
-            max_delay: Duration::from_secs(5),
-        }
-    }
+/// One variant per command in manifest.toml.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// Watch these folders, with everything below them, until asked to stop.
+    Watch { folders: Vec<PathBuf> },
 }
 
 /// The paths that changed during one burst of edits. Each path is in at most one list.
@@ -61,113 +45,126 @@ impl Changes {
     }
 }
 
-/// What the watch hands out.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Report {
-    /// One burst of changes.
+pub enum Response {
+    /// One burst of changes (emitted).
     Changes(Changes),
-    /// Some changes may have been missed (the kernel queue overflowed, or a new folder
+    /// Some changes may have been missed (the kernel queue overflowed, or a folder
     /// could not be watched). A file-finder rescan of `path` (or of every watched
-    /// folder when `path` is `None`) catches up.
+    /// folder when `path` is `None`) catches up (emitted).
     Missed {
         path: Option<PathBuf>,
         reason: String,
     },
+    /// The watch was asked to stop; every pending change was emitted first (returned).
+    Stopped,
 }
 
-/// Why a watch could not start.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WatchError {
+pub enum Error {
     /// The request names no folders.
     NoFolders,
     /// A folder does not exist or is not a folder.
     NotAFolder(PathBuf),
-    /// A folder to watch is inside a folder that must never be watched.
+    /// A folder to watch is inside the folder crates write to.
     InsideIgnored { folder: PathBuf, ignored: PathBuf },
+    /// A setting is not a whole number of milliseconds.
+    BadSetting { name: String, value: String },
     /// The quiet period is zero, or longer than the max delay.
     BadTimings,
-    /// The kernel watch could not be set up.
+    /// The kernel watch could not be set up, or ended.
     Watch { path: PathBuf, reason: String },
 }
 
-impl fmt::Display for WatchError {
+impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoFolders => write!(f, "no folders to watch"),
             Self::NotAFolder(p) => write!(f, "not a folder: {}", p.display()),
             Self::InsideIgnored { folder, ignored } => write!(
                 f,
-                "{} is inside ignored folder {}",
+                "{} is inside {}, where crates write",
                 folder.display(),
                 ignored.display()
             ),
-            Self::BadTimings => write!(
-                f,
-                "quiet period must be above zero and at most the max delay"
-            ),
+            Self::BadSetting { name, value } => {
+                write!(f, "setting {name} must be milliseconds, got {value:?}")
+            }
+            Self::BadTimings => write!(f, "quiet_ms must be above zero and at most max_delay_ms"),
             Self::Watch { path, reason } => write!(f, "cannot watch {}: {reason}", path.display()),
         }
     }
 }
 
-impl std::error::Error for WatchError {}
+impl std::error::Error for Error {}
 
-/// A running watch. Dropping it (or calling [`Watch::stop`]) stops watching and sends
-/// any changes still waiting.
-pub struct Watch {
-    control: Sender<Msg>,
-    worker: Option<JoinHandle<()>>,
+pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    match request {
+        Request::Watch { folders } => watch(folders, ctx),
+    }
 }
 
-impl Watch {
-    /// Stops watching and waits until the last changes are sent.
-    pub fn stop(mut self) {
-        self.shut_down();
+fn setting_ms(ctx: &dyn Ctx<Response>, name: &str, default: u64) -> Result<u64, Error> {
+    match ctx.setting(name) {
+        None => Ok(default),
+        Some(value) => value.trim().parse().map_err(|_| Error::BadSetting {
+            name: name.to_string(),
+            value,
+        }),
     }
+}
 
-    fn shut_down(&mut self) {
-        let _ = self.control.send(Msg::Stop);
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+/// Where crates write: the folder holding every crate's data folder (this crate's
+/// data folder's parent).
+fn crates_data_root(data_dir: &Path) -> PathBuf {
+    data_dir.parent().unwrap_or(data_dir).to_path_buf()
+}
+
+fn check(folders: &[PathBuf], ignore: &Path) -> Result<(), Error> {
+    if folders.is_empty() {
+        return Err(Error::NoFolders);
+    }
+    for folder in folders {
+        if !fs::metadata(folder).map(|m| m.is_dir()).unwrap_or(false) {
+            return Err(Error::NotAFolder(folder.clone()));
+        }
+        if folder.starts_with(ignore) {
+            return Err(Error::InsideIgnored {
+                folder: folder.clone(),
+                ignored: ignore.to_path_buf(),
+            });
         }
     }
+    Ok(())
 }
 
-impl Drop for Watch {
-    fn drop(&mut self) {
-        self.shut_down();
+fn watch(folders: Vec<PathBuf>, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    let quiet = Duration::from_millis(setting_ms(ctx, "quiet_ms", DEFAULT_QUIET_MS)?);
+    let max_delay = Duration::from_millis(setting_ms(ctx, "max_delay_ms", DEFAULT_MAX_DELAY_MS)?);
+    if quiet.is_zero() || quiet > max_delay {
+        return Err(Error::BadTimings);
     }
-}
+    let ignore = crates_data_root(ctx.data_dir());
+    check(&folders, &ignore)?;
 
-enum Msg {
-    Event(notify::Result<Event>),
-    Stop,
-}
-
-/// Starts watching. Reports go to `out` until the returned [`Watch`] is dropped or
-/// `out`'s receiver is gone.
-pub fn watch(request: WatchRequest, out: Sender<Report>) -> Result<Watch, WatchError> {
-    check(&request)?;
-    let (tx, rx) = mpsc::channel::<Msg>();
-    let handler_tx = tx.clone();
+    let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
     let watcher = RecommendedWatcher::new(
         move |event| {
-            let _ = handler_tx.send(Msg::Event(event));
+            let _ = tx.send(event);
         },
         notify::Config::default(),
     )
-    .map_err(|e| WatchError::Watch {
+    .map_err(|e| Error::Watch {
         path: PathBuf::new(),
         reason: e.to_string(),
     })?;
-
     let mut tree = Tree {
         watcher,
-        ignore: request.ignore.clone(),
+        ignore,
         watched: HashSet::new(),
     };
-    for folder in &request.folders {
-        tree.watch_dir(folder).map_err(|reason| WatchError::Watch {
+    for folder in &folders {
+        tree.watch_dir(folder).map_err(|reason| Error::Watch {
             path: folder.clone(),
             reason,
         })?;
@@ -175,57 +172,97 @@ pub fn watch(request: WatchRequest, out: Sender<Report>) -> Result<Watch, WatchE
         let mut missed = Vec::new();
         tree.watch_below(folder, &mut Vec::new(), &mut missed);
         for (path, reason) in missed {
-            let _ = out.send(Report::Missed {
-                path: Some(path),
-                reason,
-            });
+            report_missed(ctx, Some(path), reason);
         }
     }
+    ctx.log(
+        Level::Info,
+        &format!(
+            "watching {} folders ({} with subfolders)",
+            folders.len(),
+            tree.watched.len()
+        ),
+    );
 
-    let worker = thread::Builder::new()
-        .name("file-watcher".into())
-        .spawn(move || run(tree, rx, out, request.quiet_period, request.max_delay))
-        .map_err(|e| WatchError::Watch {
-            path: PathBuf::new(),
-            reason: e.to_string(),
-        })?;
-    Ok(Watch {
-        control: tx,
-        worker: Some(worker),
-    })
+    let mut pending = Pending::default();
+    let mut first: Option<Instant> = None;
+    let mut last = Instant::now();
+    loop {
+        ctx.progress();
+        if ctx.stopping() {
+            flush(&mut pending, ctx);
+            ctx.log(Level::Info, "stopped");
+            return Ok(Response::Stopped);
+        }
+        let mut wait = TICK;
+        if let Some(start) = first {
+            let deadline = (last + quiet).min(start + max_delay);
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                first = None;
+                flush(&mut pending, ctx);
+                continue;
+            }
+            wait = wait.min(left);
+        }
+        match rx.recv_timeout(wait) {
+            Ok(Ok(event)) => {
+                let mut missed = Vec::new();
+                handle(&mut tree, &mut pending, event, &mut missed);
+                for (path, reason) in missed {
+                    report_missed(ctx, path, reason);
+                }
+                if !pending.is_empty() {
+                    last = Instant::now();
+                    first.get_or_insert(last);
+                }
+            }
+            Ok(Err(e)) => report_missed(ctx, e.paths.first().cloned(), e.to_string()),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                flush(&mut pending, ctx);
+                let reason = "the kernel watch ended".to_string();
+                ctx.log(Level::Red, &reason);
+                return Err(Error::Watch {
+                    path: PathBuf::new(),
+                    reason,
+                });
+            }
+        }
+    }
 }
 
-fn check(request: &WatchRequest) -> Result<(), WatchError> {
-    if request.folders.is_empty() {
-        return Err(WatchError::NoFolders);
+fn report_missed(ctx: &mut dyn Ctx<Response>, path: Option<PathBuf>, reason: String) {
+    let place = path
+        .as_ref()
+        .map_or("every watched folder".to_string(), |p| {
+            p.display().to_string()
+        });
+    ctx.log(
+        Level::Yellow,
+        &format!("changes may be missed in {place}: {reason}"),
+    );
+    ctx.emit(Response::Missed { path, reason });
+}
+
+/// Emits what is pending, if anything.
+fn flush(pending: &mut Pending, ctx: &mut dyn Ctx<Response>) {
+    let changes = std::mem::take(pending).into_changes();
+    if !changes.is_empty() {
+        ctx.emit(Response::Changes(changes));
     }
-    if request.quiet_period.is_zero() || request.quiet_period > request.max_delay {
-        return Err(WatchError::BadTimings);
-    }
-    for folder in &request.folders {
-        if !fs::metadata(folder).map(|m| m.is_dir()).unwrap_or(false) {
-            return Err(WatchError::NotAFolder(folder.clone()));
-        }
-        if let Some(ignored) = request.ignore.iter().find(|i| folder.starts_with(i)) {
-            return Err(WatchError::InsideIgnored {
-                folder: folder.clone(),
-                ignored: ignored.clone(),
-            });
-        }
-    }
-    Ok(())
 }
 
 /// The kernel watches, one per folder.
 struct Tree {
     watcher: RecommendedWatcher,
-    ignore: Vec<PathBuf>,
+    ignore: PathBuf,
     watched: HashSet<PathBuf>,
 }
 
 impl Tree {
     fn is_ignored(&self, path: &Path) -> bool {
-        self.ignore.iter().any(|i| path.starts_with(i))
+        path.starts_with(&self.ignore)
     }
 
     fn watch_dir(&mut self, dir: &Path) -> Result<(), String> {
@@ -286,67 +323,6 @@ impl Tree {
             self.watched.remove(&dir);
         }
     }
-}
-
-fn run(
-    mut tree: Tree,
-    rx: Receiver<Msg>,
-    out: Sender<Report>,
-    quiet: Duration,
-    max_delay: Duration,
-) {
-    let mut pending = Pending::default();
-    let mut first: Option<Instant> = None;
-    let mut last = Instant::now();
-    loop {
-        let msg = match first {
-            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            Some(start) => {
-                let deadline = (last + quiet).min(start + max_delay);
-                rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            }
-        };
-        match msg {
-            Ok(Msg::Event(Ok(event))) => {
-                let mut missed = Vec::new();
-                handle(&mut tree, &mut pending, event, &mut missed);
-                for (path, reason) in missed {
-                    if out.send(Report::Missed { path, reason }).is_err() {
-                        return;
-                    }
-                }
-                if !pending.is_empty() {
-                    last = Instant::now();
-                    first.get_or_insert(last);
-                }
-            }
-            Ok(Msg::Event(Err(e))) => {
-                let report = Report::Missed {
-                    path: e.paths.first().cloned(),
-                    reason: e.to_string(),
-                };
-                if out.send(report).is_err() {
-                    return;
-                }
-            }
-            Err(RecvTimeoutError::Timeout) => {
-                first = None;
-                if !flush(&mut pending, &out) {
-                    return;
-                }
-            }
-            Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => {
-                flush(&mut pending, &out);
-                return;
-            }
-        }
-    }
-}
-
-/// Sends what is pending. Returns false when nobody listens any more.
-fn flush(pending: &mut Pending, out: &Sender<Report>) -> bool {
-    let changes = std::mem::take(pending).into_changes();
-    changes.is_empty() || out.send(Report::Changes(changes)).is_ok()
 }
 
 fn handle(
@@ -491,8 +467,12 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use au_core::TestCtx;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::{Receiver, Sender};
+    use std::thread;
 
+    /// A temp folder: `root/watched` to watch, `root/data/file-watcher` as data folder.
     struct TempDir(PathBuf);
 
     impl TempDir {
@@ -504,9 +484,23 @@ mod tests {
                 N.fetch_add(1, Ordering::SeqCst)
             ));
             let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("make temp dir");
+            fs::create_dir_all(path.join("watched")).expect("make temp dir");
             // Canonical, so paths match what the kernel reports.
             Self(fs::canonicalize(&path).expect("canonical temp dir"))
+        }
+
+        fn watched(&self) -> PathBuf {
+            self.0.join("watched")
+        }
+
+        fn data_dir(&self) -> PathBuf {
+            self.0.join("data").join("file-watcher")
+        }
+
+        fn ctx(&self) -> TestCtx<Response> {
+            TestCtx::new(self.data_dir())
+                .with_setting("quiet_ms", "200")
+                .with_setting("max_delay_ms", "2000")
         }
     }
 
@@ -516,29 +510,82 @@ mod tests {
         }
     }
 
-    fn request(folders: Vec<PathBuf>, ignore: Vec<PathBuf>) -> WatchRequest {
-        WatchRequest {
-            folders,
-            ignore,
-            quiet_period: Duration::from_millis(200),
-            max_delay: Duration::from_secs(2),
+    /// A [`TestCtx`] that also stops at a deadline (so no test can hang), tells the
+    /// writer thread when the watch is set up, and when something was emitted.
+    struct Bounded {
+        inner: TestCtx<Response>,
+        deadline: Instant,
+        ready: Option<Sender<()>>,
+        emits: Sender<()>,
+    }
+
+    impl Ctx<Response> for Bounded {
+        fn progress(&mut self) {
+            self.inner.progress();
+            if let Some(ready) = self.ready.take() {
+                let _ = ready.send(());
+            }
+        }
+        fn setting(&self, name: &str) -> Option<String> {
+            self.inner.setting(name)
+        }
+        fn log(&mut self, level: Level, message: &str) {
+            self.inner.log(level, message);
+        }
+        fn data_dir(&self) -> &Path {
+            self.inner.data_dir()
+        }
+        fn emit(&mut self, result: Response) {
+            self.inner.emit(result);
+            let _ = self.emits.send(());
+        }
+        fn stopping(&self) -> bool {
+            self.inner.stopping() || Instant::now() >= self.deadline
         }
     }
 
-    /// Collects every change sent within `wait`.
-    fn collect(rx: &Receiver<Report>, wait: Duration) -> Changes {
+    /// Runs a watch of `folders` for at most `limit`; `write` runs on another thread
+    /// once the watch is set up and gets a receiver that ticks on each emit.
+    fn watch_with<F>(
+        inner: TestCtx<Response>,
+        folders: Vec<PathBuf>,
+        limit: Duration,
+        write: F,
+    ) -> (Result<Response, Error>, TestCtx<Response>)
+    where
+        F: FnOnce(&Receiver<()>) + Send + 'static,
+    {
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (emit_tx, emit_rx) = mpsc::channel();
+        let mut ctx = Bounded {
+            inner,
+            deadline: Instant::now() + limit,
+            ready: Some(ready_tx),
+            emits: emit_tx,
+        };
+        let writer = thread::spawn(move || {
+            if ready_rx.recv_timeout(Duration::from_secs(5)).is_ok() {
+                write(&emit_rx);
+            }
+        });
+        let result = run(Request::Watch { folders }, &mut ctx);
+        writer.join().expect("writer thread");
+        (result, ctx.inner)
+    }
+
+    /// Folds every emitted change into one.
+    fn merged(emitted: &[Response]) -> Changes {
         let mut pending = Pending::default();
-        let end = Instant::now() + wait;
-        while let Ok(report) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-            if let Report::Changes(c) = report {
-                for p in c.added {
-                    pending.note(p, Seen::Added);
+        for r in emitted {
+            if let Response::Changes(c) = r {
+                for p in &c.added {
+                    pending.note(p.clone(), Seen::Added);
                 }
-                for p in c.changed {
-                    pending.note(p, Seen::Changed);
+                for p in &c.changed {
+                    pending.note(p.clone(), Seen::Changed);
                 }
-                for p in c.removed {
-                    pending.note(p, Seen::Removed);
+                for p in &c.removed {
+                    pending.note(p.clone(), Seen::Removed);
                 }
             }
         }
@@ -573,117 +620,168 @@ mod tests {
     #[test]
     fn refuses_bad_requests() {
         let tmp = TempDir::new();
-        let (tx, _rx) = mpsc::channel();
-        assert!(matches!(
-            watch(request(vec![], vec![]), tx.clone()),
-            Err(WatchError::NoFolders)
-        ));
+        let watch = |folders: Vec<PathBuf>| run(Request::Watch { folders }, &mut tmp.ctx());
+        assert_eq!(watch(vec![]), Err(Error::NoFolders));
         let missing = tmp.0.join("missing");
         assert_eq!(
-            watch(request(vec![missing.clone()], vec![]), tx.clone()).err(),
-            Some(WatchError::NotAFolder(missing))
+            watch(vec![missing.clone()]),
+            Err(Error::NotAFolder(missing))
         );
-        let inner = tmp.0.join("cache");
-        fs::create_dir(&inner).unwrap();
-        assert!(matches!(
-            watch(request(vec![inner], vec![tmp.0.clone()]), tx.clone()),
-            Err(WatchError::InsideIgnored { .. })
-        ));
-        let mut bad = request(vec![tmp.0.clone()], vec![]);
-        bad.quiet_period = Duration::ZERO;
-        assert!(matches!(watch(bad, tx), Err(WatchError::BadTimings)));
+        let data = tmp.0.join("data");
+        assert_eq!(
+            watch(vec![tmp.data_dir()]),
+            Err(Error::InsideIgnored {
+                folder: tmp.data_dir(),
+                ignored: data,
+            })
+        );
+    }
+
+    #[test]
+    fn refuses_bad_settings() {
+        let tmp = TempDir::new();
+        let request = || Request::Watch {
+            folders: vec![tmp.watched()],
+        };
+        let mut ctx = tmp.ctx().with_setting("quiet_ms", "0");
+        assert_eq!(run(request(), &mut ctx), Err(Error::BadTimings));
+        let mut ctx = tmp.ctx().with_setting("quiet_ms", "3000");
+        assert_eq!(run(request(), &mut ctx), Err(Error::BadTimings));
+        let mut ctx = tmp.ctx().with_setting("max_delay_ms", "soon");
+        assert_eq!(
+            run(request(), &mut ctx),
+            Err(Error::BadSetting {
+                name: "max_delay_ms".into(),
+                value: "soon".into(),
+            })
+        );
+        assert!(ctx.emitted.is_empty());
     }
 
     #[test]
     fn reports_added_changed_removed() {
         let tmp = TempDir::new();
-        let keep = tmp.0.join("keep.txt");
-        let gone = tmp.0.join("gone.txt");
+        let keep = tmp.watched().join("keep.txt");
+        let gone = tmp.watched().join("gone.txt");
+        let new = tmp.watched().join("new.txt");
         fs::write(&keep, "one").unwrap();
         fs::write(&gone, "one").unwrap();
-        let (tx, rx) = mpsc::channel();
-        let w = watch(request(vec![tmp.0.clone()], vec![]), tx).unwrap();
-
-        let new = tmp.0.join("new.txt");
-        fs::write(&new, "hello").unwrap();
-        fs::write(&keep, "two").unwrap();
-        fs::remove_file(&gone).unwrap();
-
-        let changes = collect(&rx, Duration::from_secs(1));
+        let (k, g, n) = (keep.clone(), gone.clone(), new.clone());
+        let (result, ctx) = watch_with(
+            tmp.ctx(),
+            vec![tmp.watched()],
+            Duration::from_millis(1500),
+            move |_| {
+                fs::write(&n, "hello").unwrap();
+                fs::write(&k, "two").unwrap();
+                fs::remove_file(&g).unwrap();
+            },
+        );
+        assert_eq!(result, Ok(Response::Stopped));
+        let changes = merged(&ctx.emitted);
         assert_eq!(changes.added, vec![new]);
         assert_eq!(changes.changed, vec![keep]);
         assert_eq!(changes.removed, vec![gone]);
-        w.stop();
+        assert!(ctx.progress_calls > 1);
     }
 
     #[test]
     fn burst_becomes_one_message() {
         let tmp = TempDir::new();
-        let (tx, rx) = mpsc::channel();
-        let w = watch(request(vec![tmp.0.clone()], vec![]), tx).unwrap();
-        for i in 0..20 {
-            fs::write(tmp.0.join(format!("f{i}")), "x").unwrap();
-        }
-        let first = rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        match first {
-            Report::Changes(c) => assert_eq!(c.added.len(), 20),
+        let mut inner = tmp.ctx();
+        inner.stop_after_emits = Some(2);
+        let dir = tmp.watched();
+        let (result, ctx) = watch_with(
+            inner,
+            vec![tmp.watched()],
+            Duration::from_millis(1500),
+            move |_| {
+                for i in 0..20 {
+                    fs::write(dir.join(format!("f{i}")), "x").unwrap();
+                }
+            },
+        );
+        assert_eq!(result, Ok(Response::Stopped));
+        assert_eq!(ctx.emitted.len(), 1);
+        match &ctx.emitted[0] {
+            Response::Changes(c) => assert_eq!(c.added.len(), 20),
             other => panic!("unexpected {other:?}"),
         }
-        assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
-        w.stop();
     }
 
     #[test]
-    fn watches_new_subfolders_and_skips_ignored() {
+    fn watches_new_subfolders_and_skips_where_crates_write() {
         let tmp = TempDir::new();
-        let cache = tmp.0.join("cache");
-        fs::create_dir(&cache).unwrap();
-        let (tx, rx) = mpsc::channel();
-        let w = watch(request(vec![tmp.0.clone()], vec![cache.clone()]), tx).unwrap();
-
-        fs::write(cache.join("written-by-a-crate"), "x").unwrap();
-        let sub = tmp.0.join("sub");
-        fs::create_dir(&sub).unwrap();
-        // Let the new folder's watch be set up before writing into it.
-        let first = collect(&rx, Duration::from_millis(600));
-        assert_eq!(first.added, vec![sub.clone()]);
-
-        let inner = sub.join("inner.txt");
-        fs::write(&inner, "x").unwrap();
-        let second = collect(&rx, Duration::from_millis(600));
-        assert_eq!(second.added, vec![inner]);
-        assert!(second.changed.is_empty() && second.removed.is_empty());
-        w.stop();
+        let mut inner = tmp.ctx();
+        inner.stop_after_emits = Some(2);
+        // Watch the whole temp folder, which holds the crates' data folder.
+        let data_file = tmp.data_dir().join("written-by-a-crate");
+        let sub = tmp.watched().join("sub");
+        let inner_file = sub.join("inner.txt");
+        let (s, f) = (sub.clone(), inner_file.clone());
+        let (result, ctx) = watch_with(
+            inner,
+            vec![tmp.0.clone()],
+            Duration::from_secs(3),
+            move |emits| {
+                fs::write(&data_file, "x").unwrap();
+                fs::create_dir(&s).unwrap();
+                // Let the new folder's watch be set up before writing into it.
+                let _ = emits.recv_timeout(Duration::from_secs(2));
+                fs::write(&f, "x").unwrap();
+            },
+        );
+        assert_eq!(result, Ok(Response::Stopped));
+        assert_eq!(
+            ctx.emitted,
+            vec![
+                Response::Changes(Changes {
+                    added: vec![sub],
+                    ..Changes::default()
+                }),
+                Response::Changes(Changes {
+                    added: vec![inner_file],
+                    ..Changes::default()
+                }),
+            ]
+        );
     }
 
     #[test]
     fn rename_is_remove_plus_add() {
         let tmp = TempDir::new();
-        let from = tmp.0.join("from.txt");
-        let to = tmp.0.join("to.txt");
+        let from = tmp.watched().join("from.txt");
+        let to = tmp.watched().join("to.txt");
         fs::write(&from, "x").unwrap();
-        let (tx, rx) = mpsc::channel();
-        let w = watch(request(vec![tmp.0.clone()], vec![]), tx).unwrap();
-        fs::rename(&from, &to).unwrap();
-        let changes = collect(&rx, Duration::from_secs(1));
+        let (a, b) = (from.clone(), to.clone());
+        let (result, ctx) = watch_with(
+            tmp.ctx(),
+            vec![tmp.watched()],
+            Duration::from_millis(1500),
+            move |_| fs::rename(&a, &b).unwrap(),
+        );
+        assert_eq!(result, Ok(Response::Stopped));
+        let changes = merged(&ctx.emitted);
         assert_eq!(changes.added, vec![to]);
         assert_eq!(changes.removed, vec![from]);
-        w.stop();
     }
 
     #[test]
     fn stop_sends_pending_changes() {
         let tmp = TempDir::new();
-        let (tx, rx) = mpsc::channel();
-        let mut req = request(vec![tmp.0.clone()], vec![]);
-        req.quiet_period = Duration::from_secs(30);
-        req.max_delay = Duration::from_secs(30);
-        let w = watch(req, tx).unwrap();
-        let f = tmp.0.join("f");
-        fs::write(&f, "x").unwrap();
-        thread::sleep(Duration::from_millis(200));
-        w.stop();
-        let changes = collect(&rx, Duration::from_millis(100));
-        assert_eq!(changes.added, vec![f]);
+        let inner = tmp
+            .ctx()
+            .with_setting("quiet_ms", "30000")
+            .with_setting("max_delay_ms", "30000");
+        let f = tmp.watched().join("f");
+        let g = f.clone();
+        let (result, ctx) = watch_with(
+            inner,
+            vec![tmp.watched()],
+            Duration::from_millis(800),
+            move |_| fs::write(&g, "x").unwrap(),
+        );
+        assert_eq!(result, Ok(Response::Stopped));
+        assert_eq!(merged(&ctx.emitted).added, vec![f]);
     }
 }

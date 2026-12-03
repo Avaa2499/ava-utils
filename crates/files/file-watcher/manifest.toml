@@ -1,0 +1,25 @@
+name = "file-watcher"
+description = "folders → paths that changed"
+
+uses = []
+
+takes = ["folders"]
+gives = ["paths that changed"]
+
+output = "over-time"
+
+listener = true
+
+[[commands]]
+name = "watch"
+help = "Report added, changed and removed paths below folders as they happen: watch <folder>..."
+
+[[settings]]
+name = "quiet_ms"
+default = "500"
+help = "A burst of edits ends once nothing has changed for this many milliseconds"
+
+[[settings]]
+name = "max_delay_ms"
+default = "5000"
+help = "A burst that never goes quiet is still sent after this many milliseconds"
