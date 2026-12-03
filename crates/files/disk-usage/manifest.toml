@@ -18,3 +18,8 @@ help = "Size of every folder under a folder, biggest first, plus how full each d
 name = "cross_drives"
 default = "false"
 help = "true to walk into folders on other drives (mounts, network shares); false stays on the folder's own drive"
+
+[[settings]]
+name = "mountinfo_path"
+default = "/proc/self/mountinfo"
+help = "Absolute path to the Linux mount table in mountinfo format"
