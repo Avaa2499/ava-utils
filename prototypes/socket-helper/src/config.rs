@@ -66,14 +66,30 @@ pub enum Level {
 /// crash-reporter would plug in later.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
-    Connected { peer: String, side: Side },
-    Disconnected { peer: String, side: Side },
+    Connected {
+        peer: String,
+        side: Side,
+    },
+    Disconnected {
+        peer: String,
+        side: Side,
+    },
     /// The receiver `peer` said "received" for message `id`.
-    Received { peer: String, id: u64 },
+    Received {
+        peer: String,
+        id: u64,
+    },
     /// The receiver `peer` said "done" for message `id`; the copy is dropped.
-    Done { peer: String, id: u64 },
+    Done {
+        peer: String,
+        id: u64,
+    },
     /// The receiver `peer` missed "still working" for message `id`.
-    Warning { peer: String, id: u64, level: Level },
+    Warning {
+        peer: String,
+        id: u64,
+        level: Level,
+    },
 }
 
 pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;

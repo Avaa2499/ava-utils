@@ -62,7 +62,11 @@ pub struct Frame {
 
 impl Frame {
     pub fn new(kind: Kind, id: u64, body: impl Into<Vec<u8>>) -> Frame {
-        Frame { kind, id, body: body.into() }
+        Frame {
+            kind,
+            id,
+            body: body.into(),
+        }
     }
 
     /// The whole frame as bytes, so it can go out in one `write_all`.
@@ -103,7 +107,11 @@ impl Frame {
         r.read_exact(&mut buf)?;
         let kind = Kind::from_u8(buf[0]).ok_or_else(|| bad("unknown frame kind"))?;
         let id = u64::from_be_bytes(buf[1..9].try_into().unwrap());
-        Ok(Some(Frame { kind, id, body: buf.split_off(HEADER) }))
+        Ok(Some(Frame {
+            kind,
+            id,
+            body: buf.split_off(HEADER),
+        }))
     }
 }
 
@@ -128,7 +136,9 @@ mod tests {
         ];
         let mut bytes = Vec::new();
         for (i, k) in kinds.iter().enumerate() {
-            Frame::new(*k, i as u64 * 1000, vec![i as u8; i]).write_to(&mut bytes).unwrap();
+            Frame::new(*k, i as u64 * 1000, vec![i as u8; i])
+                .write_to(&mut bytes)
+                .unwrap();
         }
         let mut r = &bytes[..];
         for (i, k) in kinds.iter().enumerate() {
