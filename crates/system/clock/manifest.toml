@@ -1,0 +1,37 @@
+name = "clock"
+description = "schedules → ticks at set times; lists its schedules with their last result"
+uses = []
+takes = ["schedule", "schedule ID"]
+gives = ["tick", "schedule", "schedule list", "removed schedule ID"]
+output = "over-time"
+listener = true
+
+[[commands]]
+name = "add"
+help = "Save a schedule: add <every day at HH:MM | every N minutes | once at HH:MM tomorrow> [--missed <skip | once | every>] (default skip)"
+
+[[commands]]
+name = "list"
+help = "List saved schedules with their last result"
+
+[[commands]]
+name = "failed"
+help = "List schedules whose last tick did not complete"
+
+[[commands]]
+name = "remove"
+help = "Remove a schedule: remove <schedule ID>"
+
+[[commands]]
+name = "listen"
+help = "Emit ticks when saved schedules are due until clock stops"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep completed job replies"
+
+[[settings]]
+name = "time_zone"
+default = "system"
+help = "Wall-clock time zone. Use system or an IANA name such as Europe/London"
