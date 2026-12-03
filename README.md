@@ -14,6 +14,16 @@ A toolbox of small modular Rust crates. Each crate does one job: data goes in, o
 ## Declarations
 
 - Each crate declares itself in a `manifest.toml` in its own folder.
+- A manifest holds:
+  - `name` and `description` (the description is the "in → out" line in tiers.md)
+  - `uses`: the crates it takes from. Its tier is worked out from this, never written by hand.
+  - `takes` and `gives`: what kind of data goes in and comes out
+  - `output`: `one` result per job, or `over-time` results
+  - `listener`: true or false (listeners are never auto-ejected)
+  - `max_job_time` (optional): only for work that can't report progress
+  - `commands`: name and help text, for `au help` and tab completion
+  - `feedback`: its declared feedback arrows
+  - `settings`: each setting with its default
 - `tiers.md` is generated from the manifests and never edited by hand.
 - Install checks each manifest against its crate's code, so the two can't drift apart.
 
