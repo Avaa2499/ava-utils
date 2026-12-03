@@ -443,42 +443,43 @@ impl Inner {
     /// A crate that uses us connected. Register it, resend what it had not
     /// finished, then read its replies until it goes away.
     fn serve_receiver(self: Arc<Self>, peer: String, mut stream: UnixStream) {
-        if Frame::new(Kind::Welcome, self.instance, self.name.as_bytes())
-            .write_to(&mut stream)
-            .is_err()
-        {
-            return;
-        }
         let generation = self.generation();
         let Ok(conn) = Conn::new(&stream, generation) else {
             return;
         };
-        self.accepted.fetch_add(1, Ordering::SeqCst);
-        let resend: Vec<Frame> = {
-            let mut receivers = lock(&self.receivers);
-            let r = receivers.entry(peer.clone()).or_default();
-            if let Some(old) = r.conn.replace(conn.clone()) {
-                old.close();
-            }
-            let now = Instant::now();
-            r.pending
-                .iter_mut()
-                .map(|(id, p)| {
-                    p.last_sign = now;
-                    p.level = None;
-                    Frame::new(Kind::Data, *id, p.payload.to_vec())
-                })
-                .collect()
-        };
+        {
+            // Hold the writer while registering, so the welcome is on the
+            // wire before any data a concurrent `send` pushes, and the user
+            // only hears "welcome" once it is registered here (so a send
+            // right after its connect reaches it).
+            let mut writer = lock(&conn.writer);
+            let resend: Vec<Frame> = {
+                let mut receivers = lock(&self.receivers);
+                let r = receivers.entry(peer.clone()).or_default();
+                if let Some(old) = r.conn.replace(conn.clone()) {
+                    old.close();
+                }
+                let now = Instant::now();
+                r.pending
+                    .iter_mut()
+                    .map(|(id, p)| {
+                        p.last_sign = now;
+                        p.level = None;
+                        Frame::new(Kind::Data, *id, p.payload.to_vec())
+                    })
+                    .collect()
+            };
+            self.accepted.fetch_add(1, Ordering::SeqCst);
+            let welcome = Frame::new(Kind::Welcome, self.instance, self.name.as_bytes());
+            // A failed write: the reader below sees the close and cleans up.
+            let _ = std::iter::once(&welcome)
+                .chain(&resend)
+                .try_for_each(|f| f.write_to(&mut *writer));
+        }
         self.emit(Event::Connected {
             peer: peer.clone(),
             side: Side::UsedBy,
         });
-        for f in &resend {
-            if conn.write(f).is_err() {
-                break;
-            }
-        }
 
         // Ends when a read returns 0 bytes (the receiver is gone) or fails.
         while let Ok(Some(frame)) = Frame::read_from(&mut stream) {
