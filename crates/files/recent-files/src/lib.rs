@@ -83,6 +83,43 @@ impl std::error::Error for RecentFilesError {
     }
 }
 
+/// The local path of a `file://` address, with `%XX` escapes decoded.
+pub fn file_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !rest.starts_with('/') {
+        return None; // another machine's file
+    }
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+    let bytes = percent_decode(rest)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+    }
+    #[cfg(not(unix))]
+    {
+        String::from_utf8(bytes).ok().map(PathBuf::from)
+    }
+}
+
+fn percent_decode(s: &str) -> Option<Vec<u8>> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Some(out)
+}
+
 /// Parses an ISO 8601 date and time such as `2024-03-05T14:07:09.123456Z` or
 /// `2024-03-05T14:07:09+01:00` into seconds since 1970 (fractions dropped).
 pub fn parse_time(s: &str) -> Option<UnixTime> {
@@ -183,5 +220,14 @@ mod tests {
         assert_eq!(parse_time("2024-13-01T00:00:00Z"), None);
         assert_eq!(parse_time("not a date"), None);
         assert_eq!(parse_time("2024-03-05T14:07:09Q"), None);
+    }
+
+    #[test]
+    fn decodes_file_uris() {
+        assert_eq!(file_path("file:///a/b%C3%A9.txt"), Some(PathBuf::from("/a/bé.txt")));
+        assert_eq!(file_path("file://localhost/a"), Some(PathBuf::from("/a")));
+        assert_eq!(file_path("file://other/a"), None);
+        assert_eq!(file_path("file:///a%2"), None);
+        assert_eq!(file_path("https://x/a"), None);
     }
 }
