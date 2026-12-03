@@ -2,9 +2,9 @@
 
 ## Now
 
-- 24 crates are written fresh and run for real through the program: `ava-utils <crate> <command> [arguments]` asks `Run? [y/N]`, starts the crate as its own process if needed, sends the job over its socket and prints the reply.
+- 25 crates are written fresh and run for real through the program: `ava-utils <crate> <command> [arguments]` asks `Run? [y/N]`, starts the crate as its own process if needed, sends the job over its socket and prints the reply.
 - The runtime has: messages and hello with build id, the two locks, results over time, "still working" with yellow/orange/red, stopping a job when the visitor leaves, crash restarts (1/2/4/8 s, 5 in 10 minutes), the panic hook, log rotation, and big results in 64 KiB pieces or as a temp file path.
-- Not written yet: hotkey-listener, power-control, mail-fetcher, mail-sender, bluetooth, screen-capturer, mic-recorder, camera-capture (syncer in progress), and every crate in tier 1 and up.
+- Not written yet: hotkey-listener, power-control, mail-fetcher, mail-sender, bluetooth, screen-capturer, mic-recorder, camera-capture and every crate in tier 1 and up.
 
 ## Next
 
@@ -31,6 +31,8 @@ Picked as defaults so the runtime could be built; each is easy to change.
 - What `install` and `remove` mean now that every crate is in one program file.
 - A stop signal a crate can sleep on, so listeners (clock, file-watcher, network-sensor) don't wake every 100 ms to 1 s to check `stopping()`.
 - Mail: Outlook and Gmail need an OAuth sign-in.
+- Flaky test: `the_fifth_crash_in_ten_minutes_is_not_restarted` (crates/app/ava-utils/tests/crash.rs:121) failed once in 3 full workspace runs on 2026-12-03.
+- syncer was written against Syncthing's REST API from memory; check it against the official REST docs, and check the default `api_key_command` (`secret-tool lookup application syncthing`).
 
 ## Later: other devices
 
