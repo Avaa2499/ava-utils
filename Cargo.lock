@@ -49,6 +49,7 @@ dependencies = [
  "git-reader",
  "jiff",
  "log-reader",
+ "network-sensor",
  "notes",
  "package-lister",
  "process-lister",
@@ -1582,6 +1583,7 @@ name = "network-sensor"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
  "tempfile",
  "ureq",
 ]

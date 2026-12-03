@@ -12,6 +12,7 @@ mod file_finder_adapter;
 mod firmware_lister_adapter;
 mod git_reader_adapter;
 mod log_reader_adapter;
+mod network_sensor_adapter;
 mod notes_adapter;
 mod package_lister_adapter;
 mod process_lister_adapter;
@@ -51,6 +52,8 @@ static DOWNLOADER: downloader_adapter::Downloader = downloader_adapter::Download
 static WEATHER_FETCHER: weather_fetcher_adapter::WeatherFetcher =
     weather_fetcher_adapter::WeatherFetcher;
 static WEB_SEARCHER: web_searcher_adapter::WebSearcher = web_searcher_adapter::WebSearcher;
+static NETWORK_SENSOR: network_sensor_adapter::NetworkSensor =
+    network_sensor_adapter::NetworkSensor;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
@@ -63,6 +66,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &FILE_FINDER,
     &GIT_READER,
     &NOTES,
+    &NETWORK_SENSOR,
     &WEB_SEARCHER,
     &WEATHER_FETCHER,
     &DOWNLOADER,

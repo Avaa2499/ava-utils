@@ -454,3 +454,16 @@ fn web_searcher_search_from_local_server() {
     assert_eq!(found["results"][0]["link"], "https://example.org/");
     assert_eq!(found["results"][0]["snippet"], "A snippet");
 }
+
+#[test]
+fn network_sensor_speed_from_local_server() {
+    let (url, server) = serve_json("0123456789");
+    let home = Home::new(
+        "network-sensor",
+        &format!("[network-sensor]\nspeed_url = \"{url}\"\n"),
+    );
+    let speed = home.ok(&["network-sensor", "speed"]);
+    server.join().unwrap();
+    assert_eq!(speed["Speed"]["bytes"], 10, "{speed}");
+    assert!(speed["Speed"]["bits_per_second"].as_u64().unwrap() > 0);
+}
