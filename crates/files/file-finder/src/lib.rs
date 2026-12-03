@@ -1,7 +1,5 @@
 //! Lists the files in a folder that match a set of filters.
 //!
-//! The core job only: no sockets and no message format yet. See README.md for the rules.
-//!
 //! Every filter reads only what the file system says about an entry (name, size, dates,
 //! entry type, permissions). No file is ever opened. Symbolic links are never followed,
 //! so a link to a folder is listed as a link and never walked into.
@@ -11,7 +9,16 @@ use std::fs::{self, Metadata};
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use au_core::{Ctx, Level};
+
+/// One variant per command in `manifest.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// List the entries under a folder that pass every filter.
+    Find(Search),
+}
 
 /// What to search and how to filter it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +27,7 @@ pub struct Search {
     pub folder: PathBuf,
     /// How many folder levels to go down. `None` means no limit; `Some(0)` means only the
     /// folder's own entries.
-    pub max_depth: Option<usize>,
+    pub max_depth: Option<u32>,
     /// The filters. An entry is listed only if it passes all of them.
     pub filters: Filters,
 }
@@ -36,10 +43,10 @@ pub struct Filters {
     pub min_size: Option<u64>,
     /// Only entries at most this many bytes long.
     pub max_size: Option<u64>,
-    /// Only entries last changed at or after this time.
-    pub modified_after: Option<SystemTime>,
-    /// Only entries last changed at or before this time.
-    pub modified_before: Option<SystemTime>,
+    /// Only entries last changed at or after this time (Unix seconds, to the second).
+    pub modified_after: Option<i64>,
+    /// Only entries last changed at or before this time (Unix seconds, to the second).
+    pub modified_before: Option<i64>,
     /// Only empty files and empty folders. Folders are listed only when this is set.
     pub empty: bool,
     /// Only symbolic links whose target does not exist.
@@ -55,29 +62,14 @@ pub struct Filters {
 pub struct NamePattern {
     /// The pattern text.
     pub pattern: String,
-    /// When false, upper and lower case letters count as the same.
-    pub case_sensitive: bool,
-}
-
-impl NamePattern {
-    /// True if `name` matches this pattern.
-    pub fn matches(&self, name: &str) -> bool {
-        if self.case_sensitive {
-            glob_match(
-                &self.pattern.chars().collect::<Vec<_>>(),
-                &name.chars().collect::<Vec<_>>(),
-            )
-        } else {
-            let p: Vec<char> = self.pattern.chars().flat_map(char::to_lowercase).collect();
-            let n: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
-            glob_match(&p, &n)
-        }
-    }
+    /// Whether upper and lower case letters differ. `None` uses the `case_sensitive`
+    /// setting.
+    pub case_sensitive: Option<bool>,
 }
 
 /// What the search found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Found {
+pub struct Response {
     /// The paths that passed every filter, sorted.
     pub paths: Vec<PathBuf>,
     /// Places under the folder that could not be read, so the list may be missing entries
@@ -94,49 +86,69 @@ pub struct Unreadable {
 
 /// Why a search could not run at all.
 #[derive(Debug)]
-pub enum FindError {
+pub enum Error {
     /// The folder could not be read.
     Folder { path: PathBuf, error: io::Error },
     /// The given path is not a folder.
     NotAFolder(PathBuf),
+    /// A setting has a value the crate cannot use.
+    BadSetting { name: &'static str, value: String },
 }
 
-impl std::fmt::Display for FindError {
+impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FindError::Folder { path, error } => {
+            Error::Folder { path, error } => {
                 write!(f, "cannot read folder {}: {error}", path.display())
             }
-            FindError::NotAFolder(path) => write!(f, "not a folder: {}", path.display()),
+            Error::NotAFolder(path) => write!(f, "not a folder: {}", path.display()),
+            Error::BadSetting { name, value } => {
+                write!(f, "setting {name} has a bad value: {value:?}")
+            }
         }
     }
 }
 
-impl std::error::Error for FindError {}
+impl std::error::Error for Error {}
+
+/// The crate's one door.
+pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    match request {
+        Request::Find(search) => find(&search, ctx),
+    }
+}
 
 /// Lists the entries under `search.folder` that pass every filter.
-pub fn find(search: &Search) -> Result<Found, FindError> {
-    let root_meta = fs::metadata(&search.folder).map_err(|error| FindError::Folder {
+fn find(search: &Search, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    let default_case = case_sensitive_setting(ctx)?;
+    let name = search
+        .filters
+        .name
+        .as_ref()
+        .map(|p| Matcher::new(p, default_case));
+
+    let root_meta = fs::metadata(&search.folder).map_err(|error| Error::Folder {
         path: search.folder.clone(),
         error,
     })?;
     if !root_meta.is_dir() {
-        return Err(FindError::NotAFolder(search.folder.clone()));
+        return Err(Error::NotAFolder(search.folder.clone()));
     }
     // Read the top folder up front so an unreadable start is an error, not an empty list.
-    let top = fs::read_dir(&search.folder).map_err(|error| FindError::Folder {
+    let top = fs::read_dir(&search.folder).map_err(|error| Error::Folder {
         path: search.folder.clone(),
         error,
     })?;
 
-    let mut found = Found::default();
+    let mut found = Response::default();
     // Folders still to read, with their depth below the start folder. Only paths are kept,
     // so a wide tree never holds many folders open at once.
-    let mut pending: Vec<(PathBuf, usize)> = Vec::new();
-    let mut current = Some((top, 0, search.folder.clone()));
+    let mut pending: Vec<(PathBuf, u32)> = Vec::new();
+    let mut current = Some((top, 0u32, search.folder.clone()));
 
     while let Some((entries, depth, dir)) = current.take() {
         for entry in entries {
+            ctx.progress();
             let entry = match entry {
                 Ok(e) => e,
                 Err(e) => {
@@ -182,6 +194,7 @@ pub fn find(search: &Search) -> Result<Found, FindError> {
             };
             if passes(
                 &search.filters,
+                name.as_ref(),
                 &path,
                 &entry.file_name(),
                 &meta,
@@ -205,13 +218,83 @@ pub fn find(search: &Search) -> Result<Found, FindError> {
     }
     found.paths.sort();
     found.unreadable.sort_by(|a, b| a.path.cmp(&b.path));
+    if !found.unreadable.is_empty() {
+        ctx.log(
+            Level::Yellow,
+            &format!(
+                "{} place(s) under {} could not be read",
+                found.unreadable.len(),
+                search.folder.display()
+            ),
+        );
+    }
     Ok(found)
+}
+
+/// The `case_sensitive` setting, or its manifest default (false).
+fn case_sensitive_setting(ctx: &dyn Ctx<Response>) -> Result<bool, Error> {
+    match ctx.setting("case_sensitive") {
+        None => Ok(false),
+        Some(value) => match value.trim() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(Error::BadSetting {
+                name: "case_sensitive",
+                value,
+            }),
+        },
+    }
+}
+
+/// A name pattern ready to match, with case already decided.
+struct Matcher {
+    pattern: Vec<char>,
+    case_sensitive: bool,
+}
+
+impl Matcher {
+    fn new(pattern: &NamePattern, default_case: bool) -> Matcher {
+        let case_sensitive = pattern.case_sensitive.unwrap_or(default_case);
+        Matcher {
+            pattern: fold(&pattern.pattern, case_sensitive),
+            case_sensitive,
+        }
+    }
+
+    fn matches(&self, name: &str) -> bool {
+        glob_match(&self.pattern, &fold(name, self.case_sensitive))
+    }
+}
+
+fn fold(text: &str, case_sensitive: bool) -> Vec<char> {
+    if case_sensitive {
+        text.chars().collect()
+    } else {
+        text.chars().flat_map(char::to_lowercase).collect()
+    }
+}
+
+/// Seconds since the Unix epoch, rounded down (negative before 1970).
+fn unix_seconds(time: SystemTime) -> i64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
+        Err(e) => {
+            let before = e.duration();
+            let secs = i64::try_from(before.as_secs()).unwrap_or(i64::MAX);
+            if before.subsec_nanos() > 0 {
+                secs.saturating_neg().saturating_sub(1)
+            } else {
+                secs.saturating_neg()
+            }
+        }
+    }
 }
 
 /// True if one entry passes every filter. `dir_is_empty` is `Some` only for folders that
 /// could be read.
 fn passes(
     filters: &Filters,
+    name_matcher: Option<&Matcher>,
     path: &Path,
     name: &OsStr,
     meta: &Metadata,
@@ -226,11 +309,7 @@ fn passes(
     } else if filters.empty && !(kind.is_file() && meta.len() == 0) {
         return false;
     }
-    if filters
-        .name
-        .as_ref()
-        .is_some_and(|pattern| !pattern.matches(&name.to_string_lossy()))
-    {
+    if name_matcher.is_some_and(|m| !m.matches(&name.to_string_lossy())) {
         return false;
     }
     if filters.min_size.is_some_and(|min| meta.len() < min)
@@ -242,6 +321,7 @@ fn passes(
         let Ok(modified) = meta.modified() else {
             return false;
         };
+        let modified = unix_seconds(modified);
         if filters.modified_after.is_some_and(|t| modified < t)
             || filters.modified_before.is_some_and(|t| modified > t)
         {
@@ -337,6 +417,7 @@ fn glob_match(pattern: &[char], name: &[char]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use au_core::TestCtx;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::symlink;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -354,16 +435,23 @@ mod tests {
                 COUNT.fetch_add(1, Ordering::SeqCst)
             ));
             let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("create temp dir");
+            fs::create_dir_all(path.join("tree")).expect("create temp dir");
             TempDir(path)
         }
+        /// The folder searched; the data folder sits beside it, outside the search.
+        fn root(&self) -> PathBuf {
+            self.0.join("tree")
+        }
         fn file(&self, rel: &str, bytes: usize) -> PathBuf {
-            let path = self.0.join(rel);
+            let path = self.root().join(rel);
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent).expect("create parent");
             }
             fs::write(&path, vec![b'x'; bytes]).expect("write file");
             path
+        }
+        fn ctx(&self) -> TestCtx<Response> {
+            TestCtx::new(self.0.join("data"))
         }
     }
 
@@ -373,20 +461,26 @@ mod tests {
         }
     }
 
-    fn search(dir: &TempDir, filters: Filters) -> Vec<PathBuf> {
-        find(&Search {
-            folder: dir.0.clone(),
-            max_depth: None,
-            filters,
-        })
+    fn find_in(dir: &TempDir, max_depth: Option<u32>, filters: Filters) -> Response {
+        run(
+            Request::Find(Search {
+                folder: dir.root(),
+                max_depth,
+                filters,
+            }),
+            &mut dir.ctx(),
+        )
         .expect("search runs")
-        .paths
+    }
+
+    fn search(dir: &TempDir, filters: Filters) -> Vec<PathBuf> {
+        find_in(dir, None, filters).paths
     }
 
     fn pattern(p: &str) -> Option<NamePattern> {
         Some(NamePattern {
             pattern: p.to_string(),
-            case_sensitive: false,
+            case_sensitive: None,
         })
     }
 
@@ -399,20 +493,36 @@ mod tests {
     }
 
     #[test]
+    fn reports_progress_per_entry_and_logs_nothing_when_all_readable() {
+        let dir = TempDir::new();
+        dir.file("a", 1);
+        dir.file("b", 1);
+        dir.file("sub/c", 1);
+        let mut ctx = dir.ctx();
+        let found = run(
+            Request::Find(Search {
+                folder: dir.root(),
+                max_depth: None,
+                filters: Filters::default(),
+            }),
+            &mut ctx,
+        )
+        .expect("search runs");
+        assert_eq!(found.paths.len(), 3);
+        assert!(found.unreadable.is_empty());
+        // a, b, sub, sub/c
+        assert_eq!(ctx.progress_calls, 4);
+        assert!(ctx.logs.is_empty());
+        assert!(ctx.emitted.is_empty());
+    }
+
+    #[test]
     fn max_depth_limits_how_far_down_it_goes() {
         let dir = TempDir::new();
         let a = dir.file("a.txt", 1);
         let b = dir.file("sub/b.txt", 1);
         dir.file("sub/deeper/c.txt", 1);
-        let found = |depth| {
-            find(&Search {
-                folder: dir.0.clone(),
-                max_depth: Some(depth),
-                filters: Filters::default(),
-            })
-            .expect("search runs")
-            .paths
-        };
+        let found = |depth| find_in(&dir, Some(depth), Filters::default()).paths;
         assert_eq!(found(0), vec![a.clone()]);
         assert_eq!(found(1), vec![a, b]);
     }
@@ -435,7 +545,7 @@ mod tests {
         );
         let case = Some(NamePattern {
             pattern: "*.jpg".into(),
-            case_sensitive: true,
+            case_sensitive: Some(true),
         });
         assert_eq!(
             search(
@@ -448,6 +558,55 @@ mod tests {
             .len(),
             1
         );
+    }
+
+    #[test]
+    fn case_sensitive_setting_is_the_default_for_patterns() {
+        let dir = TempDir::new();
+        dir.file("A.JPG", 1);
+        let lower = dir.file("b.jpg", 1);
+        let request = |case_sensitive| {
+            Request::Find(Search {
+                folder: dir.root(),
+                max_depth: None,
+                filters: Filters {
+                    name: Some(NamePattern {
+                        pattern: "*.jpg".into(),
+                        case_sensitive,
+                    }),
+                    ..Filters::default()
+                },
+            })
+        };
+        let mut ctx = dir.ctx().with_setting("case_sensitive", "true");
+        let found = run(request(None), &mut ctx).expect("search runs");
+        assert_eq!(found.paths, vec![lower]);
+        // The request's own choice wins over the setting.
+        let found = run(request(Some(false)), &mut ctx).expect("search runs");
+        assert_eq!(found.paths.len(), 2);
+    }
+
+    #[test]
+    fn bad_setting_is_an_error() {
+        let dir = TempDir::new();
+        let mut ctx = dir.ctx().with_setting("case_sensitive", "maybe");
+        let err = run(
+            Request::Find(Search {
+                folder: dir.root(),
+                max_depth: None,
+                filters: Filters::default(),
+            }),
+            &mut ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            Error::BadSetting {
+                name: "case_sensitive",
+                ..
+            }
+        ));
+        assert!(err.to_string().contains("maybe"));
     }
 
     #[test]
@@ -491,7 +650,7 @@ mod tests {
             .open(&old)
             .and_then(|f| f.set_modified(then))
             .expect("set time");
-        let cut = SystemTime::now() - Duration::from_secs(60 * 60 * 24 * 30);
+        let cut = unix_seconds(SystemTime::now() - Duration::from_secs(60 * 60 * 24 * 30));
         assert_eq!(
             search(
                 &dir,
@@ -515,11 +674,18 @@ mod tests {
     }
 
     #[test]
+    fn unix_seconds_rounds_down() {
+        assert_eq!(unix_seconds(UNIX_EPOCH + Duration::from_millis(1500)), 1);
+        assert_eq!(unix_seconds(UNIX_EPOCH - Duration::from_millis(1500)), -2);
+        assert_eq!(unix_seconds(UNIX_EPOCH - Duration::from_secs(3)), -3);
+    }
+
+    #[test]
     fn empty_filter_finds_empty_files_and_folders() {
         let dir = TempDir::new();
         let empty_file = dir.file("empty.txt", 0);
         dir.file("full.txt", 3);
-        let empty_dir = dir.0.join("nothing-here");
+        let empty_dir = dir.root().join("nothing-here");
         fs::create_dir(&empty_dir).expect("mkdir");
         dir.file("has-stuff/x", 1);
         assert_eq!(
@@ -538,13 +704,13 @@ mod tests {
     fn broken_link_filter_and_links_are_not_followed() {
         let dir = TempDir::new();
         let target = dir.file("real", 1);
-        let good = dir.0.join("good-link");
+        let good = dir.root().join("good-link");
         symlink(&target, &good).expect("link");
-        let broken = dir.0.join("broken-link");
-        symlink(dir.0.join("gone"), &broken).expect("link");
+        let broken = dir.root().join("broken-link");
+        symlink(dir.root().join("gone"), &broken).expect("link");
         // A link to a folder is listed as a link, never walked into.
-        let dir_link = dir.0.join("loop");
-        symlink(&dir.0, &dir_link).expect("link");
+        let dir_link = dir.root().join("loop");
+        symlink(dir.root(), &dir_link).expect("link");
 
         assert_eq!(
             search(
@@ -596,7 +762,7 @@ mod tests {
         let dir = TempDir::new();
         let colon = dir.file("a:b", 1);
         dir.file("fine.txt", 1);
-        let bad_bytes = dir.0.join(OsStr::from_bytes(b"bad\xff"));
+        let bad_bytes = dir.root().join(OsStr::from_bytes(b"bad\xff"));
         fs::write(&bad_bytes, b"x").expect("write");
         let mut expected = vec![colon, bad_bytes];
         expected.sort();
@@ -643,20 +809,51 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_folder_is_listed_and_logged() {
+        let dir = TempDir::new();
+        let a = dir.file("a", 1);
+        let locked = dir.root().join("locked");
+        dir.file("locked/hidden", 1);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
+        // Root can read anything, so there is nothing to test then.
+        if fs::read_dir(&locked).is_ok() {
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("chmod");
+            return;
+        }
+        let mut ctx = dir.ctx();
+        let found = run(
+            Request::Find(Search {
+                folder: dir.root(),
+                max_depth: None,
+                filters: Filters::default(),
+            }),
+            &mut ctx,
+        );
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("chmod");
+        let found = found.expect("search runs");
+        assert_eq!(found.paths, vec![a]);
+        assert_eq!(found.unreadable.len(), 1);
+        assert_eq!(found.unreadable[0].path, locked);
+        assert_eq!(ctx.logs.len(), 1);
+        assert_eq!(ctx.logs[0].level, Level::Yellow);
+    }
+
+    #[test]
     fn missing_folder_or_file_is_an_error() {
         let dir = TempDir::new();
         let file = dir.file("f", 1);
-        let missing = Search {
-            folder: dir.0.join("nope"),
+        let mut ctx = dir.ctx();
+        let missing = Request::Find(Search {
+            folder: dir.root().join("nope"),
             max_depth: None,
             filters: Filters::default(),
-        };
-        assert!(matches!(find(&missing), Err(FindError::Folder { .. })));
-        let not_dir = Search {
+        });
+        assert!(matches!(run(missing, &mut ctx), Err(Error::Folder { .. })));
+        let not_dir = Request::Find(Search {
             folder: file,
             max_depth: None,
             filters: Filters::default(),
-        };
-        assert!(matches!(find(&not_dir), Err(FindError::NotAFolder(_))));
+        });
+        assert!(matches!(run(not_dir, &mut ctx), Err(Error::NotAFolder(_))));
     }
 }
