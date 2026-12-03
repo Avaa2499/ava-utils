@@ -68,6 +68,10 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - A crate that makes results over time (live captions, file changes) sends each result as its own message, as it is made. Each crate declares which kind of output it gives.
 - Neither setting can go above 4 GiB, the most the 4-byte length allows.
 
+## Trust
+
+- A crate can never pretend to be another crate.
+
 ## Benchmarks
 
 - Before running any benchmark, follow [benchmarks/README.md](benchmarks/README.md).
