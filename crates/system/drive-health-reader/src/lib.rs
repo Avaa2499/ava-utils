@@ -1,6 +1,7 @@
 //! Read SMART data from UDisks on demand.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -9,19 +10,19 @@ use std::time::{Duration, SystemTime};
 
 mod udisks;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Read,
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     pub drives: Vec<Drive>,
     pub warnings: Vec<String>,
     pub stopped: bool,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct Drive {
     pub object_path: String,
     pub model: Option<String>,
@@ -29,7 +30,7 @@ pub struct Drive {
     pub smart: Option<SmartReadings>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct SmartReadings {
     pub updated_ms: u64,
     /// Pending and reallocated sectors as reported by UDisks for ATA.

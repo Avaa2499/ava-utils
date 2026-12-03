@@ -14,6 +14,7 @@ au-core.workspace = true
 calendar = { path = "../../planning/calendar" }
 contacts = { path = "../../planning/contacts" }
 disk-usage = { path = "../../files/disk-usage" }
+drive-health-reader = { path = "../../system/drive-health-reader" }
 file-finder = { path = "../../files/file-finder" }
 firmware-lister = { path = "../../system/firmware-lister" }
 git-reader = { path = "../../files/git-reader" }

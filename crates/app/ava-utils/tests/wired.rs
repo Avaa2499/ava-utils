@@ -318,3 +318,21 @@ esac
     assert_eq!(device["version"], "1.0");
     assert_eq!(device["update_versions"][0], "2.0");
 }
+
+#[test]
+fn drive_health_reader_read() {
+    let home = Home::new("drive-health-reader", "");
+    let busctl = home.dir.join("busctl");
+    write_script(
+        &busctl,
+        "#!/bin/sh\necho '{\"type\":\"a{oa{sa{sv}}}\",\"data\":[{}]}'\n",
+    );
+    let config = format!(
+        "[drive-health-reader]\nbusctl_path = \"{}\"\n",
+        busctl.display()
+    );
+    fs::write(home.dir.join("config.toml"), config).unwrap();
+    let read = home.ok(&["drive-health-reader", "read"]);
+    assert!(read["drives"].as_array().unwrap().is_empty(), "{read}");
+    assert_eq!(read["stopped"], false);
+}

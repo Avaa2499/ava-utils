@@ -41,6 +41,7 @@ dependencies = [
  "calendar",
  "contacts",
  "disk-usage",
+ "drive-health-reader",
  "file-finder",
  "firmware-lister",
  "git-reader",
@@ -357,6 +358,7 @@ name = "drive-health-reader"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
  "serde_json",
 ]
 
