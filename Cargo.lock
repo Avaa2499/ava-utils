@@ -9,3 +9,10 @@ version = "0.1.0"
 [[package]]
 name = "cards"
 version = "0.1.0"
+
+[[package]]
+name = "notes"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+]
