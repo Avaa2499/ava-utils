@@ -9,6 +9,7 @@ A toolbox of small modular Rust crates. Each crate does one job: data goes in, o
 - A crate's input comes from the user or another crate. Its output goes to the user or another crate.
 - Never two crates doing the same job. A crate fed a different input is still the same crate.
 - Keep crates small, but if two do mostly the same work, merge them or move the shared part into a library crate (shared code, not a tool).
+- Library crates (shared code, not tools) live in `crates/lib/`. They have no manifest, no socket and no tier, and are not in tiers.md. The helper library is the library crate `au-core`.
 - The planned crates, what each takes and gives, and what it uses are in [tiers.md](tiers.md). To see it as a map: `python3 tools/crate-map/gen.py tiers.md tools/crate-map/template.html crate-map.html`.
 
 ## Declarations
