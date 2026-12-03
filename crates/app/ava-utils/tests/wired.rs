@@ -85,3 +85,13 @@ fn contacts_add_and_find() {
     assert_eq!(found["outcome"]["Found"][0]["emails"][0], "ann@example.org");
     assert!(home.dir.join("contacts/book.vcf").exists());
 }
+
+#[test]
+fn todo_list_add_and_all() {
+    let home = Home::new("todo-list", "[todo-list]\nfile = \"tasks.ics\"\n");
+    let added = home.ok(&["todo-list", "add", "milk", "2026-12-03T09:00:00Z"]);
+    assert_eq!(added["Added"]["task"]["due_ms"], 1_796_288_400_000_i64);
+    let all = home.ok(&["todo-list", "all"]);
+    assert_eq!(all["Tasks"]["tasks"][0]["title"], "milk");
+    assert!(home.dir.join("todo-list/tasks.ics").exists());
+}

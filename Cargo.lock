@@ -43,6 +43,7 @@ dependencies = [
  "jiff",
  "notes",
  "serde_json",
+ "todo-list",
 ]
 
 [[package]]

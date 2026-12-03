@@ -16,3 +16,4 @@ contacts = { path = "../../planning/contacts" }
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 notes = { path = "../../planning/notes" }
 serde_json = "1"
+todo-list = { path = "../../planning/todo-list" }
