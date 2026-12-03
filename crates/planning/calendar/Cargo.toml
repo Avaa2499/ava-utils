@@ -8,4 +8,5 @@ license-file.workspace = true
 [dependencies]
 au-core.workspace = true
 cards.workspace = true
+serde = { version = "1", features = ["derive"] }
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }

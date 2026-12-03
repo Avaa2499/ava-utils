@@ -1,6 +1,8 @@
 //! The ava-utils program (`au`): the visitor that sends a job to a crate, and the hidden
 //! `__serve <crate>` that runs a crate as its own process.
 
+mod args;
+mod calendar_adapter;
 mod notes_adapter;
 
 use std::fs::File;
@@ -12,9 +14,10 @@ use au_core::locks::{CratePaths, ensure_running, install_dir};
 use au_core::serve::{Reply, send_job, serve};
 use au_core::{CrateAdapter, command_help};
 
+static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 
-const CRATES: &[&dyn CrateAdapter] = &[&NOTES];
+const CRATES: &[&dyn CrateAdapter] = &[&CALENDAR, &NOTES];
 
 fn find(name: &str) -> Option<&'static dyn CrateAdapter> {
     CRATES.iter().copied().find(|c| c.name() == name)

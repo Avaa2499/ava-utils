@@ -2,6 +2,7 @@
 
 use au_core::{Ctx, Level};
 use cards::{Problem, write_atomic};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
@@ -13,7 +14,7 @@ mod jobs;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Between {
         from_ms: i64,
@@ -27,7 +28,7 @@ pub enum Request {
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Event {
     pub uid: Option<String>,
     pub title: String,
@@ -36,7 +37,7 @@ pub struct Event {
     pub place: Option<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
     Events {
         events: Vec<Event>,

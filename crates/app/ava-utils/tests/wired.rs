@@ -1,0 +1,77 @@
+//! One harmless end-to-end command per wired crate, in a fresh `AU_HOME`.
+
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use serde_json::Value;
+
+const BIN: &str = env!("CARGO_BIN_EXE_ava-utils");
+
+/// A fresh install folder; on drop the crate process is killed by its `run/pid`.
+struct Home {
+    dir: PathBuf,
+    krate: &'static str,
+}
+
+impl Home {
+    fn new(krate: &'static str, config: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("au-wired-{krate}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("config.toml"), config).unwrap();
+        Home { dir, krate }
+    }
+
+    /// Answer yes, run the command, and return the reply JSON.
+    fn ok(&self, args: &[&str]) -> Value {
+        let mut child = Command::new(BIN)
+            .args(args)
+            .env("AU_HOME", &self.dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let out = String::from_utf8_lossy(&output.stdout).into_owned();
+        let err = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{out} {err}");
+        let json = out.split_once("Run? [y/N] ").expect("prompt").1;
+        serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}: {json}"))
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let pid = fs::read_to_string(self.dir.join(self.krate).join("run/pid"));
+        if let Ok(pid) = pid {
+            let _ = Command::new("kill").arg(pid.trim()).status();
+        }
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn calendar_between_and_add() {
+    let home = Home::new("calendar", "[calendar]\nfile = \"cal.ics\"\n");
+    let added = home.ok(&[
+        "calendar",
+        "add",
+        "lunch",
+        "2026-12-03T12:00:00Z",
+        "--place",
+        "home",
+    ]);
+    assert_eq!(added["Added"]["title"], "lunch");
+    let found = home.ok(&[
+        "calendar",
+        "between",
+        "2026-12-03T00:00:00Z",
+        "2026-12-04T00:00:00Z",
+    ]);
+    assert_eq!(found["Events"]["events"][0]["place"], "home");
+    assert!(home.dir.join("calendar/cal.ics").exists());
+}

@@ -38,6 +38,8 @@ name = "ava-utils"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "calendar",
+ "jiff",
  "notes",
  "serde_json",
 ]
@@ -102,11 +104,15 @@ dependencies = [
  "au-core",
  "cards",
  "jiff",
+ "serde",
 ]
 
 [[package]]
 name = "cards"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "cc"

@@ -1,10 +1,11 @@
 //! BEGIN/END components (VEVENT, VTODO, VCARD, ...).
 
 use crate::line::{ContentLine, Logical, parse_line};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Something in the file that could not be understood. The rest is still used.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Problem {
     /// 1-based line number in the file.
     pub line: usize,
