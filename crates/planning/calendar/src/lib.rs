@@ -5,6 +5,7 @@
 //! The calendar is one local iCalendar (`.ics`) file whose path the caller gives.
 //! Adding an event appends it; every other byte of the file is kept as it was.
 
+mod atomic;
 pub mod ical;
 
 use std::fmt;
@@ -171,6 +172,81 @@ pub fn between(
         })
         .collect();
     Ok((events, problems))
+}
+
+/// Adds one event. The new event goes just before the file's last `END:VCALENDAR`;
+/// everything else in the file is kept byte for byte. A missing or empty file becomes
+/// a new calendar. The write is crash-safe.
+pub fn add_event(path: &std::path::Path, new: NewEvent) -> Result<Event, Error> {
+    let title = new.title.trim();
+    if title.is_empty() {
+        return Err(Error::BadInput("event has no title".into()));
+    }
+    new.start.check().map_err(Error::BadInput)?;
+    if let Some(end) = &new.end {
+        end.check().map_err(Error::BadInput)?;
+        if end.time.is_some() != new.start.time.is_some() {
+            return Err(Error::BadInput(
+                "start and end must both be dates or both be times".into(),
+            ));
+        }
+        if end.wall_seconds() < new.start.wall_seconds() {
+            return Err(Error::BadInput("event ends before it starts".into()));
+        }
+    }
+    let place = new
+        .place
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty());
+
+    let mut text = read_text(path)?;
+    if text.trim().is_empty() {
+        text = ical::empty_calendar();
+    }
+    let lines = ical::unfold(&text);
+    let Some(insert_at) = ical::calendar_end(&lines) else {
+        return Err(Error::NotACalendar {
+            path: path.to_path_buf(),
+        });
+    };
+
+    let uid = ical::new_uid();
+    let mut block = String::new();
+    block.push_str(&ical::fold("BEGIN:VEVENT"));
+    block.push_str(&ical::fold(&format!("UID:{}", ical::escape(&uid))));
+    block.push_str(&ical::fold(&Moment::now_utc().to_line("DTSTAMP")));
+    block.push_str(&ical::fold(&new.start.to_line("DTSTART")));
+    if let Some(end) = &new.end {
+        block.push_str(&ical::fold(&end.to_line("DTEND")));
+    }
+    block.push_str(&ical::fold(&format!("SUMMARY:{}", ical::escape(title))));
+    if let Some(p) = place {
+        block.push_str(&ical::fold(&format!("LOCATION:{}", ical::escape(p))));
+    }
+    block.push_str(&ical::fold("END:VEVENT"));
+
+    // Make sure the line before the insert point is ended.
+    let mut head = text[..insert_at].to_string();
+    if !head.is_empty() && !head.ends_with('\n') {
+        head.push_str("\r\n");
+    }
+    let out = format!("{head}{block}{}", &text[insert_at..]);
+    atomic::write_atomic(path, out.as_bytes()).map_err(io_err(path))?;
+
+    let end = match &new.end {
+        Some(e) => e.clone(),
+        None if new.start.time.is_none() => new.start.plus_seconds(86_400),
+        None => new.start.clone(),
+    };
+    Ok(Event {
+        uid: Some(uid),
+        title: title.to_string(),
+        start: new.start,
+        end,
+        place: place.map(str::to_string),
+        repeats: false,
+    })
 }
 
 #[cfg(test)]

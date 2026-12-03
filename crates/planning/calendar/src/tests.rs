@@ -141,3 +141,75 @@ fn zero_length_event_counts_when_it_starts_in_range() {
     assert_eq!(between(&p, &from, &to).unwrap().0.len(), 1);
     assert!(between(&p, &to, &to.plus_seconds(60)).unwrap().0.is_empty());
 }
+
+fn new_event(title: &str, start: Moment, end: Option<Moment>) -> NewEvent {
+    NewEvent {
+        title: title.into(),
+        start,
+        end,
+        place: Some("Cafe; corner".into()),
+    }
+}
+
+#[test]
+fn add_creates_calendar_and_reads_back() {
+    let t = TempDir::new("addnew");
+    let p = t.0.join("cal.ics");
+    let added = add_event(
+        &p,
+        new_event(
+            "Lunch, with Sam",
+            at(2026, 12, 4, 12, 0),
+            Some(at(2026, 12, 4, 13, 0)),
+        ),
+    )
+    .unwrap();
+    assert!(added.uid.is_some());
+    let (events, problems) = read_events(&p).unwrap();
+    assert!(problems.is_empty());
+    assert_eq!(events, vec![added]);
+    assert_eq!(events[0].place.as_deref(), Some("Cafe; corner"));
+}
+
+#[test]
+fn add_keeps_every_other_byte() {
+    let t = TempDir::new("addkeep");
+    let p = t.file("cal.ics", SAMPLE);
+    add_event(&p, new_event("Dentist", Moment::date(d(2026, 12, 20)), None)).unwrap();
+    let after = fs::read_to_string(&p).unwrap();
+    let cut = SAMPLE.rfind("END:VCALENDAR").unwrap();
+    assert!(after.starts_with(&SAMPLE[..cut]));
+    assert!(after.ends_with("END:VEVENT\r\nEND:VCALENDAR\r\n"));
+    let (events, problems) = read_events(&p).unwrap();
+    assert_eq!(events.len(), 4);
+    assert_eq!(problems.len(), 1, "the broken event is still there, still skipped");
+    assert_eq!(events[3].end, Moment::date(d(2026, 12, 21)));
+    assert_eq!(fs::read_dir(&t.0).unwrap().count(), 1, "no temp files left");
+}
+
+#[test]
+fn add_refuses_bad_input_and_unknown_files() {
+    let t = TempDir::new("addbad");
+    let p = t.0.join("cal.ics");
+    let s = at(2026, 12, 4, 12, 0);
+    let bad_zone = Moment::at(
+        d(2026, 12, 4),
+        Time::new(1, 0, 0).unwrap(),
+        Zone::Tzid("a\"b".into()),
+    );
+    for bad in [
+        new_event("  ", s.clone(), None),
+        new_event("x", s.clone(), Some(at(2026, 12, 4, 11, 0))),
+        new_event("x", s.clone(), Some(Moment::date(d(2026, 12, 5)))),
+        new_event("x", bad_zone, None),
+    ] {
+        assert!(matches!(add_event(&p, bad), Err(Error::BadInput(_))));
+    }
+    assert!(!p.exists());
+    let junk = t.file("junk.ics", "hello, not a calendar\n");
+    assert!(matches!(
+        add_event(&junk, new_event("x", s, None)),
+        Err(Error::NotACalendar { .. })
+    ));
+    assert_eq!(fs::read_to_string(&junk).unwrap(), "hello, not a calendar\n");
+}
