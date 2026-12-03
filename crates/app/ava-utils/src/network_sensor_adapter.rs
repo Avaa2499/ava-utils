@@ -17,7 +17,8 @@ impl CrateAdapter for NetworkSensor {
         let request = match args {
             [] => return Err("no command given".into()),
             [command, rest @ ..] => match (command.as_str(), rest) {
-                ("watch", _) => return Err("watch: over-time output is not wired yet".into()),
+                ("watch", []) => Request::Watch,
+                ("watch", _) => return Err(format!("wrong number of arguments for {command}")),
                 ("speed", []) => Request::Speed,
                 ("speed", _) => return Err(format!("wrong number of arguments for {command}")),
                 _ => return Err(format!("unknown command {command:?}")),
@@ -30,6 +31,10 @@ impl CrateAdapter for NetworkSensor {
         let request: Request = serde_json::from_value(request).map_err(|e| e.to_string())?;
         let response: Response = network_sensor::run(request, ctx).map_err(|e| e.to_string())?;
         serde_json::to_value(response).map_err(|e| e.to_string())
+    }
+
+    fn over_time(&self, command: &str) -> bool {
+        command == "watch"
     }
 }
 
@@ -48,14 +53,16 @@ mod tests {
             parse(&["speed"]).unwrap(),
             serde_json::to_value(Request::Speed).unwrap()
         );
+        assert_eq!(
+            parse(&["watch"]).unwrap(),
+            serde_json::to_value(Request::Watch).unwrap()
+        );
     }
 
     #[test]
-    fn watch_is_not_wired() {
-        assert_eq!(
-            parse(&["watch"]).unwrap_err(),
-            "watch: over-time output is not wired yet"
-        );
+    fn only_watch_is_over_time() {
+        assert!(NetworkSensor.over_time("watch"));
+        assert!(!NetworkSensor.over_time("speed"));
     }
 
     #[test]
@@ -63,5 +70,6 @@ mod tests {
         assert!(parse(&[]).is_err());
         assert!(parse(&["bogus"]).is_err());
         assert!(parse(&["speed", "extra"]).is_err());
+        assert!(parse(&["watch", "extra"]).is_err());
     }
 }
