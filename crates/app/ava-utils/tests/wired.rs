@@ -1,10 +1,13 @@
 //! One harmless end-to-end command per wired crate, in a fresh `AU_HOME`.
 
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -22,7 +25,12 @@ struct Home {
 
 impl Home {
     fn new(krate: &'static str, config: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("au-wired-{krate}-{}", std::process::id()));
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "au-wired-{krate}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("config.toml"), config).unwrap();
@@ -47,6 +55,92 @@ impl Home {
         assert!(output.status.success(), "{out} {err}");
         let json = out.split_once("Run? [y/N] ").expect("prompt").1;
         serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}: {json}"))
+    }
+}
+
+/// A running over-time command: the visitor process and the lines it prints.
+struct Stream {
+    child: Child,
+    lines: Receiver<String>,
+}
+
+impl Home {
+    /// Answer yes and leave the visitor running.
+    fn stream(&self, args: &[&str]) -> Stream {
+        let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut child = Command::new(BIN)
+            .args(args)
+            .env("AU_HOME", &self.dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (send, lines) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Stream { child, lines }
+    }
+
+    /// Kill the visitor (as Ctrl-C would), then check the crate still runs and logged that
+    /// nobody was waiting.
+    fn visitor_goes_away(&self, mut stream: Stream) {
+        stream.child.kill().unwrap();
+        stream.child.wait().unwrap();
+        let pid = fs::read_to_string(self.dir.join(self.krate).join("run/pid")).unwrap();
+        let log = self
+            .dir
+            .join(self.krate)
+            .join("logs")
+            .join(format!("{}.log", self.krate));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let text = fs::read_to_string(&log).unwrap_or_default();
+            if text.contains("nobody was waiting") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no nobody-waiting line in {text}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            std::path::Path::new("/proc").join(pid.trim()).exists(),
+            "the crate died with its visitor"
+        );
+    }
+}
+
+impl Stream {
+    /// The next result line (its JSON), within `within`. `between` runs while waiting.
+    fn next_result(&self, within: Duration, mut between: impl FnMut()) -> Value {
+        let deadline = Instant::now() + within;
+        loop {
+            between();
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self
+                .lines
+                .recv_timeout(left.min(Duration::from_millis(300)))
+            {
+                Ok(line) => {
+                    // The prompt has no newline, so the first result shares its line.
+                    if let Some(start) = line.find("{\"job_id\"") {
+                        return serde_json::from_str(&line[start..])
+                            .unwrap_or_else(|e| panic!("{e}: {line}"));
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+                Err(_) => panic!("no result line within {within:?}"),
+            }
+        }
     }
 }
 
@@ -466,4 +560,100 @@ fn network_sensor_speed_from_local_server() {
     server.join().unwrap();
     assert_eq!(speed["Speed"]["bytes"], 10, "{speed}");
     assert!(speed["Speed"]["bits_per_second"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn file_watcher_reports_a_new_file_then_survives_its_visitor() {
+    let watched = std::env::temp_dir().join(format!("au-wired-watched-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&watched);
+    fs::create_dir_all(&watched).unwrap();
+    let home = Home::new(
+        "file-watcher",
+        "[file-watcher]\nquiet_ms = 100\nmax_delay_ms = 500\n",
+    );
+    let stream = home.stream(&["file-watcher", "watch", watched.to_str().unwrap()]);
+    let mut count = 0;
+    let result = stream.next_result(Duration::from_secs(10), || {
+        count += 1;
+        fs::write(watched.join(format!("touched-{count}")), "x").unwrap();
+    });
+    assert!(result["job_id"].as_str().unwrap().len() == 32, "{result}");
+    assert!(
+        result["result"].to_string().contains("touched-"),
+        "{result}"
+    );
+    home.visitor_goes_away(stream);
+    let _ = fs::remove_dir_all(&watched);
+}
+
+#[test]
+fn clock_listen_emits_a_tick_then_survives_its_visitor() {
+    let home = Home::new("clock", "[clock]\ntime_zone = \"UTC\"\n");
+    let added = home.ok(&["clock", "add", "every", "1", "minutes", "--missed", "once"]);
+    assert_eq!(added["result"]["Added"]["id"], 1, "{added}");
+    // Move the schedule's cursor back so its due time has already passed.
+    let state_path = home.dir.join("clock/jobs/state.json");
+    let mut state: Value = serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
+    for entry in state["schedules"].as_object_mut().unwrap().values_mut() {
+        let cursor = entry["cursor_ms"].as_i64().unwrap();
+        entry["cursor_ms"] = Value::from(cursor - 180_000);
+    }
+    fs::write(&state_path, serde_json::to_vec(&state).unwrap()).unwrap();
+    let stream = home.stream(&["clock", "listen"]);
+    let tick = stream.next_result(Duration::from_secs(10), || {});
+    assert_eq!(tick["result"]["result"]["Tick"]["id"], 1, "{tick}");
+    home.visitor_goes_away(stream);
+}
+
+#[test]
+fn usb_watcher_reports_an_event_then_survives_its_visitor() {
+    let home = Home::new("usb-watcher", "");
+    let tools = home.dir.join("tools");
+    fs::create_dir_all(tools.join("sys")).unwrap();
+    fs::write(tools.join("mountinfo"), "").unwrap();
+    write_script(
+        &tools.join("udevadm"),
+        "#!/bin/sh\nprintf 'UDEV  [1.0] add /devices/pci0000:00/usb1/1-1 (usb)\\nACTION=add\\nSUBSYSTEM=usb\\nDEVTYPE=usb_device\\nDEVPATH=/devices/pci0000:00/usb1/1-1\\nID_MODEL=Fake Stick\\n\\n'\nexec sleep 600\n",
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[usb-watcher]\nudevadm_path = \"{0}/udevadm\"\nsysfs_root = \"{0}/sys\"\nmountinfo_path = \"{0}/mountinfo\"\n",
+            tools.display()
+        ),
+    )
+    .unwrap();
+    let stream = home.stream(&["usb-watcher", "watch"]);
+    let event = stream.next_result(Duration::from_secs(10), || {});
+    assert_eq!(event["result"]["Event"]["name"], "Fake Stick", "{event}");
+    assert_eq!(event["result"]["Event"]["action"], "PluggedIn", "{event}");
+    home.visitor_goes_away(stream);
+}
+
+#[test]
+fn network_sensor_watch_emits_state_then_survives_its_visitor() {
+    let home = Home::new("network-sensor", "");
+    let tools = home.dir.join("tools");
+    fs::create_dir_all(tools.join("net/eth0")).unwrap();
+    fs::write(tools.join("net/eth0/speed"), "1000\n").unwrap();
+    write_script(
+        &tools.join("nmcli"),
+        "#!/bin/sh\ncase \"$*\" in\n*monitor*) exec sleep 600;;\n*connectivity*) echo full;;\n*status*) echo 'eth0:ethernet:connected';;\nesac\n",
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[network-sensor]\nnmcli_path = \"{0}/nmcli\"\nsys_net_path = \"{0}/net\"\n",
+            tools.display()
+        ),
+    )
+    .unwrap();
+    let stream = home.stream(&["network-sensor", "watch"]);
+    let state = stream.next_result(Duration::from_secs(10), || {});
+    assert_eq!(state["result"]["State"]["online"], true, "{state}");
+    assert_eq!(
+        state["result"]["State"]["links"][0]["interface"], "eth0",
+        "{state}"
+    );
+    home.visitor_goes_away(stream);
 }
