@@ -1,18 +1,21 @@
-//! Reads calendar events, or adds one.
+//! Reads calendar events, or adds one. See README.md for the rules.
 //!
-//! The core job only: no sockets and no message format yet. See README.md for the rules.
-//!
-//! The calendar is one local iCalendar (`.ics`) file whose path the caller gives.
-//! Adding an event appends it; every other byte of the file is kept as it was.
+//! The calendar is one local iCalendar (`.ics`) file, set by the `file` setting (relative to
+//! the data folder unless absolute). Adding an event inserts it; every other byte of the file
+//! is kept as it was. The shared line format comes from `cards`.
 
-mod atomic;
 pub mod ical;
 
 use std::fmt;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-pub use ical::{Date, Moment, Problem, Time, Zone};
+use au_core::{Ctx, Level};
+pub use cards::Problem;
+pub use ical::{Date, Moment, Time, Zone};
+
+const DEFAULT_FILE: &str = "calendar.ics";
+const DAY: i64 = 86_400;
 
 /// One event as read from the calendar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,14 +41,12 @@ pub struct NewEvent {
     pub place: Option<String>,
 }
 
-/// What the crate is asked to do.
+/// What the crate is asked to do. One variant per command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     /// Events that overlap `[from, to)`.
-    Between {
-        from: Moment,
-        to: Moment,
-    },
+    Between { from: Moment, to: Moment },
+    /// Add one event.
     Add(NewEvent),
 }
 
@@ -73,6 +74,8 @@ pub enum Error {
         path: PathBuf,
         source: io::Error,
     },
+    /// The system clock is outside years 1970 to 9999, so no DTSTAMP can be written.
+    Clock,
 }
 
 impl fmt::Display for Error {
@@ -87,6 +90,7 @@ impl fmt::Display for Error {
                 )
             }
             Error::Io { path, source } => write!(f, "{}: {source}", path.display()),
+            Error::Clock => write!(f, "system clock is outside years 1970 to 9999"),
         }
     }
 }
@@ -100,7 +104,32 @@ impl std::error::Error for Error {
     }
 }
 
-fn io_err(path: &std::path::Path) -> impl FnOnce(io::Error) -> Error + '_ {
+/// Runs one request against the calendar file.
+pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    let path = calendar_path(ctx);
+    match request {
+        Request::Between { from, to } => {
+            let (events, problems) = between(&path, &from, &to, ctx)?;
+            Ok(Response::Events { events, problems })
+        }
+        Request::Add(new) => add_event(&path, new, ctx).map(Response::Added),
+    }
+}
+
+/// The `file` setting, relative to the data folder unless absolute.
+fn calendar_path(ctx: &dyn Ctx<Response>) -> PathBuf {
+    let file = ctx
+        .setting("file")
+        .unwrap_or_else(|| DEFAULT_FILE.to_string());
+    let file = Path::new(&file);
+    if file.is_absolute() {
+        file.to_path_buf()
+    } else {
+        ctx.data_dir().join(file)
+    }
+}
+
+fn io_err(path: &Path) -> impl FnOnce(io::Error) -> Error + '_ {
     move |source| Error::Io {
         path: path.to_path_buf(),
         source,
@@ -108,7 +137,7 @@ fn io_err(path: &std::path::Path) -> impl FnOnce(io::Error) -> Error + '_ {
 }
 
 /// Reads the calendar file. A missing file is an empty calendar.
-fn read_text(path: &std::path::Path) -> Result<String, Error> {
+fn read_text(path: &Path) -> Result<String, Error> {
     match std::fs::read(path) {
         Ok(bytes) => String::from_utf8(bytes).map_err(|_| Error::Io {
             path: path.to_path_buf(),
@@ -119,21 +148,31 @@ fn read_text(path: &std::path::Path) -> Result<String, Error> {
     }
 }
 
+/// The end an event has when it gives none: the next day for all-day events,
+/// the start itself for timed ones.
+fn default_end(start: &Moment) -> Option<Moment> {
+    if start.time.is_none() {
+        start.plus_seconds(DAY)
+    } else {
+        Some(start.clone())
+    }
+}
+
 /// Turns one VEVENT into an Event, or says why it cannot.
-fn to_event(c: &ical::Component) -> Result<Event, String> {
+fn to_event(c: &cards::Component) -> Result<Event, String> {
     let start_line = c.get("DTSTART").ok_or("event has no DTSTART")?;
     let start = Moment::from_line(start_line)?;
     let end = if let Some(l) = c.get("DTEND") {
         Moment::from_line(l)?
     } else if let Some(l) = c.get("DURATION") {
-        let secs = ical::parse_duration(&l.value).ok_or("bad DURATION")?;
-        start.plus_seconds(secs)
-    } else if start.time.is_none() {
-        start.plus_seconds(86_400)
+        let secs = cards::parse_duration(&l.value).ok_or("bad DURATION")?;
+        start
+            .plus_seconds(secs)
+            .ok_or("DURATION ends outside years 0 to 9999")?
     } else {
-        start.clone()
+        default_end(&start).ok_or("event ends after year 9999")?
     };
-    let text = |name| c.get(name).map(|l| ical::unescape(&l.value));
+    let text = |name| c.get(name).map(|l| cards::unescape(&l.value));
     Ok(Event {
         uid: text("UID"),
         title: text("SUMMARY").unwrap_or_default(),
@@ -145,10 +184,13 @@ fn to_event(c: &ical::Component) -> Result<Event, String> {
 }
 
 /// Every event in the file, sorted by start, plus the entries that could not be read.
-pub fn read_events(path: &std::path::Path) -> Result<(Vec<Event>, Vec<Problem>), Error> {
+fn read_events(
+    path: &Path,
+    ctx: &mut dyn Ctx<Response>,
+) -> Result<(Vec<Event>, Vec<Problem>), Error> {
     let text = read_text(path)?;
-    let lines = ical::unfold(&text);
-    let (comps, mut problems) = ical::components(&lines, "VEVENT");
+    let lines = cards::unfold(&text);
+    let (comps, mut problems) = cards::components(&lines, "VEVENT");
     let mut events = Vec::new();
     for c in &comps {
         match to_event(c) {
@@ -158,23 +200,31 @@ pub fn read_events(path: &std::path::Path) -> Result<(Vec<Event>, Vec<Problem>),
                 reason,
             }),
         }
+        ctx.progress();
     }
     events.sort_by_key(|e| e.start.wall_seconds());
     problems.sort_by_key(|p| p.line);
+    for p in &problems {
+        ctx.log(
+            Level::Info,
+            &format!("{}: skipped unreadable entry at {p}", path.display()),
+        );
+    }
     Ok((events, problems))
 }
 
 /// Events that overlap `[from, to)`. An event with no length counts if it starts in the range.
 /// Times are compared as written: time zones are not converted.
-pub fn between(
-    path: &std::path::Path,
+fn between(
+    path: &Path,
     from: &Moment,
     to: &Moment,
+    ctx: &mut dyn Ctx<Response>,
 ) -> Result<(Vec<Event>, Vec<Problem>), Error> {
     if to.wall_seconds() < from.wall_seconds() {
         return Err(Error::BadInput("range ends before it starts".into()));
     }
-    let (events, problems) = read_events(path)?;
+    let (events, problems) = read_events(path, ctx)?;
     let (f, t) = (from.wall_seconds(), to.wall_seconds());
     let events = events
         .into_iter()
@@ -189,54 +239,61 @@ pub fn between(
 /// Adds one event. The new event goes just before the file's last `END:VCALENDAR`;
 /// everything else in the file is kept byte for byte. A missing or empty file becomes
 /// a new calendar. The write is crash-safe.
-pub fn add_event(path: &std::path::Path, new: NewEvent) -> Result<Event, Error> {
+fn add_event(path: &Path, new: NewEvent, ctx: &mut dyn Ctx<Response>) -> Result<Event, Error> {
     let title = new.title.trim();
     if title.is_empty() {
         return Err(Error::BadInput("event has no title".into()));
     }
     new.start.check().map_err(Error::BadInput)?;
-    if let Some(end) = &new.end {
-        end.check().map_err(Error::BadInput)?;
-        if end.time.is_some() != new.start.time.is_some() {
-            return Err(Error::BadInput(
-                "start and end must both be dates or both be times".into(),
-            ));
+    let end = match &new.end {
+        Some(end) => {
+            end.check().map_err(Error::BadInput)?;
+            if end.time.is_some() != new.start.time.is_some() {
+                return Err(Error::BadInput(
+                    "start and end must both be dates or both be times".into(),
+                ));
+            }
+            if end.wall_seconds() < new.start.wall_seconds() {
+                return Err(Error::BadInput("event ends before it starts".into()));
+            }
+            end.clone()
         }
-        if end.wall_seconds() < new.start.wall_seconds() {
-            return Err(Error::BadInput("event ends before it starts".into()));
-        }
-    }
+        None => default_end(&new.start)
+            .ok_or_else(|| Error::BadInput("event ends after year 9999".into()))?,
+    };
     let place = new
         .place
         .as_deref()
         .map(str::trim)
         .filter(|p| !p.is_empty());
+    let stamp = Moment::now_utc().ok_or(Error::Clock)?;
 
     let mut text = read_text(path)?;
-    if text.trim().is_empty() {
+    let new_file = text.trim().is_empty();
+    if new_file {
         text = ical::empty_calendar();
     }
-    let lines = ical::unfold(&text);
+    let lines = cards::unfold(&text);
     let Some(insert_at) = ical::calendar_end(&lines) else {
         return Err(Error::NotACalendar {
             path: path.to_path_buf(),
         });
     };
 
-    let uid = ical::new_uid();
+    let uid = cards::new_uid();
     let mut block = String::new();
-    block.push_str(&ical::fold("BEGIN:VEVENT"));
-    block.push_str(&ical::fold(&format!("UID:{}", ical::escape(&uid))));
-    block.push_str(&ical::fold(&Moment::now_utc().to_line("DTSTAMP")));
-    block.push_str(&ical::fold(&new.start.to_line("DTSTART")));
+    block.push_str(&cards::fold("BEGIN:VEVENT"));
+    block.push_str(&cards::fold(&format!("UID:{}", cards::escape(&uid))));
+    block.push_str(&cards::fold(&stamp.to_line("DTSTAMP")));
+    block.push_str(&cards::fold(&new.start.to_line("DTSTART")));
     if let Some(end) = &new.end {
-        block.push_str(&ical::fold(&end.to_line("DTEND")));
+        block.push_str(&cards::fold(&end.to_line("DTEND")));
     }
-    block.push_str(&ical::fold(&format!("SUMMARY:{}", ical::escape(title))));
+    block.push_str(&cards::fold(&format!("SUMMARY:{}", cards::escape(title))));
     if let Some(p) = place {
-        block.push_str(&ical::fold(&format!("LOCATION:{}", ical::escape(p))));
+        block.push_str(&cards::fold(&format!("LOCATION:{}", cards::escape(p))));
     }
-    block.push_str(&ical::fold("END:VEVENT"));
+    block.push_str(&cards::fold("END:VEVENT"));
 
     // Make sure the line before the insert point is ended.
     let mut head = text[..insert_at].to_string();
@@ -244,13 +301,18 @@ pub fn add_event(path: &std::path::Path, new: NewEvent) -> Result<Event, Error> 
         head.push_str("\r\n");
     }
     let out = format!("{head}{block}{}", &text[insert_at..]);
-    atomic::write_atomic(path, out.as_bytes()).map_err(io_err(path))?;
+    cards::write_atomic(path, out.as_bytes()).map_err(io_err(path))?;
+    if new_file {
+        ctx.log(
+            Level::Info,
+            &format!("{}: started a new calendar", path.display()),
+        );
+    }
+    ctx.log(
+        Level::Info,
+        &format!("{}: added event {uid}", path.display()),
+    );
 
-    let end = match &new.end {
-        Some(e) => e.clone(),
-        None if new.start.time.is_none() => new.start.plus_seconds(86_400),
-        None => new.start.clone(),
-    };
     Ok(Event {
         uid: Some(uid),
         title: title.to_string(),
@@ -259,17 +321,6 @@ pub fn add_event(path: &std::path::Path, new: NewEvent) -> Result<Event, Error> 
         place: place.map(str::to_string),
         repeats: false,
     })
-}
-
-/// Runs one request against the calendar file at `path`.
-pub fn run(path: &std::path::Path, request: Request) -> Result<Response, Error> {
-    match request {
-        Request::Between { from, to } => {
-            let (events, problems) = between(path, &from, &to)?;
-            Ok(Response::Events { events, problems })
-        }
-        Request::Add(new) => add_event(path, new).map(Response::Added),
-    }
 }
 
 #[cfg(test)]
