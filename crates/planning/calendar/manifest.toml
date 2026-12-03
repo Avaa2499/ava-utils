@@ -1,0 +1,24 @@
+name = "calendar"
+description = "date range, or a new event → events, or the event added"
+
+uses = []
+
+takes = ["date range", "new event"]
+gives = ["events", "added event"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "between"
+help = "Events overlapping a time range, sorted by start: between <from> <to>"
+
+[[commands]]
+name = "add"
+help = "Add an event: add <title> <start> [<end>] [--place <place>]"
+
+[[settings]]
+name = "file"
+default = "calendar.ics"
+help = "The .ics file, relative to the data folder unless absolute"
