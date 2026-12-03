@@ -48,9 +48,13 @@ pub enum Request {
     Add(NewTask),
     Change(TaskChange),
     /// Tick a task off (same as a change with `done: Some(true)`).
-    Tick { uid: String },
+    Tick {
+        uid: String,
+    },
     /// Tasks not done whose due date is at or before `by`.
-    Due { by: Moment },
+    Due {
+        by: Moment,
+    },
     /// Every task.
     All,
 }
@@ -73,10 +77,17 @@ pub enum Response {
 pub enum Error {
     /// The request itself is not usable (empty title, bad time zone name, ...).
     BadInput(String),
-    NotFound { uid: String },
+    NotFound {
+        uid: String,
+    },
     /// The file has content but no `END:VCALENDAR`, so there is no safe place to add to.
-    NotACalendar { path: PathBuf },
-    Io { path: PathBuf, source: io::Error },
+    NotACalendar {
+        path: PathBuf,
+    },
+    Io {
+        path: PathBuf,
+        source: io::Error,
+    },
 }
 
 impl fmt::Display for Error {
@@ -85,7 +96,11 @@ impl fmt::Display for Error {
             Error::BadInput(why) => write!(f, "bad input: {why}"),
             Error::NotFound { uid } => write!(f, "no task with UID {uid:?}"),
             Error::NotACalendar { path } => {
-                write!(f, "{}: not an iCalendar file (no END:VCALENDAR)", path.display())
+                write!(
+                    f,
+                    "{}: not an iCalendar file (no END:VCALENDAR)",
+                    path.display()
+                )
             }
             Error::Io { path, source } => write!(f, "{}: {source}", path.display()),
         }
@@ -124,9 +139,7 @@ fn read_text(path: &Path) -> Result<String, Error> {
 fn to_task(c: &ical::Component) -> Result<Task, String> {
     let due = c.get("DUE").map(Moment::from_line).transpose()?;
     let text = |name| c.get(name).map(|l| ical::unescape(&l.value));
-    let status = c
-        .get("STATUS")
-        .map(|l| l.value.trim().to_ascii_uppercase());
+    let status = c.get("STATUS").map(|l| l.value.trim().to_ascii_uppercase());
     let done = c.get("COMPLETED").is_some()
         || matches!(status.as_deref(), Some("COMPLETED" | "CANCELLED"));
     Ok(Task {
@@ -227,6 +240,94 @@ pub fn add_task(path: &Path, new: NewTask) -> Result<Task, Error> {
         due: new.due,
         done: false,
     })
+}
+
+/// Changes one task, found by UID. Only that task's own lines for the changed fields are
+/// replaced (plus DTSTAMP, LAST-MODIFIED and SEQUENCE); everything else, including its
+/// alarms and unknown properties, is kept. If several entries share the UID (repeat
+/// exceptions), the main one (no RECURRENCE-ID) is changed.
+pub fn change_task(path: &Path, change: TaskChange) -> Result<Task, Error> {
+    let new_title = change.title.as_deref().map(check_title).transpose()?;
+    if let Some(due) = &change.due {
+        check_due(due.as_ref())?;
+    }
+    let text = read_text(path)?;
+    let lines = ical::unfold(&text);
+    let (comps, _) = ical::components(&lines, "VTODO");
+    let not_found = || Error::NotFound {
+        uid: change.uid.clone(),
+    };
+    let comp = comps
+        .iter()
+        .filter(|c| {
+            c.get("UID")
+                .is_some_and(|l| ical::unescape(&l.value) == change.uid)
+        })
+        .min_by_key(|c| c.get("RECURRENCE-ID").is_some())
+        .ok_or_else(not_found)?;
+
+    let now = Moment::now_utc();
+    let mut drop: Vec<&str> = vec!["DTSTAMP", "LAST-MODIFIED", "SEQUENCE"];
+    let mut add: Vec<String> = vec![now.to_line("DTSTAMP"), now.to_line("LAST-MODIFIED")];
+    let seq = comp
+        .get("SEQUENCE")
+        .and_then(|l| l.value.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    add.push(format!("SEQUENCE:{}", seq.saturating_add(1)));
+    if let Some(title) = new_title {
+        drop.push("SUMMARY");
+        add.push(format!("SUMMARY:{}", ical::escape(title)));
+    }
+    if let Some(due) = &change.due {
+        drop.extend(["DUE", "DURATION"]);
+        if let Some(due) = due {
+            add.push(due.to_line("DUE"));
+        }
+    }
+    if let Some(done) = change.done {
+        drop.extend(["STATUS", "COMPLETED", "PERCENT-COMPLETE"]);
+        if done {
+            add.push("STATUS:COMPLETED".into());
+            add.push(now.to_line("COMPLETED"));
+            add.push("PERCENT-COMPLETE:100".into());
+        } else {
+            add.push("STATUS:NEEDS-ACTION".into());
+        }
+    }
+
+    let dropped: Vec<usize> = comp
+        .props
+        .iter()
+        .filter(|(_, p)| drop.contains(&p.name.as_str()))
+        .map(|(i, _)| *i)
+        .collect();
+    let mut block = String::new();
+    for (i, l) in lines.iter().enumerate().take(comp.end).skip(comp.begin) {
+        if !dropped.contains(&i) {
+            block.push_str(&text[l.start..l.end]);
+        }
+    }
+    for line in &add {
+        block.push_str(&ical::fold(line));
+    }
+    let end_line = &lines[comp.end];
+    block.push_str(&text[end_line.start..end_line.end]);
+
+    // Check the new entry reads back before writing anything.
+    let block_lines = ical::unfold(&block);
+    let (new_comps, _) = ical::components(&block_lines, "VTODO");
+    let task = new_comps
+        .first()
+        .ok_or_else(|| Error::BadInput("changed task would not read back".into()))
+        .and_then(|c| to_task(c).map_err(Error::BadInput))?;
+
+    let out = format!(
+        "{}{block}{}",
+        &text[..lines[comp.begin].start],
+        &text[end_line.end..]
+    );
+    atomic::write_atomic(path, out.as_bytes()).map_err(io_err(path))?;
+    Ok(task)
 }
 
 #[cfg(test)]

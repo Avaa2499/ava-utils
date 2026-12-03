@@ -123,7 +123,11 @@ fn task(title: &str, due: Option<Moment>) -> NewTask {
 fn add_creates_list_and_reads_back() {
     let t = TempDir::new("addnew");
     let p = t.0.join("todo.ics");
-    let a = add_task(&p, task("Call mum, today", Some(Moment::date(d(2026, 12, 4))))).unwrap();
+    let a = add_task(
+        &p,
+        task("Call mum, today", Some(Moment::date(d(2026, 12, 4)))),
+    )
+    .unwrap();
     let b = add_task(&p, task("Someday", None)).unwrap();
     assert_ne!(a.uid, b.uid);
     let (tasks, problems) = all_tasks(&p).unwrap();
@@ -148,8 +152,15 @@ fn add_keeps_every_other_byte() {
 fn add_refuses_bad_input_and_unknown_files() {
     let t = TempDir::new("addbad");
     let p = t.0.join("todo.ics");
-    assert!(matches!(add_task(&p, task(" ", None)), Err(Error::BadInput(_))));
-    let bad_zone = Moment::at(d(2026, 1, 1), Time::new(1, 0, 0).unwrap(), Zone::Tzid(String::new()));
+    assert!(matches!(
+        add_task(&p, task(" ", None)),
+        Err(Error::BadInput(_))
+    ));
+    let bad_zone = Moment::at(
+        d(2026, 1, 1),
+        Time::new(1, 0, 0).unwrap(),
+        Zone::Tzid(String::new()),
+    );
     assert!(matches!(
         add_task(&p, task("x", Some(bad_zone))),
         Err(Error::BadInput(_))
@@ -161,4 +172,143 @@ fn add_refuses_bad_input_and_unknown_files() {
         Err(Error::NotACalendar { .. })
     ));
     assert_eq!(fs::read_to_string(&junk).unwrap(), "not a calendar");
+}
+
+fn change(uid: &str) -> TaskChange {
+    TaskChange {
+        uid: uid.into(),
+        ..TaskChange::default()
+    }
+}
+
+#[test]
+fn tick_off_keeps_alarm_and_unknown_lines() {
+    let t = TempDir::new("tick");
+    let p = t.file("todo.ics", SAMPLE);
+    let done = change_task(
+        &p,
+        TaskChange {
+            done: Some(true),
+            ..change("milk")
+        },
+    )
+    .unwrap();
+    assert!(done.done);
+    assert_eq!(done.title, "Buy milk");
+    assert_eq!(done.due, Some(Moment::date(d(2026, 12, 3))));
+    let after = fs::read_to_string(&p).unwrap();
+    for keep in [
+        "X-CUSTOM:keep me",
+        "TRIGGER:-PT15M",
+        "UID:broken\r\nDUE:tomorrow",
+    ] {
+        assert!(after.contains(keep), "{keep}");
+    }
+    assert!(after.contains("STATUS:COMPLETED\r\nCOMPLETED:"));
+    assert!(after.contains("SEQUENCE:1"));
+    // Everything after the changed task is untouched.
+    let tail = &SAMPLE[SAMPLE.find("BEGIN:VTODO\r\nUID:taxes").unwrap()..];
+    assert!(after.ends_with(tail));
+    let (tasks, problems) = all_tasks(&p).unwrap();
+    assert_eq!(tasks.len(), 4);
+    assert_eq!(problems.len(), 1);
+    assert!(
+        due_by(&p, &Moment::date(d(2026, 12, 31)))
+            .unwrap()
+            .0
+            .iter()
+            .all(|t| t.title != "Buy milk")
+    );
+}
+
+#[test]
+fn change_title_due_and_undo_done() {
+    let t = TempDir::new("change");
+    let p = t.file("todo.ics", SAMPLE);
+    let c = change_task(
+        &p,
+        TaskChange {
+            title: Some("File taxes".into()),
+            due: Some(None),
+            ..change("taxes")
+        },
+    )
+    .unwrap();
+    assert_eq!(c.title, "File taxes");
+    assert_eq!(c.due, None);
+    let c = change_task(
+        &p,
+        TaskChange {
+            done: Some(false),
+            due: Some(Some(Moment::date(d(2027, 1, 1)))),
+            ..change("old")
+        },
+    )
+    .unwrap();
+    assert!(!c.done);
+    let after = fs::read_to_string(&p).unwrap();
+    assert!(!after.contains("COMPLETED:20261102"));
+    let (tasks, _) = all_tasks(&p).unwrap();
+    assert_eq!(
+        tasks.iter().find(|t| t.uid.as_deref() == Some("old")),
+        Some(&c)
+    );
+    // Changing twice bumps the sequence again.
+    change_task(
+        &p,
+        TaskChange {
+            done: Some(true),
+            ..change("old")
+        },
+    )
+    .unwrap();
+    assert!(fs::read_to_string(&p).unwrap().contains("SEQUENCE:2"));
+}
+
+#[test]
+fn change_errors_leave_file_alone() {
+    let t = TempDir::new("changebad");
+    let p = t.file("todo.ics", SAMPLE);
+    assert!(matches!(
+        change_task(
+            &p,
+            TaskChange {
+                done: Some(true),
+                ..change("nope")
+            }
+        ),
+        Err(Error::NotFound { .. })
+    ));
+    assert!(matches!(
+        change_task(
+            &p,
+            TaskChange {
+                title: Some(" ".into()),
+                ..change("milk")
+            }
+        ),
+        Err(Error::BadInput(_))
+    ));
+    // The broken task cannot be read back unless its bad DUE is replaced.
+    assert!(matches!(
+        change_task(
+            &p,
+            TaskChange {
+                done: Some(true),
+                ..change("broken")
+            }
+        ),
+        Err(Error::BadInput(_))
+    ));
+    assert_eq!(fs::read_to_string(&p).unwrap(), SAMPLE);
+    let fixed = change_task(
+        &p,
+        TaskChange {
+            due: Some(Some(Moment::date(d(2026, 12, 24)))),
+            ..change("broken")
+        },
+    )
+    .unwrap();
+    assert_eq!(fixed.due, Some(Moment::date(d(2026, 12, 24))));
+    assert!(all_tasks(&p).unwrap().1.is_empty());
 }
