@@ -5,6 +5,10 @@
 //! in 1 MiB writes. All senders start at the same moment. A sender's time runs from its first
 //! write until its receiver says "got it all" (1 byte back).
 //! Per pair speed = its bytes / its time. Combined speed = all bytes / the slowest pair's time.
+//!
+//! Mode `stream` (default) reuses one 1 MiB buffer on each side, so the data mostly stays in CPU cache.
+//! Mode `whole` sends one message the full size from a filled buffer, and the receiver reads it into
+//! its own filled buffer of the full size, as the ipc benchmark does. That data goes through RAM.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -16,19 +20,30 @@ const CHUNK: usize = 1 << 20;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     match a[1].as_str() {
-        "recv" => recv(&a[2], a[3].parse().unwrap()),
-        "send" => send(&a[2], a[3].parse().unwrap()),
-        "run" => run(a[2].parse().unwrap(), a[3].parse().unwrap(), a[4].parse().unwrap()),
-        _ => panic!("use: run <pairs> <MiB per pair> <rounds>"),
+        "recv" => recv(&a[2], a[3].parse().unwrap(), &a[4]),
+        "send" => send(&a[2], a[3].parse().unwrap(), &a[4]),
+        "run" => run(
+            a[2].parse().unwrap(),
+            a[3].parse().unwrap(),
+            a[4].parse().unwrap(),
+            a.get(5).map(String::as_str).unwrap_or("stream"),
+        ),
+        _ => panic!("use: run <pairs> <MiB per pair> <rounds> [stream|whole]"),
     }
 }
 
-fn recv(path: &str, total: u64) {
+fn recv(path: &str, total: u64, mode: &str) {
     let _ = std::fs::remove_file(path);
     let l = UnixListener::bind(path).unwrap();
+    let mut whole = if mode == "whole" { vec![1u8; total as usize] } else { vec![] };
     println!("ready");
     std::io::stdout().flush().unwrap();
     let (mut s, _) = l.accept().unwrap();
+    if mode == "whole" {
+        s.read_exact(&mut whole).unwrap();
+        s.write_all(&[1]).unwrap();
+        return;
+    }
     let mut buf = vec![0u8; CHUNK];
     let mut got = 0u64;
     while got < total {
@@ -39,17 +54,18 @@ fn recv(path: &str, total: u64) {
     s.write_all(&[1]).unwrap();
 }
 
-fn send(path: &str, total: u64) {
+fn send(path: &str, total: u64, mode: &str) {
     let mut s = UnixStream::connect(path).unwrap();
-    let buf = vec![7u8; CHUNK];
+    let buf = vec![7u8; if mode == "whole" { total as usize } else { CHUNK }];
     println!("ready");
     std::io::stdout().flush().unwrap();
     let mut go = String::new();
     std::io::stdin().read_line(&mut go).unwrap();
     let t = Instant::now();
     let mut sent = 0u64;
+    let step = buf.len() as u64;
     while sent < total {
-        let n = (total - sent).min(CHUNK as u64) as usize;
+        let n = (total - sent).min(step) as usize;
         s.write_all(&buf[..n]).unwrap();
         sent += n as u64;
     }
@@ -82,7 +98,7 @@ fn median(v: &mut [f64]) -> f64 {
     if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
 }
 
-fn run(pairs: usize, mib: u64, rounds: usize) {
+fn run(pairs: usize, mib: u64, rounds: usize, mode: &str) {
     let total = mib * CHUNK as u64;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("work");
     std::fs::create_dir_all(&dir).unwrap();
@@ -92,9 +108,9 @@ fn run(pairs: usize, mib: u64, rounds: usize) {
         let mut sends = vec![];
         for i in 0..pairs {
             let p = dir.join(format!("p{i}.sock")).to_string_lossy().to_string();
-            let mut r = spawn(&["recv".into(), p.clone(), total.to_string()]);
+            let mut r = spawn(&["recv".into(), p.clone(), total.to_string(), mode.into()]);
             assert_eq!(line(&mut r.1), "ready");
-            let mut s = spawn(&["send".into(), p, total.to_string()]);
+            let mut s = spawn(&["send".into(), p, total.to_string(), mode.into()]);
             assert_eq!(line(&mut s.1), "ready");
             recvs.push(r);
             sends.push(s);
@@ -123,7 +139,7 @@ fn run(pairs: usize, mib: u64, rounds: usize) {
         fastest_all.push(fast);
     }
     println!(
-        "| {pairs} | {mib} MiB | {rounds} | {:.2} GB/s | {:.2} GB/s | {:.2} GB/s | {:.2} GB/s |",
+        "| {mode} | {pairs} | {mib} MiB | {rounds} | {:.2} GB/s | {:.2} GB/s | {:.2} GB/s | {:.2} GB/s |",
         median(&mut per_pair_all),
         median(&mut slowest_all),
         median(&mut fastest_all),
