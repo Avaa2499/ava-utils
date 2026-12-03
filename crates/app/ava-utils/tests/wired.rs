@@ -95,3 +95,22 @@ fn todo_list_add_and_all() {
     assert_eq!(all["Tasks"]["tasks"][0]["title"], "milk");
     assert!(home.dir.join("todo-list/tasks.ics").exists());
 }
+
+#[test]
+fn file_finder_find() {
+    let home = Home::new("file-finder", "");
+    let tree = home.dir.join("tree");
+    fs::create_dir_all(&tree).unwrap();
+    fs::write(tree.join("a.txt"), "hello").unwrap();
+    fs::write(tree.join("b.log"), "").unwrap();
+    let found = home.ok(&[
+        "file-finder",
+        "find",
+        tree.to_str().unwrap(),
+        "name",
+        "*.txt",
+    ]);
+    let paths = found["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 1, "{found}");
+    assert!(paths[0].as_str().unwrap().ends_with("a.txt"));
+}

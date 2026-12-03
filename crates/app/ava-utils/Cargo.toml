@@ -13,6 +13,7 @@ path = "src/main.rs"
 au-core.workspace = true
 calendar = { path = "../../planning/calendar" }
 contacts = { path = "../../planning/contacts" }
+file-finder = { path = "../../files/file-finder" }
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 notes = { path = "../../planning/notes" }
 serde_json = "1"

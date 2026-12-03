@@ -40,6 +40,7 @@ dependencies = [
  "au-core",
  "calendar",
  "contacts",
+ "file-finder",
  "jiff",
  "notes",
  "serde_json",
@@ -410,6 +411,7 @@ name = "file-finder"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]

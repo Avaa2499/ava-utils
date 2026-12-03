@@ -24,3 +24,15 @@ pub fn value<'a>(
         .next()
         .ok_or_else(|| format!("{flag} needs a value"))
 }
+
+/// A whole number of bytes, or any other unsigned count.
+pub fn count(text: &str) -> Result<u64, String> {
+    text.parse()
+        .map_err(|_| format!("{text:?} is not a whole number"))
+}
+
+/// An absolute path, so a crate that outlives this command never reads it against another
+/// working folder.
+pub fn path(text: &str) -> Result<std::path::PathBuf, String> {
+    std::path::absolute(text).map_err(|e| format!("{text:?}: {e}"))
+}
