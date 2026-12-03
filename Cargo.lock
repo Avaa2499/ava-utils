@@ -39,6 +39,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "calendar",
+ "clipboard",
  "contacts",
  "disk-usage",
  "drive-health-reader",
@@ -148,6 +149,7 @@ name = "clipboard"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]

@@ -336,3 +336,33 @@ fn drive_health_reader_read() {
     assert!(read["drives"].as_array().unwrap().is_empty(), "{read}");
     assert_eq!(read["stopped"], false);
 }
+
+#[test]
+fn clipboard_set_and_read() {
+    let home = Home::new("clipboard", "");
+    write_script(
+        &home.dir.join("wl-copy"),
+        "#!/bin/sh\ncd -- \"$(dirname -- \"$0\")\"\ncat > selection\n",
+    );
+    write_script(
+        &home.dir.join("wl-paste"),
+        r#"#!/bin/sh
+cd -- "$(dirname -- "$0")"
+case "$*" in
+'--list-types') printf 'text/plain;charset=utf-8\n' ;;
+'--no-newline --type text/plain;charset=utf-8') cat selection ;;
+*) exit 27 ;;
+esac
+"#,
+    );
+    let config = format!(
+        "[clipboard]\nbackend = \"wayland\"\nwl_copy = \"{0}/wl-copy\"\nwl_paste = \"{0}/wl-paste\"\nxclip = \"{0}/no-xclip\"\n",
+        home.dir.display()
+    );
+    fs::write(home.dir.join("config.toml"), config).unwrap();
+    let set = home.ok(&["clipboard", "set", "text", "hello"]);
+    assert_eq!(set, "Set");
+    assert_eq!(fs::read(home.dir.join("selection")).unwrap(), b"hello");
+    let read = home.ok(&["clipboard", "read"]);
+    assert_eq!(read["Read"]["Text"], "hello", "{read}");
+}

@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 au-core.workspace = true
 calendar = { path = "../../planning/calendar" }
+clipboard = { path = "../../system/clipboard" }
 contacts = { path = "../../planning/contacts" }
 disk-usage = { path = "../../files/disk-usage" }
 drive-health-reader = { path = "../../system/drive-health-reader" }
