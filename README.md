@@ -155,6 +155,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 ## Open
 
+- Nothing open in the architecture right now.
 
 ## Git
 
