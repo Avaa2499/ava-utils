@@ -69,7 +69,10 @@ pub enum Report {
     /// Some changes may have been missed (the kernel queue overflowed, or a new folder
     /// could not be watched). A file-finder rescan of `path` (or of every watched
     /// folder when `path` is `None`) catches up.
-    Missed { path: Option<PathBuf>, reason: String },
+    Missed {
+        path: Option<PathBuf>,
+        reason: String,
+    },
 }
 
 /// Why a watch could not start.
@@ -98,7 +101,10 @@ impl fmt::Display for WatchError {
                 folder.display(),
                 ignored.display()
             ),
-            Self::BadTimings => write!(f, "quiet period must be above zero and at most the max delay"),
+            Self::BadTimings => write!(
+                f,
+                "quiet period must be above zero and at most the max delay"
+            ),
             Self::Watch { path, reason } => write!(f, "cannot watch {}: {reason}", path.display()),
         }
     }
