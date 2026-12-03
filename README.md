@@ -139,13 +139,13 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - A flow is a saved recipe (e.g. "when a new photo lands in ~/Photos, read its info, then tag it"). Each flow is its own TOML file in a `flows` folder next to the program file.
 - A flow is carried out like a parcel with a route list. The first crate in a flow reads the flows that start with it, and sends its result with the remaining stops attached. Each crate does its part and its helper library passes the result to the next stop. No crate needs to know any other recipe, and there is no middleman. Changing a flow only affects new parcels; ones already on their way finish their old route.
 
+- Each stop in a flow file can carry values for that crate, e.g. `folder = "~/Photos"` for file-watcher. They apply to that flow only and travel with the parcel; `config.toml` holds the defaults. Only settings the crate's manifest lists are allowed.
 - A stop in a flow can branch with simple checks on the result, e.g. `if kind = "link"` → browser, `if kind = "contact"` → contacts. The helper library checks them at the hand-off. Checks can only look at fields the crate's manifest says it gives. A result that matches no check stops there and is logged; a flow can add an `else` stop to catch it.
 - The AI reaches crates three ways: `au mcp` (an MCP server that shows groups, then crates and their commands, runs crate commands, and makes or changes flows), plain `au` commands in a shell, and flow files that Ava approves for more automated work. Every action still waits for Ava's yes.
 - The GUI is its own crate, but it is only a front end for `au`: each button saves typing a command. It also has a drag-and-drop flowchart view for making flows.
 
 ## Open
 
-- Flow settings: where a flow's own values (e.g. the folder file-watcher watches) go.
 - Other devices: forwarding to a phone or another PC.
 - Windows: whether Unix domain sockets work there.
 - How `au` and the GUI connect to crates as clients.
