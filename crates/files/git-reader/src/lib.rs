@@ -255,7 +255,10 @@ impl Repo {
             return Ok(());
         };
         branch.upstream = Some(upstream.shorten().to_string());
-        let Some(mut up_ref) = self.repo.try_find_reference(upstream.as_ref()).map_err(read_err)?
+        let Some(mut up_ref) = self
+            .repo
+            .try_find_reference(upstream.as_ref())
+            .map_err(read_err)?
         else {
             return Ok(()); // set, but never fetched
         };
@@ -722,7 +725,13 @@ mod tests {
         let tmp = new_repo();
         let d = &tmp.0;
         fs::write(d.join("bin.dat"), [0u8, 1, 2, 0, 3]).unwrap();
-        commit_file(d, "a.txt", "one\ntwo\n", "add a\n\nlonger text", 86_400 + 10);
+        commit_file(
+            d,
+            "a.txt",
+            "one\ntwo\n",
+            "add a\n\nlonger text",
+            86_400 + 10,
+        );
         commit_file(d, "a.txt", "one\n2\nthree\n", "edit a", 86_400 + 20);
         fs::remove_file(d.join("bin.dat")).unwrap();
         commit_file(d, "dir/b.txt", "b\n", "add b, drop bin", 2 * 86_400 + 30);
@@ -769,7 +778,11 @@ mod tests {
             (all[1].files[0].lines_added, all[1].files[0].lines_removed),
             (2, 1)
         );
-        let kinds: Vec<_> = all[0].files.iter().map(|f| (f.path.clone(), f.kind)).collect();
+        let kinds: Vec<_> = all[0]
+            .files
+            .iter()
+            .map(|f| (f.path.clone(), f.kind))
+            .collect();
         assert_eq!(
             kinds,
             [
