@@ -12,14 +12,14 @@ listener = false
 
 [[commands]]
 name = "read"
-help = "One reading now: CPU use since the last reading, memory, temperatures and fan speeds"
+help = "One reading now: CPU use since boot, memory, temperatures and fan speeds"
 
 [[settings]]
 name = "proc_root"
 default = "/proc"
-help = "Where the proc filesystem is mounted"
+help = "Proc filesystem path, relative to the data folder unless absolute"
 
 [[settings]]
 name = "sys_root"
 default = "/sys"
-help = "Where the sys filesystem is mounted"
+help = "Sys filesystem path, relative to the data folder unless absolute"
