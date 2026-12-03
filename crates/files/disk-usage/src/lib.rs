@@ -266,3 +266,156 @@ pub fn drive_fill(path: &Path) -> io::Result<DriveFill> {
         available_bytes: available,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// A temporary folder that is removed when dropped.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> TempDir {
+            static COUNT: AtomicU32 = AtomicU32::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "disk-usage-test-{}-{}",
+                std::process::id(),
+                COUNT.fetch_add(1, Ordering::SeqCst)
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("create temp dir");
+            TempDir(path)
+        }
+        fn file(&self, rel: &str, bytes: usize) -> PathBuf {
+            let path = self.0.join(rel);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).expect("create parent");
+            }
+            fs::write(&path, vec![b'x'; bytes]).expect("write file");
+            path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn run(dir: &TempDir) -> Usage {
+        measure(&Request {
+            folder: dir.0.clone(),
+            cross_drives: false,
+        })
+        .expect("measure runs")
+    }
+
+    fn size_of<'a>(usage: &'a Usage, path: &Path) -> &'a FolderSize {
+        usage
+            .folders
+            .iter()
+            .find(|f| f.path == path)
+            .expect("folder listed")
+    }
+
+    #[test]
+    fn every_folder_is_listed_with_totals_biggest_first() {
+        let dir = TempDir::new();
+        dir.file("top.bin", 10);
+        dir.file("a/one.bin", 100_000);
+        dir.file("a/deep/two.bin", 50_000);
+        dir.file("b/three.bin", 1_000);
+        let usage = run(&dir);
+
+        let paths: Vec<_> = usage.folders.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(paths.len(), 4);
+        assert_eq!(paths[0], dir.0);
+        assert_eq!(paths[1], dir.0.join("a"));
+
+        let a = size_of(&usage, &dir.0.join("a"));
+        let deep = size_of(&usage, &dir.0.join("a/deep"));
+        let root = size_of(&usage, &dir.0);
+        assert!(a.apparent_bytes >= 150_000);
+        assert!(deep.apparent_bytes >= 50_000 && deep.apparent_bytes < 150_000);
+        assert!(root.apparent_bytes >= 151_010);
+        assert!(root.disk_bytes >= a.disk_bytes);
+        for pair in usage.folders.windows(2) {
+            assert!(pair[0].disk_bytes >= pair[1].disk_bytes);
+        }
+    }
+
+    #[test]
+    fn a_hard_linked_file_is_counted_once() {
+        let dir = TempDir::new();
+        let original = dir.file("a/big.bin", 200_000);
+        fs::create_dir_all(dir.0.join("b")).expect("mkdir");
+        fs::hard_link(&original, dir.0.join("b/same.bin")).expect("hard link");
+        fs::hard_link(&original, dir.0.join("a/again.bin")).expect("hard link");
+        let usage = run(&dir);
+        let a = size_of(&usage, &dir.0.join("a"));
+        let b = size_of(&usage, &dir.0.join("b"));
+        let root = size_of(&usage, &dir.0);
+        // Counted in the first folder reached, and nowhere else.
+        assert!(a.apparent_bytes >= 200_000 && a.apparent_bytes < 400_000);
+        assert!(b.apparent_bytes < 200_000);
+        assert!(root.apparent_bytes < 400_000);
+    }
+
+    #[test]
+    fn links_are_not_followed() {
+        let dir = TempDir::new();
+        dir.file("real/big.bin", 100_000);
+        symlink(dir.0.join("real"), dir.0.join("link-to-real")).expect("link");
+        symlink(&dir.0, dir.0.join("loop")).expect("link");
+        let usage = run(&dir);
+        assert_eq!(usage.folders.len(), 2);
+        assert!(size_of(&usage, &dir.0).apparent_bytes < 200_000);
+    }
+
+    #[test]
+    fn the_drive_it_walked_is_reported() {
+        let dir = TempDir::new();
+        dir.file("x", 1);
+        let usage = run(&dir);
+        assert_eq!(usage.drives.len(), 1);
+        let drive = &usage.drives[0];
+        assert_eq!(drive.path, dir.0);
+        assert!(drive.total_bytes > 0);
+        assert!(drive.used_bytes <= drive.total_bytes);
+        assert!(drive.available_bytes <= drive.total_bytes);
+        assert!(usage.skipped_mounts.is_empty());
+    }
+
+    #[test]
+    fn an_empty_folder_is_listed() {
+        let dir = TempDir::new();
+        fs::create_dir(dir.0.join("empty")).expect("mkdir");
+        let usage = run(&dir);
+        let own = fs::metadata(dir.0.join("empty")).expect("stat").len();
+        assert_eq!(size_of(&usage, &dir.0.join("empty")).apparent_bytes, own);
+    }
+
+    #[test]
+    fn missing_folder_or_file_is_an_error() {
+        let dir = TempDir::new();
+        let file = dir.file("f", 1);
+        let missing = Request {
+            folder: dir.0.join("nope"),
+            cross_drives: false,
+        };
+        assert!(matches!(measure(&missing), Err(UsageError::Folder { .. })));
+        let not_dir = Request {
+            folder: file,
+            cross_drives: false,
+        };
+        assert!(matches!(measure(&not_dir), Err(UsageError::NotAFolder(_))));
+    }
+
+    #[test]
+    fn drive_fill_of_a_missing_path_is_an_error() {
+        let dir = TempDir::new();
+        assert!(drive_fill(&dir.0.join("nope")).is_err());
+    }
+}
