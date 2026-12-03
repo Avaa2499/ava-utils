@@ -351,12 +351,12 @@ impl Repo {
 
         let tree = commit.tree().map_err(read_err)?;
         let parent_tree = match commit.parent_ids().next() {
-            Some(parent) => parent
-                .object()
-                .map_err(read_err)?
-                .into_commit()
-                .tree()
-                .map_err(read_err)?,
+            Some(parent) => match self.repo.try_find_object(parent).map_err(read_err)? {
+                Some(object) => object.into_commit().tree().map_err(read_err)?,
+                // A shallow clone's oldest commit has a parent that was never fetched,
+                // so what it changed cannot be known.
+                None => return Ok(Vec::new()),
+            },
             None => self.repo.empty_tree(),
         };
         let mut cache = self
@@ -972,5 +972,24 @@ mod tests {
         assert_eq!(day_of(1_709_647_629, 0), "2024-03-05");
         assert_eq!(day_of(1_709_164_800, 0), "2024-02-29");
         assert_eq!(day_of(1_709_164_799, 60), "2024-02-29");
+    }
+
+    #[test]
+    fn a_shallow_clone_gives_no_files_for_its_oldest_commit() {
+        let origin = history();
+        let work = TempDir::new();
+        let url = format!("file://{}", origin.0.display());
+        git(&work.0, &["clone", "-q", "--depth", "2", &url, "."], 0);
+        let repo = open(&work.0).unwrap();
+        let commits = repo
+            .commits(&CommitQuery {
+                with_files: true,
+                ..CommitQuery::default()
+            })
+            .unwrap();
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].files.len(), 2);
+        assert!(commits[1].files.is_empty());
+        assert_eq!(repo.summary(None, None).unwrap().total, counts(2, 2, 1, 0));
     }
 }
