@@ -1,10 +1,12 @@
 //! Read Linux system counters and hardware sensors on request.
 
 use au_core::{Ctx, Level};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 mod hwmon;
@@ -19,8 +21,10 @@ pub enum Request {
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Response {
-    /// Percent of aggregate CPU time spent busy since boot.
+    /// Percent of aggregate CPU time spent busy during the sample window.
     pub cpu_use_percent: Option<f64>,
+    /// Busy percent by CPU number for cores present in both snapshots with elapsed time.
+    pub cpu_core_use_percent: BTreeMap<u32, f64>,
     pub memory: Option<Memory>,
     pub temperatures: Vec<Sensor>,
     pub fan_speeds: Vec<Sensor>,
@@ -65,14 +69,27 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    let name = "cpu_window_ms";
+    let value = ctx.setting(name).unwrap_or_else(|| "250".into());
+    let window_ms = value
+        .parse::<u64>()
+        .ok()
+        .filter(|ms| *ms > 0)
+        .ok_or(Error::InvalidSetting { name, value })?;
     let mut response = Response::default();
     clean_temps(ctx, &mut response);
     let proc_root = root(ctx, "proc_root", "/proc")?;
     let sys_root = root(ctx, "sys_root", "/sys")?;
     match request {
         Request::Read => {
-            response.cpu_use_percent =
-                read(&proc_root.join("stat"), ctx, &mut response, procfs::cpu);
+            let stat = proc_root.join("stat");
+            if let Some(before) = read(&stat, ctx, &mut response, procfs::cpu) {
+                thread::sleep(Duration::from_millis(window_ms));
+                if let Some(after) = read(&stat, ctx, &mut response, procfs::cpu) {
+                    (response.cpu_use_percent, response.cpu_core_use_percent) =
+                        after.use_since(&before);
+                }
+            }
             response.memory = read(
                 &proc_root.join("meminfo"),
                 ctx,

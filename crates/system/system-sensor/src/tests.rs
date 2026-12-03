@@ -17,6 +17,7 @@ impl Scratch {
                     fs::create_dir_all(path.join("sys/class/hwmon")).unwrap();
                     return Self(
                         TestCtx::new(path)
+                            .with_setting("cpu_window_ms", "1")
                             .with_setting("proc_root", "proc")
                             .with_setting("sys_root", "sys"),
                     );
@@ -58,7 +59,8 @@ fn reads_fresh_cpu_and_memory_with_the_same_job_id() {
     let mut scratch = Scratch::new();
     scratch.seed();
     let first = scratch.read();
-    assert_eq!(first.cpu_use_percent, Some(40.0));
+    assert_eq!(first.cpu_use_percent, None);
+    assert!(first.cpu_core_use_percent.is_empty());
     assert_eq!(
         first.memory,
         Some(Memory {
@@ -72,10 +74,45 @@ fn reads_fresh_cpu_and_memory_with_the_same_job_id() {
     scratch.write("proc/stat", "cpu 30 0 0 70\n");
     scratch.write("proc/meminfo", "MemTotal: 4 kB\nMemAvailable: 1 kB\n");
     let second = scratch.read();
-    assert_eq!(second.cpu_use_percent, Some(30.0));
+    assert_eq!(second.cpu_use_percent, None);
+    assert!(second.cpu_core_use_percent.is_empty());
     assert_eq!(second.memory.unwrap().used_bytes, 3072);
     assert!(!scratch.0.data_dir.join("jobs").exists());
-    assert!(scratch.0.progress_calls >= 4);
+    assert!(scratch.0.progress_calls >= 6);
+}
+
+#[test]
+fn calculates_cpu_use_from_deltas_for_matching_cores() {
+    let scratch = Scratch::new();
+    let before = scratch.write(
+        "proc/stat-before",
+        "cpu 100 0 0 100 0 0 0 0 50 0\ncpu0 50 0 0 50\ncpu2 50 0 0 50\ncpu3 0 0 0 0\n",
+    );
+    let after = scratch.write(
+        "proc/stat-after",
+        "cpu 130 0 0 140 30 0 0 0 70 0\ncpu2 50 0 0 60\ncpu0 80 0 0 80\ncpu4 0 0 0 10\n",
+    );
+    let before = procfs::cpu(&fs::read_to_string(before).unwrap()).unwrap();
+    let after = procfs::cpu(&fs::read_to_string(after).unwrap()).unwrap();
+    let (aggregate, cores) = after.use_since(&before);
+    assert_eq!(aggregate, Some(30.0));
+    assert_eq!(cores, BTreeMap::from([(0, 50.0), (2, 0.0)]));
+    assert_eq!(before.use_since(&after), (None, BTreeMap::new()));
+}
+
+#[test]
+fn rejects_invalid_cpu_windows() {
+    let mut scratch = Scratch::new();
+    for value in ["bad", "0", "-1"] {
+        scratch
+            .0
+            .settings
+            .insert("cpu_window_ms".into(), value.into());
+        let error = run(Request::Read, &mut scratch.0).unwrap_err();
+        assert!(
+            matches!(error, Error::InvalidSetting { name: "cpu_window_ms", value: actual } if actual == value)
+        );
+    }
 }
 
 #[test]
@@ -144,7 +181,6 @@ fn rejects_malformed_proc_counters() {
     for (cpu, memory) in [
         ("cpu0 1 2 3 4", "MemTotal: 1 kB"),
         ("cpu 1 2 3", "MemTotal: 1 kB\nMemAvailable: 2 kB"),
-        ("cpu 0 0 0 0", "MemTotal: 1 B\nMemAvailable: 0 kB"),
         ("cpu x 2 3 4", "MemTotal: x kB\nMemAvailable: 0 kB"),
         (
             "cpu 18446744073709551615 1 0 0",
@@ -158,6 +194,17 @@ fn rejects_malformed_proc_counters() {
         assert!(response.memory.is_none());
         assert_eq!(response.unreadable.len(), 2);
     }
+}
+
+#[test]
+fn rejects_invalid_memory_units() {
+    let mut scratch = Scratch::new();
+    scratch.seed();
+    let path = scratch.write("proc/meminfo", "MemTotal: 1 B\nMemAvailable: 0 kB");
+    let response = scratch.read();
+    assert_eq!(response.memory, None);
+    assert_eq!(response.unreadable.len(), 1);
+    assert_eq!(response.unreadable[0].path, path);
 }
 
 #[test]
