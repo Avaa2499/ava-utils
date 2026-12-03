@@ -6,4 +6,5 @@ publish.workspace = true
 license-file.workspace = true
 
 [dependencies]
+au-core.workspace = true
 libc.workspace = true
