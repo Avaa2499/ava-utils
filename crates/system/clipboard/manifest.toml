@@ -1,0 +1,42 @@
+name = "clipboard"
+description = "\"read\", or text or an image → what is on the clipboard, or it is set"
+
+uses = []
+takes = ["read", "text", "image"]
+gives = ["text", "image", "set"]
+output = "one"
+listener = false
+max_job_time = 30
+
+[[commands]]
+name = "read"
+help = "Read UTF-8 text or an image from the clipboard"
+
+[[commands]]
+name = "set"
+help = "Put UTF-8 text or an image with its media type on the clipboard"
+
+[[settings]]
+name = "backend"
+default = "auto"
+help = "Select auto, wayland, or x11. Auto uses Wayland when its display or socket is set"
+
+[[settings]]
+name = "wl_copy"
+default = "wl-copy"
+help = "Path or command name for the Wayland clipboard writer"
+
+[[settings]]
+name = "wl_paste"
+default = "wl-paste"
+help = "Path or command name for the Wayland clipboard reader"
+
+[[settings]]
+name = "xclip"
+default = "xclip"
+help = "Path or command name for the X11 clipboard tool"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to retain clipboard write records"
