@@ -26,6 +26,8 @@ A toolbox of small modular Rust crates. Each crate does one job: data goes in, o
   - `settings`: each setting with its default
 - `tiers.md` is generated from the manifests and never edited by hand.
 - Install checks each manifest against its crate's code, so the two can't drift apart.
+- Every crate has the same shape: a `Request` (one variant per command in its manifest), a `Response`, an `Error`, and one door, `run(request, ctx)`. Errors are sent back as messages and never crash the crate.
+- `ctx` comes from the helper library and is all a crate sees of the outside: `progress()` for "still working", its settings (config and flow values), its log, its own data folder, and `emit()` for crates that give results over time. A crate never knows whether it runs as a process or a thread.
 - All settings live in one `config.toml` next to the program file: a general section, then one `[crate-name]` section per crate. A missing value uses the default from the manifest (or the README for general settings).
 
 ## Tiers
