@@ -2,20 +2,35 @@
 
 ## Now
 
-- The 15 existing crates have the new shape (`Request`, `Response`, `Error`, `run(request, ctx)`, `manifest.toml`), but much of their inside is still old code. Next they are written fresh from their own README and [architecture.md](architecture.md), with only the commands Ava asks for.
+- 24 crates are written fresh and run for real through the program: `ava-utils <crate> <command> [arguments]` asks `Run? [y/N]`, starts the crate as its own process if needed, sends the job over its socket and prints the reply.
+- The runtime has: messages and hello with build id, the two locks, results over time, "still working" with yellow/orange/red, stopping a job when the visitor leaves, crash restarts (1/2/4/8 s, 5 in 10 minutes), the panic hook, log rotation, and big results in 64 KiB pieces or as a temp file path.
+- Not written yet: hotkey-listener, power-control, mail-fetcher, mail-sender, bluetooth, screen-capturer, mic-recorder, camera-capture (syncer in progress), and every crate in tier 1 and up.
 
 ## Next
 
-- The au-core runtime: sockets, messages, the two locks, "still working", logs, flows. Until it exists, crates only run in tests.
+- Runtime: flows, auto-eject, goodbye and stop commands, systemd as a second source, `au help` and tab completion, `au log`.
+- The GUI.
+
+## Chosen for now (Ava to confirm)
+
+Picked as defaults so the runtime could be built; each is easy to change.
+
+- The yes is asked in the terminal by the visitor, before anything is sent. Typing the command is not the yes.
+- Socket and lock files live in each crate's folder, under `run/` (`socket`, `alive.lock`, `restart.lock`, `pid`, `crashes`). A socket path over 107 bytes is refused with a clear error.
+- Message payloads are JSON. A job is `{job_id, request}`; a reply is `{"ok": ...}` or `{"error": "..."}`.
+- Log line times are local time, to the second.
+- The visitor leaving (Ctrl-C) stops that job: `stopping()` turns true for it, and the crate keeps running.
+- A listener waiting on the outside world gets no yellow/orange/red warnings.
+- `AU_HOME` overrides the install folder, for tests and development only.
 
 ## Open decisions
 
-- Where the yes is asked (terminal, GUI, later a phone), whether typing a command is the yes, and whether approving a flow file is the yes for each run.
+- Where else the yes can be asked (GUI, later a phone), and whether approving a flow file is the yes for each run.
 - A job that changes something (add an event, download a file) is sent again if the receiver crashes before "done", so it can happen twice.
-- Where socket files, lock files and the crash-count file live. A Unix socket's full path is limited to about 108 bytes.
-- Log line times: add milliseconds, and say whether they are local time or UTC.
 - Whether "hello" to a neighbour that isn't running starts it.
 - What `install` and `remove` mean now that every crate is in one program file.
+- A stop signal a crate can sleep on, so listeners (clock, file-watcher, network-sensor) don't wake every 100 ms to 1 s to check `stopping()`.
+- Mail: Outlook and Gmail need an OAuth sign-in.
 
 ## Later: other devices
 
