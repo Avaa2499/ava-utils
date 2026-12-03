@@ -98,7 +98,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 ## Logs
 
 - Each crate writes its own log file, through the helper library. Only that crate writes to it.
-- Log files live in a `logs` folder next to the program file, one file per crate. The program must be installed somewhere the user can write to (e.g. its own folder), never a system folder like `/usr/bin`.
+- Log files live in a `logs` folder next to the program file, one set of files per crate. The program must be installed somewhere the user can write to (e.g. its own folder), never a system folder like `/usr/bin`.
 - Each crate keeps its newest 15 MiB of log, in 15 pieces of 1 MiB. Lines are only ever added to the end. When a new piece starts, the oldest is deleted, so 14 to 15 MiB is always kept.
 - When systemd is present, each line is also sent to journald as a second copy.
 - Each line is plain text: time, level, crate, message, e.g. `2026-12-03 09:41:07 yellow media-converter: no progress for 11 s on message 42`.
