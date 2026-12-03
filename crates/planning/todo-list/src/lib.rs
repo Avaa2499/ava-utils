@@ -9,7 +9,7 @@ pub mod ical;
 
 use std::fmt;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use ical::{Date, Moment, Problem, Time, Zone};
 
@@ -99,3 +99,78 @@ impl std::error::Error for Error {
         }
     }
 }
+
+fn io_err(path: &Path) -> impl FnOnce(io::Error) -> Error + '_ {
+    move |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+/// Reads the task file. A missing file is an empty list.
+fn read_text(path: &Path) -> Result<String, Error> {
+    match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes).map_err(|_| Error::Io {
+            path: path.to_path_buf(),
+            source: io::Error::new(io::ErrorKind::InvalidData, "file is not UTF-8"),
+        }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(io_err(path)(e)),
+    }
+}
+
+/// Turns one VTODO into a Task, or says why it cannot.
+fn to_task(c: &ical::Component) -> Result<Task, String> {
+    let due = c.get("DUE").map(Moment::from_line).transpose()?;
+    let text = |name| c.get(name).map(|l| ical::unescape(&l.value));
+    let status = c
+        .get("STATUS")
+        .map(|l| l.value.trim().to_ascii_uppercase());
+    let done = c.get("COMPLETED").is_some()
+        || matches!(status.as_deref(), Some("COMPLETED" | "CANCELLED"));
+    Ok(Task {
+        uid: text("UID"),
+        title: text("SUMMARY").unwrap_or_default(),
+        due,
+        done,
+    })
+}
+
+fn sort_tasks(tasks: &mut [Task]) {
+    tasks.sort_by_key(|t| (t.due.is_none(), t.due.as_ref().map(Moment::wall_seconds)));
+}
+
+/// Every task in the file, plus the entries that could not be read.
+pub fn all_tasks(path: &Path) -> Result<(Vec<Task>, Vec<Problem>), Error> {
+    let text = read_text(path)?;
+    let lines = ical::unfold(&text);
+    let (comps, mut problems) = ical::components(&lines, "VTODO");
+    let mut tasks = Vec::new();
+    for c in &comps {
+        match to_task(c) {
+            Ok(t) => tasks.push(t),
+            Err(reason) => problems.push(Problem {
+                line: lines[c.begin].line_no,
+                reason,
+            }),
+        }
+    }
+    sort_tasks(&mut tasks);
+    problems.sort_by_key(|p| p.line);
+    Ok((tasks, problems))
+}
+
+/// Tasks not done whose due date is at or before `by`. An all-day due date counts from
+/// the start of that day. Times are compared as written, without time zone conversion.
+pub fn due_by(path: &Path, by: &Moment) -> Result<(Vec<Task>, Vec<Problem>), Error> {
+    let (tasks, problems) = all_tasks(path)?;
+    let limit = by.wall_seconds();
+    let tasks = tasks
+        .into_iter()
+        .filter(|t| !t.done && t.due.as_ref().is_some_and(|d| d.wall_seconds() <= limit))
+        .collect();
+    Ok((tasks, problems))
+}
+
+#[cfg(test)]
+mod tests;
