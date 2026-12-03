@@ -4,7 +4,6 @@ Finds copies: files with identical contents, or (for images) pictures that look 
 
 - **Depends on:** hasher, media-converter (tier 2).
 - **Depended by:** dedupe-planner, storage-report.
-- **Predicted usefulness:** 6/10. The same video five times, a photo imported twice, an installer downloaded three times; often tens of GB on a big drive.
 - **Rules:**
   - Strictness is a setting. **Exact** (any file): same hash means same contents. Sizes are compared first, so only files of equal size get hashed.
   - **Look-alike** (images): a perceptual fingerprint from small previews (from media-converter), so resized or re-saved copies and burst shots still group. How alike counts as alike is a setting.
