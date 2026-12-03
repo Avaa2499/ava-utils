@@ -12,7 +12,7 @@ listener = false
 
 [[commands]]
 name = "commits"
-help = "Commits newest first: commits <repo> [--start <rev>] [--since <time>] [--until <time>] [--limit <n>] [--files]"
+help = "Commits newest first by committer time (Unix milliseconds): commits <repo> [--start <rev>] [--since <time>] [--until <time>] [--limit <n>] [--files]"
 
 [[commands]]
 name = "branches"
@@ -24,7 +24,7 @@ help = "Uncommitted changes, staged and in the working folder: changes <repo>"
 
 [[commands]]
 name = "summary"
-help = "Changes counted per day, per file and per repo: summary <repo> [--since <time>] [--until <time>]"
+help = "Committed file changes from HEAD, counted by UTC day, by file and for the whole repo (Unix milliseconds): summary <repo> [--since <time>] [--until <time>]"
 
 [[settings]]
 name = "untracked"
