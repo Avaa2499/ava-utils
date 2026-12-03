@@ -11,28 +11,9 @@
 - Runtime: flows, auto-eject, goodbye and stop commands, systemd as a second source, `au help` and tab completion, `au log`.
 - The GUI.
 
-## Chosen for now (Ava to confirm)
+## Open questions
 
-Picked as defaults so the runtime could be built; each is easy to change.
-
-- The yes is asked in the terminal by the visitor, before anything is sent. Typing the command is not the yes.
-- Socket and lock files live in each crate's folder, under `run/` (`socket`, `alive.lock`, `restart.lock`, `pid`, `crashes`). A socket path over 107 bytes is refused with a clear error.
-- Message payloads are JSON. A job is `{job_id, request}`; a reply is `{"ok": ...}` or `{"error": "..."}`.
-- Log line times are local time, to the second.
-- The visitor leaving (Ctrl-C) stops that job: `stopping()` turns true for it, and the crate keeps running.
-- A listener waiting on the outside world gets no yellow/orange/red warnings.
-- `AU_HOME` overrides the install folder, for tests and development only.
-
-## Open decisions
-
-- Where else the yes can be asked (GUI, later a phone), and whether approving a flow file is the yes for each run.
-- A job that changes something (add an event, download a file) is sent again if the receiver crashes before "done", so it can happen twice.
-- Whether "hello" to a neighbour that isn't running starts it.
-- What `install` and `remove` mean now that every crate is in one program file.
-- A stop signal a crate can sleep on, so listeners (clock, file-watcher, network-sensor) don't wake every 100 ms to 1 s to check `stopping()`.
-- Mail: Outlook and Gmail need an OAuth sign-in.
-- Flaky test: `the_fifth_crash_in_ten_minutes_is_not_restarted` (crates/app/ava-utils/tests/crash.rs:121) failed once in 3 full workspace runs on 2026-12-03.
-- syncer was written against Syncthing's REST API from memory; check it against the official REST docs, and check the default `api_key_command` (`secret-tool lookup application syncthing`).
+Every open question, including the runtime defaults to confirm, is in [openquestions.md](../openquestions.md).
 
 ## Later: other devices
 

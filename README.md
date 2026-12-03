@@ -18,6 +18,7 @@ The runtime that lets `au` start and talk to crates is not built yet; see the [r
 - [Configuration](docs/configuration.md): the install folder, `config.toml` and every setting's default.
 - [Development](docs/development.md): building, testing, writing a crate, benchmarks.
 - [Design decisions](docs/design-decisions.md): why the bigger choices were made.
-- [Roadmap](docs/roadmap.md): what's being built now, what's next, open decisions.
+- [Roadmap](docs/roadmap.md): what's being built now and what's next.
+- [Open questions](openquestions.md): every decision still waiting on Ava.
 - [tiers.md](tiers.md): every planned crate, what it takes and gives.
 - [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [License](LICENSE)
