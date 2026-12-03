@@ -1860,6 +1860,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "web-searcher"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "webpki-roots"
 version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
