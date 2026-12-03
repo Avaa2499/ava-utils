@@ -391,3 +391,6 @@ impl RawDaily {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests;
