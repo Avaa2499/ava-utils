@@ -44,7 +44,11 @@ impl RecentFile {
         self.apps
             .iter()
             .filter_map(|a| a.last_used)
-            .chain([self.added, self.modified, self.visited].into_iter().flatten())
+            .chain(
+                [self.added, self.modified, self.visited]
+                    .into_iter()
+                    .flatten(),
+            )
             .max()
     }
 }
@@ -156,7 +160,11 @@ pub fn parse(xml: &str) -> Result<Vec<RecentFile>, RecentFilesError> {
     if let Some(done) = current.take() {
         files.push(done);
     }
-    files.sort_by(|a, b| b.last_opened().cmp(&a.last_opened()).then(a.uri.cmp(&b.uri)));
+    files.sort_by(|a, b| {
+        b.last_opened()
+            .cmp(&a.last_opened())
+            .then(a.uri.cmp(&b.uri))
+    });
     Ok(files)
 }
 
@@ -395,7 +403,10 @@ mod tests {
     fn parses_times() {
         assert_eq!(parse_time("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(parse_time("2024-03-05T14:07:09Z"), Some(1_709_647_629));
-        assert_eq!(parse_time("2024-03-05T14:07:09.999999Z"), Some(1_709_647_629));
+        assert_eq!(
+            parse_time("2024-03-05T14:07:09.999999Z"),
+            Some(1_709_647_629)
+        );
         assert_eq!(parse_time("2024-03-05T15:07:09+01:00"), Some(1_709_647_629));
         assert_eq!(parse_time("2024-03-05T13:07:09-0100"), Some(1_709_647_629));
         assert_eq!(parse_time("2024-02-29T00:00:00Z"), Some(1_709_164_800));
@@ -407,7 +418,10 @@ mod tests {
 
     #[test]
     fn decodes_file_uris() {
-        assert_eq!(file_path("file:///a/b%C3%A9.txt"), Some(PathBuf::from("/a/bé.txt")));
+        assert_eq!(
+            file_path("file:///a/b%C3%A9.txt"),
+            Some(PathBuf::from("/a/bé.txt"))
+        );
         assert_eq!(file_path("file://localhost/a"), Some(PathBuf::from("/a")));
         assert_eq!(file_path("file://other/a"), None);
         assert_eq!(file_path("file:///a%2"), None);
