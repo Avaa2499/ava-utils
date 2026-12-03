@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
@@ -20,18 +20,65 @@ fn level_name(level: Level) -> &'static str {
     }
 }
 
+/// The size at which the current log file is closed and a new one started.
+pub const LOG_PIECE_SIZE: u64 = 1024 * 1024;
+
+/// How many older pieces (`.1` newest to `.14` oldest) are kept next to the current file.
+pub const LOG_OLDER_PIECES: u32 = 14;
+
+static LOG_WRITE: Mutex<()> = Mutex::new(());
+
 /// Append `YYYY-MM-DD HH:MM:SS level crate: message` to `<crate folder>/logs/<crate>.log`.
+/// A full file (1 MiB) is renamed to `.log.1`, older pieces move up, `.log.14` is dropped.
 /// A failure to log is returned, never raised.
 pub fn append_log(crate_dir: &Path, name: &str, level: Level, message: &str) -> io::Result<()> {
+    append_log_with(
+        crate_dir,
+        name,
+        level,
+        message,
+        LOG_PIECE_SIZE,
+        LOG_OLDER_PIECES,
+    )
+}
+
+fn append_log_with(
+    crate_dir: &Path,
+    name: &str,
+    level: Level,
+    message: &str,
+    piece_size: u64,
+    older: u32,
+) -> io::Result<()> {
     let logs = crate_dir.join("logs");
     fs::create_dir_all(&logs)?;
     let time = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S");
     let line = format!("{time} {} {name}: {message}\n", level_name(level));
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(logs.join(format!("{name}.log")))?;
+    let _guard = LOG_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let current = logs.join(format!("{name}.log"));
+    let size = fs::metadata(&current).map_or(0, |m| m.len());
+    if size > 0 && size + line.len() as u64 > piece_size {
+        rotate(&logs, name, older)?;
+    }
+    let mut file = OpenOptions::new().create(true).append(true).open(current)?;
     file.write_all(line.as_bytes())
+}
+
+fn rotate(logs: &Path, name: &str, older: u32) -> io::Result<()> {
+    let piece = |n: u32| logs.join(format!("{name}.log.{n}"));
+    match fs::remove_file(piece(older)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    for n in (1..older).rev() {
+        match fs::rename(piece(n), piece(n + 1)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    fs::rename(logs.join(format!("{name}.log")), piece(1))
 }
 
 /// Read the `[name]` section of `<install>/config.toml`. A missing file is no settings.
@@ -212,6 +259,69 @@ mod tests {
         assert_eq!(&time[13..14], ":");
         assert_eq!(rest, " orange notes: hello");
         assert!(lines.next().unwrap().contains("yellow notes: emit"));
+    }
+
+    fn count_files(dir: &Path) -> usize {
+        fs::read_dir(dir.join("notes/logs")).unwrap().count()
+    }
+
+    #[test]
+    fn log_rotates_past_the_piece_size() {
+        let dir = scratch("rot");
+        let crate_dir = dir.join("notes");
+        for n in 0..200 {
+            append_log_with(
+                &crate_dir,
+                "notes",
+                Level::Info,
+                &format!("line {n}"),
+                500,
+                14,
+            )
+            .unwrap();
+        }
+        let logs = crate_dir.join("logs");
+        assert!(logs.join("notes.log.1").exists());
+        assert!(count_files(&dir) <= 15);
+        assert_eq!(count_files(&dir), 15);
+        assert!(!logs.join("notes.log.15").exists());
+        let current = fs::read_to_string(logs.join("notes.log")).unwrap();
+        assert!(current.contains("line 199"));
+        assert!(current.len() <= 500);
+        let newest_old = fs::read_to_string(logs.join("notes.log.1")).unwrap();
+        let first_current: usize = current
+            .lines()
+            .next()
+            .unwrap()
+            .rsplit(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let last_old: usize = newest_old
+            .lines()
+            .last()
+            .unwrap()
+            .rsplit(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(last_old + 1, first_current);
+    }
+
+    #[test]
+    fn real_piece_size_is_one_mib() {
+        let dir = scratch("mib");
+        let crate_dir = dir.join("notes");
+        let text = "x".repeat(1000);
+        for _ in 0..1100 {
+            append_log(&crate_dir, "notes", Level::Info, &text).unwrap();
+        }
+        let logs = crate_dir.join("logs");
+        assert!(logs.join("notes.log.1").exists());
+        assert!(!logs.join("notes.log.2").exists());
+        assert!(fs::metadata(logs.join("notes.log")).unwrap().len() <= LOG_PIECE_SIZE);
     }
 
     #[test]
