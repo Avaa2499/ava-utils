@@ -1,0 +1,44 @@
+name = "audio-control"
+description = "level or device → volume set, output switched"
+
+uses = []
+takes = ["level", "mute", "device"]
+gives = ["state", "volume set", "mute set", "output switched", "input switched"]
+output = "one"
+listener = false
+max_job_time = 30
+
+[[commands]]
+name = "state"
+help = "Report volume, mute, active output and input, and the devices available: state"
+
+[[commands]]
+name = "volume"
+help = "Set the output volume from 0 to 100 percent: volume <percent>"
+
+[[commands]]
+name = "mute"
+help = "Mute or unmute the output: mute <on|off>"
+
+[[commands]]
+name = "output"
+help = "Switch the output device by id, name or part of its description: output <device>"
+
+[[commands]]
+name = "input"
+help = "Switch the input device by id, name or part of its description: input <device>"
+
+[[settings]]
+name = "wpctl"
+default = "wpctl"
+help = "Path or command name for the PipeWire control tool"
+
+[[settings]]
+name = "pw_dump"
+default = "pw-dump"
+help = "Path or command name for the PipeWire object dump tool"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to retain records of finished changes"

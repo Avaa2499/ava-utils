@@ -10,6 +10,7 @@ members = [
     "crates/files/git-reader",
     "crates/files/recent-files",
     "crates/files/trash-lister",
+    "crates/media/audio-control",
     "crates/network/downloader",
     "crates/network/network-sensor",
     "crates/network/weather-fetcher",
