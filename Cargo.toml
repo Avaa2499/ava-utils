@@ -5,6 +5,7 @@ members = [
     "crates/lib/cards",
     "crates/files/file-finder",
     "crates/files/file-watcher",
+    "crates/network/downloader",
     "crates/planning/calendar",
     "crates/planning/notes",
 ]

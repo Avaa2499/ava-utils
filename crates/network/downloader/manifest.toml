@@ -43,3 +43,8 @@ help = "Give up when no bytes arrive for this many seconds"
 name = "part_expiry_hours"
 default = "24"
 help = "Delete a broken download's part file once it hasn't changed for this many hours"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep completed job replies"
