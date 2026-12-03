@@ -153,3 +153,6 @@ fn clean_temp_files(ctx: &mut dyn Ctx<Response>, response: &mut Response) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
