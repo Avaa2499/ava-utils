@@ -96,6 +96,10 @@ dependencies = [
 [[package]]
 name = "contacts"
 version = "0.1.0"
+dependencies = [
+ "au-core",
+ "cards",
+]
 
 [[package]]
 name = "crc32fast"

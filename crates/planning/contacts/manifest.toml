@@ -1,0 +1,36 @@
+name = "contacts"
+description = "contact cards → names, emails, phone numbers"
+
+uses = []
+
+takes = ["person to find", "contact to add or change", "contact to delete"]
+gives = ["names, emails, phone numbers", "added or changed contact"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "list"
+help = "Every contact, sorted by name: list"
+
+[[commands]]
+name = "find"
+help = "Contacts whose name or email contains the text (ignoring case), or whose phone contains its digits (at least three): find <text>"
+
+[[commands]]
+name = "add"
+help = "Add a contact: add <name> [--email <email>]... [--phone <phone>]..."
+
+[[commands]]
+name = "change"
+help = "Change a contact by UID; a given list replaces all old values: change <uid> [--name <name>] [--email <email>]... [--phone <phone>]..."
+
+[[commands]]
+name = "delete"
+help = "Delete one contact by UID (only when asked): delete <uid>"
+
+[[settings]]
+name = "file"
+default = "contacts.vcf"
+help = "The .vcf file, relative to the data folder unless absolute"
