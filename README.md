@@ -48,6 +48,10 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - All crates are built into one program file (`ava-utils <crate>`). Crates built together always share the same helper library and message format.
 - Tests cover every crate on its own and every possible chain of crates, so nothing that worked can break unnoticed.
 
+## Benchmarks
+
+- Before running any benchmark, follow [benchmarks/README.md](benchmarks/README.md).
+
 ## Open
 
 - **Wiring:** what hands one crate's output to the next, other than the user.
