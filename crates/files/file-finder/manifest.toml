@@ -1,0 +1,20 @@
+name = "file-finder"
+description = "folder + filters (name, size, age, empty, broken link, odd permissions, names other systems can't take) → file paths"
+
+uses = []
+
+takes = ["folder", "filters"]
+gives = ["file paths"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "find"
+help = "List entries under a folder that pass every filter: find <folder> [name <pattern>] [min-size <bytes>] [max-size <bytes>] [modified-after <unix secs>] [modified-before <unix secs>] [empty] [broken-link] [odd-permissions] [unportable-name] [max-depth <n>]"
+
+[[settings]]
+name = "case_sensitive"
+default = "false"
+help = "Whether a name pattern tells upper and lower case apart, when the request does not say"
