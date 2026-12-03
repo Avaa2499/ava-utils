@@ -47,6 +47,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - Crate code never assumes it is a process, so another way of running (e.g. threads on Android) can be added later without changing crates.
 - All crates are built into one program file (`ava-utils <crate>`). Crates built together always share the same helper library and message format.
 - Tests cover every crate on its own and every possible chain of crates, so nothing that worked can break unnoticed.
+- Crates talk directly over local socket files (Unix domain sockets), one per crate. Messages are not saved to disk.
 
 ## Benchmarks
 
@@ -55,7 +56,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 ## Open
 
 - **Wiring:** what hands one crate's output to the next, other than the user.
-- How crates talk to each other.
+
 
 ## Git
 
