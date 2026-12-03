@@ -1,0 +1,28 @@
+name = "package-lister"
+description = "nothing → installed packages and versions"
+
+uses = []
+takes = []
+gives = ["installed packages and versions"]
+
+output = "one"
+listener = false
+
+[[commands]]
+name = "list"
+help = "List installed RPMs and Flatpaks with their versions"
+
+[[settings]]
+name = "rpm_db"
+default = "/usr/lib/sysimage/rpm/rpmdb.sqlite"
+help = "Absolute path to the Fedora RPM SQLite database"
+
+[[settings]]
+name = "flatpak_system_dir"
+default = "/var/lib/flatpak"
+help = "Absolute path to the system Flatpak installation"
+
+[[settings]]
+name = "flatpak_user_dir"
+default = "auto"
+help = "Absolute path to the user Flatpak installation, or auto to use flatpak under XDG_DATA_HOME or HOME/.local/share"
