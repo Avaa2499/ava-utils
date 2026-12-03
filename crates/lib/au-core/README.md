@@ -17,7 +17,7 @@ The rules themselves live in the [architecture doc](../../../docs/architecture.m
 7. **Logs:** the crate's own log in 15 × 1 MiB pieces, the journald copy when present, logging a crash on restart. ([Logs](../../../docs/architecture.md#logs))
 8. **Flows:** reads the flows a crate starts, attaches the route, passes each parcel to its next stop, checks branches. ([Wiring](../../../docs/architecture.md#wiring))
 9. **Upgrades:** stops taking jobs, finishes within the limit, says goodbye. ([Upgrades](../../../docs/architecture.md#upgrades))
-10. **Other devices (later):** forwards anything addressed `device:crate`. ([Other devices](../../../docs/architecture.md#other-devices))
+10. **Other devices (later):** forwards anything addressed `device:crate`. ([Other devices](../../../docs/roadmap.md#later-other-devices))
 
 ## Rules
 
