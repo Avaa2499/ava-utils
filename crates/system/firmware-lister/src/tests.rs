@@ -3,7 +3,11 @@ use au_core::TestCtx;
 use std::fs::{File, FileTimes};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+// Keep child processes from inheriting an open script writer during spawn.
+static SCRIPT_ACCESS: Mutex<()> = Mutex::new(());
 
 struct Scratch {
     root: PathBuf,
@@ -31,14 +35,18 @@ impl Scratch {
     }
 
     fn script(&self, body: &str) {
+        let _access = SCRIPT_ACCESS.lock().unwrap();
+        let staging = self.root.join(".fwupdmgr.tmp-script");
+        // fs::write closes the file before we publish it as an executable.
         fs::write(
-            &self.client,
+            &staging,
             format!(
                 "#!/bin/sh\n[ \"$#\" = 3 ] && [ \"$1\" = --json ] && [ \"$2\" = --no-metadata-check ] || exit 99\n{body}\n"
             ),
         )
         .unwrap();
-        fs::set_permissions(&self.client, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::rename(staging, &self.client).unwrap();
     }
 
     fn reply(&self, inventory: &str, updates: &str) {
@@ -48,6 +56,7 @@ impl Scratch {
     }
 
     fn list(&mut self) -> Result<Response, Error> {
+        let _access = SCRIPT_ACCESS.lock().unwrap();
         run(Request::List, &mut self.ctx)
     }
 }
