@@ -18,6 +18,20 @@ pub trait CrateAdapter: Sync {
 
     /// Run one request (as JSON) and return the `Response` as JSON, or the error's message.
     fn run(&self, request: Value, ctx: &mut RealCtx) -> Result<Value, String>;
+
+    /// True if `command` gives results over time (until the user stops it), not one reply.
+    fn over_time(&self, _command: &str) -> bool {
+        false
+    }
+}
+
+/// True if the manifest says `listener = true`.
+pub fn manifest_listener(manifest: &str) -> bool {
+    manifest
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|table| table.get("listener").and_then(toml::Value::as_bool))
+        .unwrap_or(false)
 }
 
 /// The help lines of a manifest's commands: one command, or all if `command` is `None` or unknown.
