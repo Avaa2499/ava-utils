@@ -30,3 +30,4 @@ Each benchmark has its own folder with the code and a `RESULTS.md`.
 - `run-once/`: cost of starting a crate for every job
 - `disk-vs-ram/`: does a program in RAM start faster than one on disk
 - `ipc/`: the communication methods at 64 B to 1 GB
+- `disk-wear/`: bytes that reach the disk per saved message
