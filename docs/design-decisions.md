@@ -1,0 +1,18 @@
+# Design decisions
+
+Why the bigger choices in [architecture.md](architecture.md) were made.
+
+- **Two locks to start a crate (alive and restart), not one.** With one lock, two crates that both see a neighbour die can race to restart it. Handing one lock over doesn't work on Windows, where a lock belongs to a whole process. Two kernel-held locks give one clear winner on Linux and Windows alike.
+- **Idle crates stay running; no sleep mode.** A crate waiting on its socket uses no CPU. Auto-eject (on by default) covers low-power machines by stopping crates unused for 2 hours.
+- **Nothing starts on its own.** `au` works as before; starting at login is a setting, off by default.
+- **systemd is optional.** It is only a second source for extra reliability. Everything works the same without it.
+- **64-bit only.** No 2038 problem and no 32-bit special cases.
+- **Times are milliseconds since the Unix epoch.** One unit everywhere with enough accuracy. 64-bit nanoseconds would only reach the year 2262; seconds plus a second field for fractions means two numbers for every time.
+- **Writes go to a temp file, then a rename.** A crash or power cut mid-write never leaves a half-written file: it is always the whole old file or the whole new one.
+- **Each crate has its own folder, logs included.** Everything a crate makes belongs to that crate; removing a crate's folder removes all of it.
+- **No logs crate.** It would be a single point of failure (no logging when it is down, which is when logs matter most), could not log its own problems, and would turn every log line into a message.
+- **Shared code goes in a library crate, not copies.** One copy to fix and test (e.g. `cards` for .ics and .vcf files).
+- **The yes comes before a job is sent.** Without it nothing is sent and nothing runs, so waiting for an answer never looks like a stuck job.
+- **Answers don't depend on earlier callers.** A sensor reads fresh each time, so the same question always means the same thing.
+- **`au` is a visitor, not a crate.** It sends a command, waits for "done", prints the reply and exits, like the user.
+- **The relay crate is always off unless the user turns it on.** Never the AI or a flow.
