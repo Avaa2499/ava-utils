@@ -249,5 +249,16 @@ pub fn add_event(path: &std::path::Path, new: NewEvent) -> Result<Event, Error> 
     })
 }
 
+/// Runs one request against the calendar file at `path`.
+pub fn run(path: &std::path::Path, request: Request) -> Result<Response, Error> {
+    match request {
+        Request::Between { from, to } => {
+            let (events, problems) = between(path, &from, &to)?;
+            Ok(Response::Events { events, problems })
+        }
+        Request::Add(new) => add_event(path, new).map(Response::Added),
+    }
+}
+
 #[cfg(test)]
 mod tests;

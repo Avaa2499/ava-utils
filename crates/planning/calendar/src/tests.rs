@@ -213,3 +213,23 @@ fn add_refuses_bad_input_and_unknown_files() {
     ));
     assert_eq!(fs::read_to_string(&junk).unwrap(), "hello, not a calendar\n");
 }
+
+#[test]
+fn run_dispatches() {
+    let t = TempDir::new("run");
+    let p = t.0.join("cal.ics");
+    let r = run(&p, Request::Add(new_event("A", at(2026, 1, 1, 8, 0), None))).unwrap();
+    assert!(matches!(r, Response::Added(_)));
+    let r = run(
+        &p,
+        Request::Between {
+            from: Moment::date(d(2026, 1, 1)),
+            to: Moment::date(d(2026, 1, 2)),
+        },
+    )
+    .unwrap();
+    let Response::Events { events, .. } = r else {
+        panic!("wrong response")
+    };
+    assert_eq!(events.len(), 1);
+}
