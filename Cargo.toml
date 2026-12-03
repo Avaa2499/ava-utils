@@ -11,6 +11,3 @@ license-file = "LICENSE"
 [workspace.dependencies]
 au-core = { path = "crates/lib/au-core" }
 cards = { path = "crates/lib/cards" }
-libc = "0.2"
-notify = "8"
-serde = { version = "1", features = ["derive"] }
