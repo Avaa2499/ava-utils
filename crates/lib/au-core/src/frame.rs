@@ -2,8 +2,12 @@
 //! is for (8 bytes, big-endian), then the payload. The length counts everything after
 //! itself.
 
+use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fmt;
 use std::io::{self, Read, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +22,17 @@ pub const DEFAULT_SIZE_LIMIT: usize = 64 * 1024;
 
 /// Kind byte + message number.
 const HEADER: usize = 1 + 8;
+
+/// The size of one piece (or one single data message) for a size limit: the limit itself,
+/// kept small enough that the form byte and header still fit the 4-byte length.
+pub fn piece_size(limit: usize) -> usize {
+    limit.clamp(1, u32::MAX as usize - HEADER - 1)
+}
+
+/// The most a data frame's payload may hold for a size limit: the data plus its form byte.
+pub fn wire_limit(limit: usize) -> usize {
+    piece_size(limit) + 1
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -65,7 +80,7 @@ pub enum FrameError {
     /// The declared length is too short to hold a kind and a number.
     TooShort(usize),
     BadKind(u8),
-    /// A data payload that says it holds a path (not supported yet) or something unknown.
+    /// A data payload whose form byte is unknown (or not a single bytes message).
     BadDataForm(u8),
     /// The other side is a different build.
     BuildMismatch {
@@ -110,9 +125,12 @@ pub struct Frame {
     pub payload: Vec<u8>,
 }
 
-/// The first byte of a data payload says whether the rest is bytes or a path.
+/// The first byte of a data payload says whether the rest is bytes, a path, or a piece of a
+/// bigger result (more pieces follow, or the last piece).
 const FORM_BYTES: u8 = 0;
 const FORM_PATH: u8 = 1;
+const FORM_MORE: u8 = 2;
+const FORM_LAST: u8 = 3;
 
 impl Frame {
     pub fn new(kind: Kind, number: u64, payload: Vec<u8>) -> Self {
@@ -131,11 +149,46 @@ impl Frame {
         Self::new(Kind::Data, number, payload)
     }
 
-    /// The bytes of a data frame. A path (not supported yet) is an error.
+    /// A data frame holding the absolute path of a file.
+    pub fn data_path(number: u64, path: &Path) -> Self {
+        let mut payload = vec![FORM_PATH];
+        payload.extend_from_slice(path.as_os_str().as_bytes());
+        Self::new(Kind::Data, number, payload)
+    }
+
+    /// A data frame holding one piece of a bigger result.
+    fn piece(number: u64, bytes: &[u8], last: bool) -> Self {
+        let mut payload = Vec::with_capacity(bytes.len() + 1);
+        payload.push(if last { FORM_LAST } else { FORM_MORE });
+        payload.extend_from_slice(bytes);
+        Self::new(Kind::Data, number, payload)
+    }
+
+    /// Write `bytes` as message `number`: one data frame if it is up to the size limit, else
+    /// pieces of at most the limit.
+    pub fn write_data(
+        writer: &mut impl Write,
+        number: u64,
+        bytes: &[u8],
+        limit: usize,
+    ) -> Result<(), FrameError> {
+        let wire = wire_limit(limit);
+        let size = piece_size(limit);
+        if bytes.len() <= size {
+            return Self::data(number, bytes).write_to(writer, wire);
+        }
+        let mut pieces = bytes.chunks(size).peekable();
+        while let Some(piece) = pieces.next() {
+            Self::piece(number, piece, pieces.peek().is_none()).write_to(writer, wire)?;
+        }
+        Ok(())
+    }
+
+    /// The bytes of a single-message data frame. A path or a piece is an error here; see
+    /// [`Reassembler`].
     pub fn data_bytes(&self) -> Result<&[u8], FrameError> {
         match self.payload.split_first() {
             Some((&FORM_BYTES, rest)) => Ok(rest),
-            Some((&FORM_PATH, _)) => Err(FrameError::BadDataForm(FORM_PATH)),
             Some((&other, _)) => Err(FrameError::BadDataForm(other)),
             None => Err(FrameError::BadPayload("empty data payload".into())),
         }
@@ -228,6 +281,58 @@ impl Frame {
             number,
             payload: body,
         })
+    }
+}
+
+/// A whole data message, put back together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    Bytes(Vec<u8>),
+    Path(PathBuf),
+}
+
+/// Puts the pieces of a bigger result back together, and refuses one that grows past `max`.
+pub struct Reassembler {
+    max: usize,
+    partial: HashMap<u64, Vec<u8>>,
+}
+
+impl Reassembler {
+    pub fn new(max: usize) -> Self {
+        Self {
+            max,
+            partial: HashMap::new(),
+        }
+    }
+
+    /// Take one data frame. Gives the whole message once it is complete, `None` while more
+    /// pieces are due.
+    pub fn push(&mut self, frame: &Frame) -> Result<Option<Message>, FrameError> {
+        let Some((&form, rest)) = frame.payload.split_first() else {
+            return Err(FrameError::BadPayload("empty data payload".into()));
+        };
+        match form {
+            FORM_BYTES => Ok(Some(Message::Bytes(rest.to_vec()))),
+            FORM_PATH => Ok(Some(Message::Path(PathBuf::from(OsStr::from_bytes(rest))))),
+            FORM_MORE | FORM_LAST => {
+                let buffer = self.partial.entry(frame.number).or_default();
+                let size = buffer.len() + rest.len();
+                if size > self.max {
+                    self.partial.remove(&frame.number);
+                    return Err(FrameError::TooBig {
+                        size,
+                        limit: self.max,
+                    });
+                }
+                buffer.extend_from_slice(rest);
+                if form == FORM_LAST {
+                    Ok(self.partial.remove(&frame.number).map(Message::Bytes))
+                } else {
+                    Ok(None)
+                }
+            }
+            other => Err(FrameError::BadDataForm(other)),
+        }
     }
 }
 
@@ -363,11 +468,79 @@ mod tests {
     }
 
     #[test]
-    fn path_data_is_refused_for_now() {
-        let frame = Frame::new(Kind::Data, 1, vec![FORM_PATH, b'/']);
+    fn path_data_is_not_bytes() {
+        let frame = Frame::data_path(1, Path::new("/tmp/x"));
         assert!(matches!(
             frame.data_bytes(),
             Err(FrameError::BadDataForm(1))
         ));
+        let mut reassembler = Reassembler::new(10);
+        assert_eq!(
+            reassembler.push(&frame).unwrap(),
+            Some(Message::Path(PathBuf::from("/tmp/x")))
+        );
+    }
+
+    fn frames_of(bytes: &[u8], limit: usize) -> Vec<Frame> {
+        let mut wire = Vec::new();
+        Frame::write_data(&mut wire, 7, bytes, limit).unwrap();
+        let mut reader = wire.as_slice();
+        let mut frames = Vec::new();
+        while !reader.is_empty() {
+            frames.push(Frame::read_from(&mut reader, wire_limit(limit)).unwrap());
+        }
+        frames
+    }
+
+    fn rebuild(frames: &[Frame], max: usize) -> Result<Vec<u8>, FrameError> {
+        let mut reassembler = Reassembler::new(max);
+        for frame in frames {
+            if let Some(Message::Bytes(bytes)) = reassembler.push(frame)? {
+                return Ok(bytes);
+            }
+        }
+        panic!("never completed");
+    }
+
+    #[test]
+    fn exactly_the_limit_is_one_message() {
+        let bytes = vec![7u8; DEFAULT_SIZE_LIMIT];
+        let frames = frames_of(&bytes, DEFAULT_SIZE_LIMIT);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].data_bytes().unwrap(), bytes.as_slice());
+    }
+
+    #[test]
+    fn one_over_the_limit_is_two_pieces_and_rebuilds_identical() {
+        let bytes: Vec<u8> = (0..=DEFAULT_SIZE_LIMIT).map(|n| n as u8).collect();
+        let frames = frames_of(&bytes, DEFAULT_SIZE_LIMIT);
+        assert_eq!(frames.len(), 2);
+        assert!(
+            frames
+                .iter()
+                .all(|f| f.payload.len() <= wire_limit(DEFAULT_SIZE_LIMIT))
+        );
+        assert_eq!(rebuild(&frames, usize::MAX).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_mebibyte_round_trips() {
+        let bytes: Vec<u8> = (0..1024 * 1024).map(|n| (n % 251) as u8).collect();
+        let frames = frames_of(&bytes, DEFAULT_SIZE_LIMIT);
+        assert_eq!(frames.len(), 16);
+        assert_eq!(rebuild(&frames, usize::MAX).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_reassembly_over_the_maximum_is_refused() {
+        let frames = frames_of(&vec![1u8; 1000], 100);
+        assert!(matches!(
+            rebuild(&frames, 999),
+            Err(FrameError::TooBig {
+                size: 1000,
+                limit: 999
+            })
+        ));
+        assert_eq!(rebuild(&frames, 1000).unwrap().len(), 1000);
     }
 }

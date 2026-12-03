@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::frame::{BUILD_ID, DEFAULT_SIZE_LIMIT, Frame, FrameError, Kind};
-use crate::link::{Conn, JobLink};
+use crate::frame::{BUILD_ID, Frame, FrameError, Kind, Message, Reassembler, wire_limit};
+use crate::limits::{Limits, MAX_SETTING};
+use crate::link::{Conn, DONE_BIG, JobLink, REPLY_BIT};
 use crate::locks::{CRASH_LIMIT, CratePaths, START_TIMEOUT, recover_crashed, take_alive_lock};
 use crate::{CrateAdapter, Level, RealCtx, append_log};
 
@@ -54,10 +55,35 @@ pub fn serve(adapter: &'static dyn CrateAdapter, install: &Path) -> Result<(), S
         log(&paths.crate_dir, adapter.name(), Level::Red, note.trim());
         let _ = fs::remove_file(&paths.crash_note);
     }
+    remove_stale_temp(&paths.crate_dir, adapter.name(), STALE_TEMP_AGE);
     install_panic_hook(paths.crate_dir.clone(), adapter.name());
     log(&paths.crate_dir, adapter.name(), Level::Info, "started");
     serve_listener(adapter, install, &listener);
     Ok(())
+}
+
+/// A temp file left from a crash is deleted on start once it is this old.
+const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
+
+/// Delete the crate's `.<name>.tmp-*` files in `crate_dir` that are older than `max_age`.
+/// None are known at start, so any such file is left from a crash.
+pub(crate) fn remove_stale_temp(crate_dir: &Path, name: &str, max_age: Duration) {
+    let prefix = format!(".{name}.tmp-");
+    let Ok(entries) = fs::read_dir(crate_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(&prefix) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > max_age));
+        if old {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// On a panic, write one last red line `panic: <message>` to the crate's log, then let the
@@ -129,10 +155,11 @@ fn converse(
     install: &Path,
     stream: UnixStream,
 ) -> Result<(), FrameError> {
-    let conn = Conn::new(stream.try_clone()?);
+    let conn = Conn::new(stream.try_clone()?, Limits::load(install));
     let mut reader = BufReader::new(stream);
     let result = talk(adapter, install, &conn, &mut reader);
     conn.stop_all();
+    conn.drop_files();
     result
 }
 
@@ -142,7 +169,8 @@ fn talk(
     conn: &Arc<Conn>,
     reader: &mut BufReader<UnixStream>,
 ) -> Result<(), FrameError> {
-    let hello = Frame::read_from(reader, DEFAULT_SIZE_LIMIT)?;
+    let wire = wire_limit(conn.limits.size_limit);
+    let hello = Frame::read_from(reader, wire)?;
     let peer = match hello.check_hello() {
         Ok(peer) => peer,
         Err(error) => {
@@ -154,7 +182,7 @@ fn talk(
     conn.send(&Frame::hello(adapter.name()))?;
 
     loop {
-        let frame = Frame::read_from(reader, DEFAULT_SIZE_LIMIT)?;
+        let frame = Frame::read_from(reader, wire)?;
         match frame.kind {
             Kind::Data => {
                 conn.send(&Frame::new(Kind::Received, frame.number, Vec::new()))?;
@@ -203,18 +231,9 @@ fn finish_job(link: &Arc<JobLink>, reply: Reply) {
         link.log_nobody_waiting();
         return;
     }
-    let mut payload = serde_json::to_vec(&reply).expect("reply serializes");
-    if payload.len() > DEFAULT_SIZE_LIMIT {
-        let too_big = Reply::Error(format!(
-            "result is {} bytes, over the size limit of {DEFAULT_SIZE_LIMIT}",
-            payload.len()
-        ));
-        payload = serde_json::to_vec(&too_big).expect("reply serializes");
-    }
-    if let Err(error) = link
-        .conn()
-        .send(&Frame::new(Kind::Done, link.number, payload))
-    {
+    let payload = serde_json::to_vec(&reply).expect("reply serializes");
+    let failed = |message: String| serde_json::to_vec(&Reply::Error(message)).expect("serializes");
+    if let Err(error) = link.send_done(payload, failed) {
         link.warn(&format!("could not send done: {error}"));
     }
 }
@@ -293,7 +312,26 @@ pub fn send_job(
     job_id: &str,
     request: Value,
 ) -> Result<Reply, String> {
-    send_job_as_build(&paths.socket, visitor, BUILD_ID, job_id, request)
+    visit_job(
+        &paths.socket,
+        visitor,
+        BUILD_ID,
+        job_id,
+        request,
+        true,
+        paths_limits(paths),
+        &mut |_| {},
+        &mut |_| {},
+    )
+    .map_err(String::from)
+}
+
+/// The limits in the `config.toml` of the install folder that holds this crate's folder.
+fn paths_limits(paths: &CratePaths) -> Limits {
+    paths
+        .crate_dir
+        .parent()
+        .map_or_else(Limits::default, Limits::load)
 }
 
 /// [`send_job`] with an explicit build id (for tests of the build-id check).
@@ -311,6 +349,7 @@ pub fn send_job_as_build(
         job_id,
         request,
         true,
+        Limits::default(),
         &mut |_| {},
         &mut |_| {},
     )
@@ -337,6 +376,7 @@ pub fn send_job_streaming(
         job_id,
         request,
         silent,
+        paths_limits(paths),
         on_result,
         on_warning,
     )
@@ -370,6 +410,7 @@ pub fn send_job_restarting(
             job_id,
             request.clone(),
             silent,
+            paths_limits(paths),
             on_result,
             on_warning,
         ) {
@@ -422,18 +463,20 @@ fn visit_job(
     job_id: &str,
     request: Value,
     silent: bool,
+    limits: Limits,
     on_result: &mut dyn FnMut(&Value),
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<Reply, VisitError> {
+    let wire = wire_limit(limits.size_limit);
     let stream = connect_retry(socket)?;
     let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
     let mut reader = BufReader::new(stream);
     let err = |e: FrameError| e.to_string();
 
     Frame::hello_with_build(visitor, build)
-        .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
+        .write_to(&mut writer, wire)
         .map_err(err)?;
-    let answer = Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT).map_err(err)?;
+    let answer = Frame::read_from(&mut reader, wire).map_err(err)?;
     if answer.kind == Kind::Goodbye {
         return Err(format!(
             "crate refused the connection: {}",
@@ -450,13 +493,13 @@ fn visit_job(
     .map_err(|e| e.to_string())?;
     let number = 1;
     Frame::data(number, &job)
-        .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
+        .write_to(&mut writer, wire)
         .map_err(err)?;
 
     let (frames, arrived) = channel();
     std::thread::spawn(move || {
         loop {
-            let frame = Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT);
+            let frame = Frame::read_from(&mut reader, wire);
             let failed = frame.is_err();
             if frames.send(frame).is_err() || failed {
                 return;
@@ -464,6 +507,8 @@ fn visit_job(
         }
     });
 
+    let mut reassembler = Reassembler::new(limits.reassembly_max());
+    let mut big_reply: Option<Vec<u8>> = None;
     let mut last_frame = Instant::now();
     let mut warned = 0;
     loop {
@@ -486,21 +531,38 @@ fn visit_job(
         warned = 0;
         match frame.kind {
             Kind::Done if frame.number == number => {
-                let reply = serde_json::from_slice(&frame.payload)
-                    .map_err(|e| format!("bad reply: {e}"))?;
-                let _ = Frame::new(Kind::Goodbye, 0, Vec::new())
-                    .write_to(&mut writer, DEFAULT_SIZE_LIMIT);
+                let reply = if frame.payload.first() == Some(&DONE_BIG) {
+                    let bytes = big_reply
+                        .take()
+                        .ok_or_else(|| String::from("done came without its reply"))?;
+                    serde_json::from_slice(&bytes)
+                } else {
+                    serde_json::from_slice(&frame.payload)
+                }
+                .map_err(|e| format!("bad reply: {e}"))?;
+                let _ = Frame::new(Kind::Goodbye, 0, Vec::new()).write_to(&mut writer, wire);
                 return Ok(reply);
             }
             Kind::Data => {
-                let result: Value = serde_json::from_slice(frame.data_bytes().map_err(err)?)
-                    .map_err(|e| format!("bad result: {e}"))?;
-                on_result(&result);
+                let Some(message) = reassembler.push(&frame).map_err(err)? else {
+                    continue;
+                };
+                let bytes = match message {
+                    Message::Bytes(bytes) => bytes,
+                    Message::Path(path) => read_result_file(&path)?,
+                };
+                if frame.number & REPLY_BIT != 0 {
+                    big_reply = Some(bytes);
+                } else {
+                    let result: Value =
+                        serde_json::from_slice(&bytes).map_err(|e| format!("bad result: {e}"))?;
+                    on_result(&result);
+                }
                 Frame::new(Kind::Received, frame.number, Vec::new())
-                    .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
+                    .write_to(&mut writer, wire)
                     .map_err(err)?;
                 Frame::new(Kind::Done, frame.number, Vec::new())
-                    .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
+                    .write_to(&mut writer, wire)
                     .map_err(err)?;
             }
             Kind::Goodbye => {
@@ -511,9 +573,24 @@ fn visit_job(
     }
 }
 
+/// Read a result the crate left in a file. The crate deletes it once told "done".
+fn read_result_file(path: &Path) -> Result<Vec<u8>, String> {
+    let size = fs::metadata(path)
+        .map_err(|e| format!("result file {}: {e}", path.display()))?
+        .len();
+    if size > MAX_SETTING as u64 {
+        return Err(format!(
+            "result file {} is {size} bytes, over 4 GiB",
+            path.display()
+        ));
+    }
+    fs::read(path).map_err(|e| format!("result file {}: {e}", path.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::DEFAULT_SIZE_LIMIT;
     use serde_json::json;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -534,7 +611,15 @@ mod tests {
             match request.get("do").and_then(Value::as_str) {
                 Some("fail") => Err("asked to fail".into()),
                 Some("panic") => panic!("asked to panic"),
-                Some("big") => Ok(json!("x".repeat(DEFAULT_SIZE_LIMIT))),
+                Some("big") => {
+                    let n = request["n"].as_u64().unwrap_or(0) as usize;
+                    Ok(json!("x".repeat(n)))
+                }
+                Some("emit_big") => {
+                    let n = request["n"].as_u64().unwrap_or(0) as usize;
+                    crate::Ctx::<Value>::emit(ctx, json!("y".repeat(n)));
+                    Ok(json!("emitted"))
+                }
                 Some("emit3") => {
                     for n in 1..=3 {
                         crate::Ctx::<Value>::emit(ctx, json!(n));
@@ -569,6 +654,10 @@ mod tests {
     static WAIT_STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     fn start() -> (PathBuf, PathBuf) {
+        start_with("")
+    }
+
+    fn start_with(config: &str) -> (PathBuf, PathBuf) {
         static N: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "au-serve-{}-{}",
@@ -578,6 +667,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let paths = CratePaths::new(&dir, "echo").unwrap();
         fs::create_dir_all(&paths.run_dir).unwrap();
+        fs::write(dir.join("config.toml"), config).unwrap();
         let listener = UnixListener::bind(&paths.socket).unwrap();
         let install = dir.clone();
         std::thread::spawn(move || serve_listener(&ECHO, &install, &listener));
@@ -616,17 +706,98 @@ mod tests {
         ));
     }
 
+    fn temp_files(dir: &Path) -> Vec<PathBuf> {
+        let Ok(entries) = fs::read_dir(dir.join("echo")) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".echo.tmp-"))
+            .map(|e| e.path())
+            .collect()
+    }
+
+    fn wait_no_temp_files(dir: &Path) {
+        let start = Instant::now();
+        while !temp_files(dir).is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5), "temp file stayed");
+            sleep(Duration::from_millis(20));
+        }
+    }
+
     #[test]
-    fn oversized_result_is_an_error_reply() {
+    fn a_big_result_comes_back_in_pieces() {
         let (_dir, socket) = start();
-        let reply = send(&socket, BUILD_ID, json!({"do": "big"})).unwrap();
-        assert!(matches!(reply, Reply::Error(m) if m.contains("size limit")));
+        let n = 1024 * 1024;
+        let reply = send(&socket, BUILD_ID, json!({"do": "big", "n": n})).unwrap();
+        assert_eq!(reply, Reply::Ok(json!("x".repeat(n))));
+    }
+
+    #[test]
+    fn a_result_over_the_disk_size_goes_as_a_path_and_the_file_is_deleted() {
+        let (dir, _socket) = start_with("size_limit = 64\ndisk_size = 100\n");
+        let paths = CratePaths::new(&dir, "echo").unwrap();
+        let reply = send_job(&paths, "test", "job-9", json!({"do": "big", "n": 5000})).unwrap();
+        assert_eq!(reply, Reply::Ok(json!("x".repeat(5000))));
+        wait_no_temp_files(&dir);
+    }
+
+    #[test]
+    fn a_big_emitted_result_uses_the_same_rules() {
+        for config in ["", "size_limit = 64\ndisk_size = 100\n"] {
+            let (dir, _socket) = start_with(config);
+            let paths = CratePaths::new(&dir, "echo").unwrap();
+            let mut got = Vec::new();
+            let reply = send_job_streaming(
+                &paths,
+                "test",
+                "job-3",
+                json!({"do": "emit_big", "n": 200_000}),
+                true,
+                &mut |r| got.push(r.clone()),
+                &mut |_| {},
+            )
+            .unwrap();
+            assert_eq!(reply, Reply::Ok(json!("emitted")));
+            assert_eq!(
+                got,
+                vec![json!({"job_id": "job-3", "result": "y".repeat(200_000)})]
+            );
+            wait_no_temp_files(&dir);
+        }
+    }
+
+    #[test]
+    fn leftover_temp_files_older_than_an_hour_are_removed_on_start() {
+        let dir = std::env::temp_dir().join(format!("au-stale-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old = dir.join(".echo.tmp-old");
+        let new = dir.join(".echo.tmp-new");
+        let other = dir.join(".other.tmp-old");
+        for file in [&old, &new, &other] {
+            fs::write(file, "x").unwrap();
+        }
+        for file in [&old, &other] {
+            let two_hours_ago = std::time::SystemTime::now() - Duration::from_secs(2 * 3600);
+            fs::File::options()
+                .write(true)
+                .open(file)
+                .unwrap()
+                .set_modified(two_hours_ago)
+                .unwrap();
+        }
+        remove_stale_temp(&dir, "echo", STALE_TEMP_AGE);
+        assert!(!old.exists());
+        assert!(new.exists());
+        assert!(other.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn oversized_job_is_refused_by_the_sender() {
         let (_dir, socket) = start();
-        let error = send(&socket, BUILD_ID, json!("x".repeat(DEFAULT_SIZE_LIMIT))).unwrap_err();
+        let error = send(&socket, BUILD_ID, json!("x".repeat(100_000))).unwrap_err();
         assert!(error.contains("size limit"));
     }
 
