@@ -74,3 +74,19 @@ How each was set up:
 | shm | 100 | 132.69 ms | 136.98 ms | 258.12 ms | 127.87 ms | 258.12 ms | 8.09 GB/s |
 | mq | 100 | 278.85 ms | 284.25 ms | 439.53 ms | 245.26 ms | 439.53 ms | 3.85 GB/s |
 | broker | 100 | 579.48 ms | 593.58 ms | 1.79 s | 443.48 ms | 1.79 s | 1.85 GB/s |
+
+## Socket files only, 64 B to 1 MiB (extra run)
+
+Run on 2026-12-03 at about 08:22 UTC, after `specs.sh` matched `machine.txt`. Same program and timing as above: `ipc run unix <size> 1000 <csv>`. Raw data: `results-unix-sizes-2026-12-03.csv` (method, size, run, nanoseconds). The 99th percentile here is the 990th of the 1,000 sorted times.
+
+| size | runs | median | mean | 99th pct | min | max |
+|---|---|---|---|---|---|---|
+| 64 B | 1000 | 14.5 µs | 16.1 µs | 38.4 µs | 4.8 µs | 627.6 µs |
+| 1 KiB | 1000 | 15.5 µs | 16.2 µs | 35.0 µs | 4.8 µs | 75.1 µs |
+| 4 KiB | 1000 | 16.1 µs | 18.0 µs | 47.1 µs | 13.9 µs | 500.8 µs |
+| 16 KiB | 1000 | 16.1 µs | 20.4 µs | 69.0 µs | 14.6 µs | 480.6 µs |
+| 64 KiB | 1000 | 31.8 µs | 31.9 µs | 76.9 µs | 20.4 µs | 527.1 µs |
+| 256 KiB | 1000 | 51.3 µs | 53.2 µs | 108.9 µs | 37.5 µs | 242.8 µs |
+| 1 MiB | 1000 | 120.9 µs | 146.6 µs | 280.0 µs | 108.4 µs | 472.7 µs |
+
+The 64 B and 1 MiB medians differ from the first run (20.0 µs and 183.8 µs). Both runs were on the same machine, so this is run-to-run variation.
