@@ -330,5 +330,30 @@ pub fn change_task(path: &Path, change: TaskChange) -> Result<Task, Error> {
     Ok(task)
 }
 
+/// Runs one request against the task file at `path`.
+pub fn run(path: &Path, request: Request) -> Result<Response, Error> {
+    match request {
+        Request::Add(new) => add_task(path, new).map(Response::Added),
+        Request::Change(change) => change_task(path, change).map(Response::Changed),
+        Request::Tick { uid } => change_task(
+            path,
+            TaskChange {
+                uid,
+                done: Some(true),
+                ..TaskChange::default()
+            },
+        )
+        .map(Response::Changed),
+        Request::Due { by } => {
+            let (tasks, problems) = due_by(path, &by)?;
+            Ok(Response::Tasks { tasks, problems })
+        }
+        Request::All => {
+            let (tasks, problems) = all_tasks(path)?;
+            Ok(Response::Tasks { tasks, problems })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

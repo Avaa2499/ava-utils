@@ -312,3 +312,30 @@ fn change_errors_leave_file_alone() {
     assert_eq!(fixed.due, Some(Moment::date(d(2026, 12, 24))));
     assert!(all_tasks(&p).unwrap().1.is_empty());
 }
+
+#[test]
+fn run_dispatches() {
+    let t = TempDir::new("run");
+    let p = t.0.join("todo.ics");
+    let due = Moment::date(d(2026, 12, 4));
+    let Response::Added(task) = run(&p, Request::Add(task("A", Some(due.clone())))).unwrap() else {
+        panic!("wrong response")
+    };
+    let Response::Tasks { tasks, .. } = run(&p, Request::Due { by: due.clone() }).unwrap() else {
+        panic!("wrong response")
+    };
+    assert_eq!(tasks, vec![task.clone()]);
+    let uid = task.uid.unwrap();
+    let Response::Changed(ticked) = run(&p, Request::Tick { uid }).unwrap() else {
+        panic!("wrong response")
+    };
+    assert!(ticked.done);
+    let Response::Tasks { tasks, .. } = run(&p, Request::Due { by: due }).unwrap() else {
+        panic!("wrong response")
+    };
+    assert!(tasks.is_empty());
+    let Response::Tasks { tasks, .. } = run(&p, Request::All).unwrap() else {
+        panic!("wrong response")
+    };
+    assert_eq!(tasks, vec![ticked]);
+}
