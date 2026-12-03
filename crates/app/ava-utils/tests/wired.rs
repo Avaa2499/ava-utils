@@ -240,3 +240,18 @@ fn process_lister_list() {
         "{listed}"
     );
 }
+
+#[test]
+fn package_lister_list() {
+    let home = Home::new("package-lister", "");
+    let nowhere = home.dir.join("none");
+    let config = format!(
+        "[package-lister]\nrpm_db = \"{0}/rpm.sqlite\"\nflatpak_system_dir = \"{0}/fp-system\"\nflatpak_user_dir = \"{0}/fp-user\"\n",
+        nowhere.display()
+    );
+    fs::write(home.dir.join("config.toml"), config).unwrap();
+    let listed = home.ok(&["package-lister", "list"]);
+    assert!(listed["rpms"].as_array().unwrap().is_empty(), "{listed}");
+    assert!(listed["flatpaks"].is_array());
+    assert!(!home.dir.join("none/rpm.sqlite").exists());
+}

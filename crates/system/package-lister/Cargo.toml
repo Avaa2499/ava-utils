@@ -7,5 +7,6 @@ license-file.workspace = true
 
 [dependencies]
 au-core.workspace = true
+serde = { version = "1", features = ["derive"] }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled", "libsqlite3-sys"] }
 zgvariant = "2"
