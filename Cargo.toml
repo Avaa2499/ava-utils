@@ -7,6 +7,7 @@ members = [
     "crates/files/file-watcher",
     "crates/network/downloader",
     "crates/planning/calendar",
+    "crates/planning/contacts",
     "crates/planning/notes",
 ]
 

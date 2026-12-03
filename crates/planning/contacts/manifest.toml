@@ -4,15 +4,11 @@ description = "contact cards → names, emails, phone numbers"
 uses = []
 
 takes = ["person to find", "contact to add or change", "contact to delete"]
-gives = ["names, emails, phone numbers", "added or changed contact"]
+gives = ["contacts found", "added contact", "changed contact", "deleted contact UID", "card problems"]
 
 output = "one"
 
 listener = false
-
-[[commands]]
-name = "list"
-help = "Every contact, sorted by name: list"
 
 [[commands]]
 name = "find"
@@ -34,3 +30,8 @@ help = "Delete one contact by UID (only when asked): delete <uid>"
 name = "file"
 default = "contacts.vcf"
 help = "The .vcf file, relative to the data folder unless absolute"
+
+[[settings]]
+name = "job_memory_days"
+default = 7
+help = "Days to retain replies to completed write jobs"
