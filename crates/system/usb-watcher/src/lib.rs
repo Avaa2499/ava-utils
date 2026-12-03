@@ -1,6 +1,7 @@
 //! Report Linux USB hotplug events without polling devices.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fs;
@@ -14,18 +15,18 @@ mod storage;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Watch,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {
     PluggedIn,
     Removed,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsbEvent {
     pub action: Action,
     pub device_path: PathBuf,
@@ -36,7 +37,7 @@ pub struct UsbEvent {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
     Event(UsbEvent),
     Stopped { warnings: Vec<String> },

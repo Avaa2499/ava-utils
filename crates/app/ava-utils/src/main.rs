@@ -4,11 +4,13 @@
 mod args;
 mod calendar_adapter;
 mod clipboard_adapter;
+mod clock_adapter;
 mod contacts_adapter;
 mod disk_usage_adapter;
 mod downloader_adapter;
 mod drive_health_reader_adapter;
 mod file_finder_adapter;
+mod file_watcher_adapter;
 mod firmware_lister_adapter;
 mod git_reader_adapter;
 mod log_reader_adapter;
@@ -20,6 +22,7 @@ mod recent_files_adapter;
 mod system_sensor_adapter;
 mod todo_list_adapter;
 mod trash_lister_adapter;
+mod usb_watcher_adapter;
 mod weather_fetcher_adapter;
 mod web_searcher_adapter;
 
@@ -47,6 +50,9 @@ static FIRMWARE_LISTER: firmware_lister_adapter::FirmwareLister =
     firmware_lister_adapter::FirmwareLister;
 static DRIVE_HEALTH_READER: drive_health_reader_adapter::DriveHealthReader =
     drive_health_reader_adapter::DriveHealthReader;
+static CLOCK: clock_adapter::Clock = clock_adapter::Clock;
+static FILE_WATCHER: file_watcher_adapter::FileWatcher = file_watcher_adapter::FileWatcher;
+static USB_WATCHER: usb_watcher_adapter::UsbWatcher = usb_watcher_adapter::UsbWatcher;
 static CLIPBOARD: clipboard_adapter::Clipboard = clipboard_adapter::Clipboard;
 static DOWNLOADER: downloader_adapter::Downloader = downloader_adapter::Downloader;
 static WEATHER_FETCHER: weather_fetcher_adapter::WeatherFetcher =
@@ -80,6 +86,9 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &RECENT_FILES,
     &TODO_LIST,
     &TRASH_LISTER,
+    &CLOCK,
+    &FILE_WATCHER,
+    &USB_WATCHER,
 ];
 
 fn find(name: &str) -> Option<&'static dyn CrateAdapter> {

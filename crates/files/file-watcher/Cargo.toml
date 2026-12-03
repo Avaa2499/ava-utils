@@ -7,6 +7,7 @@ license-file.workspace = true
 
 [dependencies]
 au-core.workspace = true
+serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["event", "fs"] }
