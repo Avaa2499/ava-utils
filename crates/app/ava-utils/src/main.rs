@@ -7,6 +7,7 @@ mod contacts_adapter;
 mod disk_usage_adapter;
 mod file_finder_adapter;
 mod git_reader_adapter;
+mod log_reader_adapter;
 mod notes_adapter;
 mod package_lister_adapter;
 mod process_lister_adapter;
@@ -34,6 +35,7 @@ static PROCESS_LISTER: process_lister_adapter::ProcessLister =
     process_lister_adapter::ProcessLister;
 static PACKAGE_LISTER: package_lister_adapter::PackageLister =
     package_lister_adapter::PackageLister;
+static LOG_READER: log_reader_adapter::LogReader = log_reader_adapter::LogReader;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
@@ -46,6 +48,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &FILE_FINDER,
     &GIT_READER,
     &NOTES,
+    &LOG_READER,
     &PACKAGE_LISTER,
     &PROCESS_LISTER,
     &SYSTEM_SENSOR,

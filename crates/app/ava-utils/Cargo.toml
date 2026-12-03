@@ -17,6 +17,7 @@ disk-usage = { path = "../../files/disk-usage" }
 file-finder = { path = "../../files/file-finder" }
 git-reader = { path = "../../files/git-reader" }
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+log-reader = { path = "../../system/log-reader" }
 notes = { path = "../../planning/notes" }
 package-lister = { path = "../../system/package-lister" }
 process-lister = { path = "../../system/process-lister" }

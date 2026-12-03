@@ -4,10 +4,15 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 use serde_json::Value;
 
 const BIN: &str = env!("CARGO_BIN_EXE_ava-utils");
+
+/// Held while a fake tool script is written and while any program is started, so no fork
+/// can hold a script's write handle when it is executed (Linux ETXTBSY).
+static SCRIPT_ACCESS: Mutex<()> = Mutex::new(());
 
 /// A fresh install folder; on drop the crate process is killed by its `run/pid`.
 struct Home {
@@ -26,6 +31,7 @@ impl Home {
 
     /// Answer yes, run the command, and return the reply JSON.
     fn ok(&self, args: &[&str]) -> Value {
+        let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
         let mut child = Command::new(BIN)
             .args(args)
             .env("AU_HOME", &self.dir)
@@ -42,6 +48,14 @@ impl Home {
         let json = out.split_once("Run? [y/N] ").expect("prompt").1;
         serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}: {json}"))
     }
+}
+
+/// Write an executable fake tool script.
+fn write_script(path: &std::path::Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+    fs::write(path, body).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 impl Drop for Home {
@@ -254,4 +268,27 @@ fn package_lister_list() {
     assert!(listed["rpms"].as_array().unwrap().is_empty(), "{listed}");
     assert!(listed["flatpaks"].is_array());
     assert!(!home.dir.join("none/rpm.sqlite").exists());
+}
+
+#[test]
+fn log_reader_read() {
+    let home = Home::new("log-reader", "");
+    let logs = home.dir.join("var-log");
+    fs::create_dir_all(&logs).unwrap();
+    fs::write(
+        logs.join("syslog"),
+        "<34>1 2026-01-01T00:00:00Z host sshd 42 id - first\n",
+    )
+    .unwrap();
+    write_script(&home.dir.join("dmesg"), "#!/bin/sh\n");
+    let config = format!(
+        "[log-reader]\nlog_dir = \"{0}/var-log\"\ndmesg_path = \"{0}/dmesg\"\njournalctl_path = \"{0}/no-journalctl\"\n",
+        home.dir.display()
+    );
+    fs::write(home.dir.join("config.toml"), config).unwrap();
+    let read = home.ok(&["log-reader", "read", "--program", "sshd", "--priority", "2"]);
+    let lines = read["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1, "{read}");
+    assert_eq!(lines[0]["message"], "first");
+    assert_eq!(lines[0]["time_ms"], 1_767_225_600_000_i64);
 }

@@ -44,6 +44,7 @@ dependencies = [
  "file-finder",
  "git-reader",
  "jiff",
+ "log-reader",
  "notes",
  "package-lister",
  "process-lister",
@@ -1537,6 +1538,7 @@ dependencies = [
  "au-core",
  "flate2",
  "jiff",
+ "serde",
  "serde_json",
  "tempfile",
 ]
