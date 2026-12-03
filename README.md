@@ -95,6 +95,12 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - A crate can never pretend to be another crate.
 - For now, every action a crate takes waits for Ava's yes, not only destructive ones. Later, only chosen actions will.
 
+## Logs
+
+- Each crate writes its own log file, through the helper library. Only that crate writes to it.
+- When systemd is present, each line is also sent to journald as a second copy.
+- A crashing crate often can't log its own crash, so the neighbour that restarts it writes the crash (time, and how it died if the system says) into the crash file. The restarted crate logs it in its own log on start. A panic also tries to log a last line itself.
+
 ## Benchmarks
 
 - Before running any benchmark, follow [benchmarks/README.md](benchmarks/README.md).
