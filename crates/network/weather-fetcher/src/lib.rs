@@ -1,13 +1,12 @@
 //! Fetch an hourly forecast for an explicitly supplied place.
 
 use au_core::{Ctx, Level};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, de::DeserializeOwned};
 use std::fmt;
 use std::io::{self, Read};
 use std::time::Duration;
 use ureq::{Agent, http::Uri};
 
-mod jobs;
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +16,7 @@ pub enum Request {
     Forecast { place: String, days: Option<u64> },
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq)]
 pub struct Response {
     pub place: String,
     pub latitude: f64,
@@ -25,7 +24,7 @@ pub struct Response {
     pub hourly: Vec<Hour>,
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq)]
 pub struct Hour {
     pub time_ms: i64,
     pub temperature_c: Option<f64>,
@@ -41,7 +40,6 @@ pub enum Error {
     InvalidSetting { name: &'static str, value: String },
     TownNotFound(String),
     Stopped,
-    InterruptedJob,
     Http(Box<ureq::Error>),
     Io(io::Error),
     Json(serde_json::Error),
@@ -56,9 +54,6 @@ impl fmt::Display for Error {
             Self::InvalidSetting { name, value } => write!(f, "invalid setting {name} = {value:?}"),
             Self::TownNotFound(town) => write!(f, "no match for town {town:?}"),
             Self::Stopped => f.write_str("forecast job stopped"),
-            Self::InterruptedJob => {
-                f.write_str("forecast job was interrupted before its reply was saved")
-            }
             Self::Http(error) => write!(f, "weather request failed: {error}"),
             Self::Io(error) => error.fmt(f),
             Self::Json(error) => error.fmt(f),
@@ -224,12 +219,7 @@ impl Hourly {
 }
 
 pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
-    let data = ctx.data_dir().to_path_buf();
-    let jobs = jobs::Jobs::open(&data, ctx)?;
-    let retention = setting(ctx, "job_memory_days", "7", |value| {
-        value.parse::<u64>().ok()?.checked_mul(86_400)
-    })?;
-    jobs.prune(Duration::from_secs(retention), ctx)?;
+    check_stopping(ctx)?;
 
     let forecast_url = setting(ctx, "forecast_url", "https://api.open-meteo.com", |url| {
         endpoint(url, "/v1/forecast")
@@ -255,14 +245,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         return Err(Error::InvalidPlace(place.into()));
     }
 
-    let key = jobs::key(ctx.job_id());
-    if let Some(reply) = jobs.reply(&key)? {
-        return Ok(reply);
-    }
-
-    let result = jobs.fetch(&key, || {
-        fetch(place, days, timeout, geocoding_url, forecast_url, ctx)
-    })?;
+    let result = fetch(place, days, timeout, geocoding_url, forecast_url, ctx)?;
     ctx.progress();
     ctx.log(Level::Info, &format!("Fetched forecast for {place:?}"));
     Ok(result)

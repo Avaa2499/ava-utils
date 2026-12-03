@@ -28,8 +28,3 @@ help = "Base URL of the Open-Meteo geocoding API (/v1/search is added), used for
 name = "timeout_secs"
 default = "30"
 help = "Give up on one HTTP request after this many seconds"
-
-[[settings]]
-name = "job_memory_days"
-default = "7"
-help = "Keep completed forecast job replies for this many days"
