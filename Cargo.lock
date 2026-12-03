@@ -2164,6 +2164,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "usb-watcher"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+]
+
+[[package]]
 name = "utf8-zero"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

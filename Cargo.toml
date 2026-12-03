@@ -24,6 +24,7 @@ members = [
     "crates/system/package-lister",
     "crates/system/process-lister",
     "crates/system/system-sensor",
+    "crates/system/usb-watcher",
 ]
 
 [workspace.package]

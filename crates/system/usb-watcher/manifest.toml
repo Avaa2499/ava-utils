@@ -1,0 +1,29 @@
+name = "usb-watcher"
+description = "nothing → drives plugged in or out"
+
+uses = []
+
+takes = []
+gives = ["USB plug or removal events with name, size, and mount paths"]
+
+output = "over-time"
+listener = true
+
+[[commands]]
+name = "watch"
+help = "Report USB devices as they are plugged in or removed"
+
+[[settings]]
+name = "udevadm_path"
+default = "/usr/bin/udevadm"
+help = "Absolute path to the udevadm executable"
+
+[[settings]]
+name = "sysfs_root"
+default = "/sys"
+help = "Absolute path to the sysfs root for USB and block device details"
+
+[[settings]]
+name = "mountinfo_path"
+default = "/proc/self/mountinfo"
+help = "Absolute path to the mount table for this process's mount namespace"
