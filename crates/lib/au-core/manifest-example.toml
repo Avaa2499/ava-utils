@@ -1,0 +1,40 @@
+# Template for a crate's manifest.toml. Field rules: README.md, section Declarations.
+
+name = "calendar"
+description = "date range, or a new event → events, or the event added"
+
+# Crates it takes input from. Its tier is worked out from these.
+uses = []
+
+# What kind of data goes in and comes out (short words, free text).
+takes = ["date range", "new event"]
+gives = ["events", "added event"]
+
+# "one" result per job, or "over-time" results sent with ctx.emit().
+output = "one"
+
+# true if it waits for something outside (clock, file changes, key presses).
+listener = false
+
+# Optional: only for work that can't report progress. Seconds.
+# max_job_time = 600
+
+# One entry per Request variant, for `au help` and tab completion.
+[[commands]]
+name = "between"
+help = "Events overlapping a time range: between <from> <to>"
+
+[[commands]]
+name = "add"
+help = "Add an event: add <title> <start> <end>"
+
+# Declared feedback arrows (README, section Circles). Usually none.
+# [[feedback]]
+# to = "crash-reporter"
+# why = "..."
+
+# Each setting with its default.
+[[settings]]
+name = "file"
+default = "calendar.ics"
+help = "The .ics file, relative to the data folder unless absolute"
