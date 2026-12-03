@@ -23,3 +23,13 @@ help = "The home trash folder (absolute). auto: $XDG_DATA_HOME/Trash, else ~/.lo
 name = "drives"
 default = "auto"
 help = "Top folders of the drives whose .Trash/<uid> and .Trash-<uid> to read, separated by ':' (absolute). auto: every mounted drive. Empty: none"
+
+[[settings]]
+name = "mountinfo"
+default = "/proc/self/mountinfo"
+help = "Absolute path to the Linux mount table used when drives is auto"
+
+[[settings]]
+name = "timezone"
+default = "auto"
+help = "Time zone for deletion dates: auto for local time, or an IANA time zone such as UTC"
