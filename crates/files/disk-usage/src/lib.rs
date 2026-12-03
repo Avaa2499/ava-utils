@@ -7,8 +7,10 @@
 //! links is counted once. The walk stays on the folder's own drive unless the request
 //! says to cross into others. Symbolic links are never followed.
 
+use std::ffi::CString;
 use std::io;
-use std::path::PathBuf;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 
 /// What to measure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,3 +89,27 @@ impl std::fmt::Display for UsageError {
 }
 
 impl std::error::Error for UsageError {}
+
+/// How full the drive holding `path` is.
+pub fn drive_fill(path: &Path) -> io::Result<DriveFill> {
+    let c_path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a NUL byte"))?;
+    // SAFETY: statvfs is a plain C struct of integers, for which all zero bytes is valid.
+    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c_path` is a valid NUL-terminated string and `stats` is a valid, writable
+    // statvfs struct that lives for the whole call.
+    let result = unsafe { libc::statvfs(c_path.as_ptr(), &mut stats) };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let block = stats.f_frsize as u64;
+    let total = (stats.f_blocks as u64).saturating_mul(block);
+    let free = (stats.f_bfree as u64).saturating_mul(block);
+    let available = (stats.f_bavail as u64).saturating_mul(block);
+    Ok(DriveFill {
+        path: path.to_path_buf(),
+        total_bytes: total,
+        used_bytes: total.saturating_sub(free),
+        available_bytes: available,
+    })
+}
