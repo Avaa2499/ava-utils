@@ -50,7 +50,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - On start, a crate makes its socket file, then says hello to the crates it uses and to the crates that use it.
 - Between two crates, the crate that uses the other opens the connection. There is one connection per pair.
 - Data is pushed to the receiver when it is ready. Nothing polls.
-- Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" is missed, the sender raises a warning at each step: yellow after 10 seconds and orange after 20 seconds (both only recorded, for a logging crate to come), then red after 30 seconds, which is sent to crash-reporter as a declared feedback arrow (see [tiers.md](tiers.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
+- Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" is missed, the sender raises a warning at each step: yellow after 11 seconds and orange after 21 seconds (both only recorded, for a logging crate to come), then red after 31 seconds, which is sent to crash-reporter as a declared feedback arrow (see [tiers.md](tiers.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
 - A crashed crate is restarted after a wait that doubles each time it crashes again: 1, 2, 4, then 8 seconds.
 - After 5 crashes within 10 minutes, the crate is not restarted again, and red is sent to crash-reporter.
 
