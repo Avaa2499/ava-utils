@@ -12,9 +12,9 @@ listener = false
 
 [[commands]]
 name = "find"
-help = "List entries under a folder that pass every filter: find <folder> [name <pattern>] [min-size <bytes>] [max-size <bytes>] [modified-after <unix secs>] [modified-before <unix secs>] [empty] [broken-link] [odd-permissions] [unportable-name] [max-depth <n>]"
+help = "List files and links under a folder that pass every filter (* matches any text, ? matches one character): find <folder> [name <pattern>] [min-size <bytes>] [max-size <bytes>] [modified-after <unix ms>] [modified-before <unix ms>] [empty] [broken-link] [odd-permissions] [unportable-name]"
 
 [[settings]]
 name = "case_sensitive"
 default = "false"
-help = "Whether a name pattern tells upper and lower case apart, when the request does not say"
+help = "Whether name patterns distinguish upper and lower case"
