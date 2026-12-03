@@ -45,17 +45,29 @@ pub enum Response {
         notes: Vec<Note>,
         unreadable: Vec<(PathBuf, String)>,
     },
-    Deleted { title: String },
+    Deleted {
+        title: String,
+    },
 }
 
 /// Everything that can go wrong.
 #[derive(Debug)]
 pub enum Error {
     /// The title cannot be used as a file name.
-    BadTitle { title: String, reason: &'static str },
-    AlreadyExists { title: String },
-    NotFound { title: String },
-    Io { path: PathBuf, source: io::Error },
+    BadTitle {
+        title: String,
+        reason: &'static str,
+    },
+    AlreadyExists {
+        title: String,
+    },
+    NotFound {
+        title: String,
+    },
+    Io {
+        path: PathBuf,
+        source: io::Error,
+    },
 }
 
 impl fmt::Display for Error {
@@ -250,7 +262,10 @@ pub fn delete(dir: &Path, title: &str) -> Result<(), Error> {
 fn write_atomic(path: &Path, data: &[u8]) -> Result<(), Error> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().unwrap_or(Path::new("."));
-    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
     let tmp = dir.join(format!(
         ".{name}.tmp-{}-{}",
         std::process::id(),
@@ -337,7 +352,13 @@ mod tests {
         let n = change(&t.0, "Old", None, Some("y")).unwrap();
         assert_eq!(n.body, "y");
         let n = change(&t.0, "Old", Some("New"), None).unwrap();
-        assert_eq!(n, Note { title: "New".into(), body: "y".into() });
+        assert_eq!(
+            n,
+            Note {
+                title: "New".into(),
+                body: "y".into()
+            }
+        );
         assert!(!t.0.join("Old.md").exists());
         assert_eq!(fs::read_to_string(t.0.join("New.md")).unwrap(), "y");
     }
@@ -428,12 +449,22 @@ mod tests {
     #[test]
     fn run_round_trip() {
         let t = TempDir::new("run");
-        run(&t.0, Request::Create { title: "T".into(), body: "b".into() }).unwrap();
+        run(
+            &t.0,
+            Request::Create {
+                title: "T".into(),
+                body: "b".into(),
+            },
+        )
+        .unwrap();
         let r = run(&t.0, Request::FindByTitle { query: "t".into() }).unwrap();
         assert_eq!(
             r,
             Response::Found {
-                notes: vec![Note { title: "T".into(), body: "b".into() }],
+                notes: vec![Note {
+                    title: "T".into(),
+                    body: "b".into()
+                }],
                 unreadable: vec![]
             }
         );

@@ -659,15 +659,25 @@ mod tests {
             let m = Moment::from_line(&cl).unwrap();
             assert_eq!(m.to_line("DTSTART"), back.unwrap_or(line));
         }
-        for bad in ["DTSTART:2026", "DTSTART:20261301", "DTSTART:20261203T256000"] {
-            assert!(Moment::from_line(&parse_line(bad).unwrap()).is_err(), "{bad}");
+        for bad in [
+            "DTSTART:2026",
+            "DTSTART:20261301",
+            "DTSTART:20261203T256000",
+        ] {
+            assert!(
+                Moment::from_line(&parse_line(bad).unwrap()).is_err(),
+                "{bad}"
+            );
         }
     }
 
     #[test]
     fn date_arithmetic() {
         let d = Date::new(2024, 2, 28).unwrap();
-        assert_eq!(Date::from_days(d.days() + 1), Date::new(2024, 2, 29).unwrap());
+        assert_eq!(
+            Date::from_days(d.days() + 1),
+            Date::new(2024, 2, 29).unwrap()
+        );
         assert_eq!(Date::new(1970, 1, 1).unwrap().days(), 0);
         let m = Moment::at(d, Time::new(23, 30, 0).unwrap(), Zone::Utc).plus_seconds(3600);
         assert_eq!(m.date, Date::new(2024, 2, 29).unwrap());

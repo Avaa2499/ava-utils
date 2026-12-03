@@ -42,7 +42,10 @@ pub struct NewEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     /// Events that overlap `[from, to)`.
-    Between { from: Moment, to: Moment },
+    Between {
+        from: Moment,
+        to: Moment,
+    },
     Add(NewEvent),
 }
 
@@ -63,8 +66,13 @@ pub enum Error {
     /// The request itself is not usable (empty title, end before start, ...).
     BadInput(String),
     /// The file has content but no `END:VCALENDAR`, so there is no safe place to add to.
-    NotACalendar { path: PathBuf },
-    Io { path: PathBuf, source: io::Error },
+    NotACalendar {
+        path: PathBuf,
+    },
+    Io {
+        path: PathBuf,
+        source: io::Error,
+    },
 }
 
 impl fmt::Display for Error {
@@ -72,7 +80,11 @@ impl fmt::Display for Error {
         match self {
             Error::BadInput(why) => write!(f, "bad input: {why}"),
             Error::NotACalendar { path } => {
-                write!(f, "{}: not an iCalendar file (no END:VCALENDAR)", path.display())
+                write!(
+                    f,
+                    "{}: not an iCalendar file (no END:VCALENDAR)",
+                    path.display()
+                )
             }
             Error::Io { path, source } => write!(f, "{}: {source}", path.display()),
         }
