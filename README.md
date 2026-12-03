@@ -47,7 +47,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - All crates are built into one program file (`ava-utils <crate>`). Crates built together always share the same helper library and message format.
 - Tests cover every crate on its own and every possible chain of crates, so nothing that worked can break unnoticed.
 - Crates talk directly over local socket files (Unix domain sockets), one per crate. Messages are not saved to disk.
-- Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" stops, the sender sends an error report to crash-reporter, as a declared feedback arrow (see [tiers.md](tiers.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
+- Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" is missed, the sender raises a warning at each step: yellow after 10 seconds and orange after 20 seconds (both only recorded, for a logging crate to come), then red after 30 seconds, which is sent to crash-reporter as a declared feedback arrow (see [tiers.md](tiers.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
 
 ## Benchmarks
 
