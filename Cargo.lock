@@ -42,6 +42,7 @@ dependencies = [
  "contacts",
  "disk-usage",
  "file-finder",
+ "firmware-lister",
  "git-reader",
  "jiff",
  "log-reader",
@@ -452,6 +453,7 @@ name = "firmware-lister"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
  "serde_json",
 ]
 

@@ -292,3 +292,29 @@ fn log_reader_read() {
     assert_eq!(lines[0]["message"], "first");
     assert_eq!(lines[0]["time_ms"], 1_767_225_600_000_i64);
 }
+
+#[test]
+fn firmware_lister_list() {
+    let home = Home::new("firmware-lister", "");
+    let client = home.dir.join("fwupdmgr");
+    write_script(
+        &client,
+        r#"#!/bin/sh
+case "$3" in
+get-devices) printf '%s' '{"Devices":[{"DeviceId":"bios","Name":"BIOS","Version":"1.0","Flags":["updatable"]}]}' ;;
+get-updates) printf '%s' '{"Devices":[{"DeviceId":"bios","Releases":[{"Version":"2.0"}]}]}' ;;
+*) exit 99 ;;
+esac
+"#,
+    );
+    let config = format!(
+        "[firmware-lister]\nfwupdmgr_path = \"{}\"\n",
+        client.display()
+    );
+    fs::write(home.dir.join("config.toml"), config).unwrap();
+    let listed = home.ok(&["firmware-lister", "list"]);
+    let device = &listed["devices"][0];
+    assert_eq!(device["id"], "bios", "{listed}");
+    assert_eq!(device["version"], "1.0");
+    assert_eq!(device["update_versions"][0], "2.0");
+}
