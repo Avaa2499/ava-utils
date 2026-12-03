@@ -8,10 +8,10 @@
 //! restored, moved or removed.
 
 use std::collections::HashSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io;
-use std::os::unix::ffi::OsStringExt;
+use std::io::{self, Read};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -161,6 +161,116 @@ pub fn trash_folders(request: &Request) -> (Vec<TrashFolder>, Vec<Problem>) {
     let mut seen = HashSet::new();
     folders.retain(|f| seen.insert(fs::canonicalize(&f.path).unwrap_or_else(|_| f.path.clone())));
     (folders, problems)
+}
+
+/// Lists everything in every trash folder the request points to. Only reads.
+pub fn list_trash(request: &Request) -> Listing {
+    let (folders, mut problems) = trash_folders(request);
+    let mut items = Vec::new();
+    for folder in &folders {
+        list_folder(folder, &mut items, &mut problems);
+    }
+    // Oldest deletion first, undated last; ties by path so the order is stable.
+    items.sort_by(|a, b| match (a.deleted_at, b.deleted_at) {
+        (Some(x), Some(y)) => x.cmp(&y).then_with(|| a.path.cmp(&b.path)),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => a.path.cmp(&b.path),
+    });
+    Listing { items, problems }
+}
+
+/// Info files bigger than this are not read; real ones are a few hundred bytes.
+const MAX_INFO_BYTES: u64 = 64 * 1024;
+
+/// Lists one trash folder into `items`, noting anything odd in `problems`.
+pub fn list_folder(folder: &TrashFolder, items: &mut Vec<TrashItem>, problems: &mut Vec<Problem>) {
+    let files_dir = folder.path.join("files");
+    let info_dir = folder.path.join("info");
+    let mut names = HashSet::new();
+    match fs::read_dir(&files_dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => problems.push(Problem {
+            path: files_dir.clone(),
+            kind: ProblemKind::Unreadable(e.to_string()),
+        }),
+        Ok(entries) => {
+            for entry in entries {
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(e) => {
+                        problems.push(Problem {
+                            path: files_dir.clone(),
+                            kind: ProblemKind::Unreadable(e.to_string()),
+                        });
+                        continue;
+                    }
+                };
+                let name = entry.file_name();
+                let path = entry.path();
+                let is_dir = fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir());
+                let mut info_name = name.clone();
+                info_name.push(".trashinfo");
+                let info_path = info_dir.join(&info_name);
+                let (original_path, deleted_at) = match read_info(&info_path) {
+                    Ok(info) => {
+                        let original = match &folder.top {
+                            Some(top) if info.path.is_relative() => top.join(&info.path),
+                            _ => info.path,
+                        };
+                        (Some(original), info.deleted_at)
+                    }
+                    Err(kind) => {
+                        problems.push(Problem {
+                            path: info_path,
+                            kind,
+                        });
+                        (None, None)
+                    }
+                };
+                names.insert(name);
+                items.push(TrashItem {
+                    trash: folder.path.clone(),
+                    path,
+                    original_path,
+                    deleted_at,
+                    is_dir,
+                });
+            }
+        }
+    }
+    // Info files whose item is gone are reported, not listed.
+    if let Ok(entries) = fs::read_dir(&info_dir) {
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let bytes = file_name.as_bytes();
+            if let Some(stem) = bytes.strip_suffix(b".trashinfo")
+                && !names.contains(OsStr::from_bytes(stem))
+            {
+                problems.push(Problem {
+                    path: entry.path(),
+                    kind: ProblemKind::InfoWithoutItem,
+                });
+            }
+        }
+    }
+}
+
+/// Reads and parses one info file.
+fn read_info(path: &Path) -> Result<TrashInfo, ProblemKind> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(ProblemKind::MissingInfo),
+        Err(e) => return Err(ProblemKind::Unreadable(e.to_string())),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_INFO_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| ProblemKind::Unreadable(e.to_string()))?;
+    if bytes.len() as u64 > MAX_INFO_BYTES {
+        return Err(ProblemKind::BadInfo("info file is too big".to_string()));
+    }
+    parse_trash_info(&String::from_utf8_lossy(&bytes)).map_err(ProblemKind::BadInfo)
 }
 
 /// True if `path` is a folder and not a symbolic link.
