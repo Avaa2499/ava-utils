@@ -1,0 +1,25 @@
+name = "trash-lister"
+description = "nothing → files in the trash and when they were deleted"
+
+uses = []
+
+takes = []
+gives = ["trashed files", "deletion dates", "original paths"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "list"
+help = "List everything in the home trash and in each drive's trash: list"
+
+[[settings]]
+name = "home_trash"
+default = "auto"
+help = "The home trash folder (absolute). auto: $XDG_DATA_HOME/Trash, else ~/.local/share/Trash. Empty: none"
+
+[[settings]]
+name = "drives"
+default = "auto"
+help = "Top folders of the drives whose .Trash/<uid> and .Trash-<uid> to read, separated by ':' (absolute). auto: every mounted drive. Empty: none"
