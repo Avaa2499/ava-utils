@@ -1,0 +1,20 @@
+name = "recent-files"
+description = "nothing → recently opened files"
+
+uses = []
+
+takes = []
+gives = ["recently opened files"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "list"
+help = "Files opened recently through desktop apps, newest first, with when and in which app: list"
+
+[[settings]]
+name = "file"
+default = "~/.local/share/recently-used.xbel"
+help = "The desktop's recent-files list (recently-used.xbel); ~ is the home folder"
