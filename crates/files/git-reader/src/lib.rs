@@ -400,6 +400,87 @@ impl Repo {
         Ok(files)
     }
 
+    /// Uncommitted changes: staged ones (index against the checked-out commit) first,
+    /// then ones only in the working folder, each sorted by path. Untracked files are
+    /// listed one by one; ignored files are left out.
+    pub fn changes(&self) -> Result<Vec<Change>, GitError> {
+        use gix::diff::index::ChangeRef;
+        use gix::status::index_worktree::iter::Summary;
+
+        if self.repo.workdir().is_none() {
+            return Err(GitError::NoWorkingFolder);
+        }
+        let iter = self
+            .repo
+            .status(gix::progress::Discard)
+            .map_err(read_err)?
+            .untracked_files(gix::status::UntrackedFiles::Files)
+            .into_iter(Vec::<gix::bstr::BString>::new())
+            .map_err(read_err)?;
+        let (mut staged, mut unstaged) = (Vec::new(), Vec::new());
+        for item in iter {
+            match item.map_err(read_err)? {
+                gix::status::Item::TreeIndex(change) => {
+                    let (kind, from) = match &change {
+                        ChangeRef::Addition { .. } => (ChangeKind::Added, None),
+                        ChangeRef::Deletion { .. } => (ChangeKind::Removed, None),
+                        ChangeRef::Modification { .. } => (ChangeKind::Modified, None),
+                        ChangeRef::Rewrite {
+                            source_location,
+                            copy,
+                            ..
+                        } => (
+                            if *copy {
+                                ChangeKind::Copied
+                            } else {
+                                ChangeKind::Renamed
+                            },
+                            Some(repo_path(source_location.as_ref())),
+                        ),
+                    };
+                    staged.push(Change {
+                        path: repo_path(change.location()),
+                        from,
+                        kind,
+                        staged: true,
+                    });
+                }
+                gix::status::Item::IndexWorktree(item) => {
+                    // No summary: only a note that the index's file times are stale.
+                    let Some(summary) = item.summary() else {
+                        continue;
+                    };
+                    let kind = match summary {
+                        Summary::Added => ChangeKind::Untracked,
+                        Summary::IntentToAdd => ChangeKind::Added,
+                        Summary::Removed => ChangeKind::Removed,
+                        Summary::Modified => ChangeKind::Modified,
+                        Summary::TypeChange => ChangeKind::TypeChanged,
+                        Summary::Renamed => ChangeKind::Renamed,
+                        Summary::Copied => ChangeKind::Copied,
+                        Summary::Conflict => ChangeKind::Conflict,
+                    };
+                    let from = match &item {
+                        gix::status::index_worktree::Item::Rewrite { source, .. } => {
+                            Some(repo_path(source.rela_path()))
+                        }
+                        _ => None,
+                    };
+                    unstaged.push(Change {
+                        path: repo_path(item.rela_path()),
+                        from,
+                        kind,
+                        staged: false,
+                    });
+                }
+            }
+        }
+        staged.sort_by(|a, b| a.path.cmp(&b.path));
+        unstaged.sort_by(|a, b| a.path.cmp(&b.path));
+        staged.append(&mut unstaged);
+        Ok(staged)
+    }
+
     /// Commits reachable from `from` but not from `not`.
     fn count_only_in(&self, from: gix::ObjectId, not: gix::ObjectId) -> Result<usize, GitError> {
         let walk = self
@@ -688,6 +769,78 @@ mod tests {
                 ..Default::default()
             }),
             Err(GitError::BadRange)
+        );
+    }
+
+    #[test]
+    fn lists_uncommitted_changes() {
+        let tmp = history();
+        let d = &tmp.0;
+        let repo = open(d).unwrap();
+        assert!(repo.changes().unwrap().is_empty());
+
+        fs::write(d.join("staged.txt"), "s\n").unwrap();
+        git(d, &["add", "staged.txt"], 0);
+        fs::write(d.join("a.txt"), "changed\n").unwrap();
+        fs::remove_file(d.join("dir/b.txt")).unwrap();
+        fs::write(d.join("new.txt"), "n\n").unwrap();
+        fs::write(d.join(".gitignore"), "*.log\n").unwrap();
+        fs::write(d.join("skip.log"), "ignored\n").unwrap();
+
+        let changes: Vec<_> = repo
+            .changes()
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.path.to_string_lossy().into_owned(), c.kind, c.staged))
+            .collect();
+        let expect = |p: &str, k, s| (p.to_string(), k, s);
+        assert_eq!(
+            changes,
+            [
+                expect("staged.txt", ChangeKind::Added, true),
+                expect(".gitignore", ChangeKind::Untracked, false),
+                expect("a.txt", ChangeKind::Modified, false),
+                expect("dir/b.txt", ChangeKind::Removed, false),
+                expect("new.txt", ChangeKind::Untracked, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn lists_staged_renames_and_works_before_the_first_commit() {
+        let tmp = new_repo();
+        let d = &tmp.0;
+        fs::write(d.join("first.txt"), "x\n").unwrap();
+        git(d, &["add", "first.txt"], 0);
+        let repo = open(d).unwrap();
+        let changes = repo.changes().unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            (changes[0].kind, changes[0].staged),
+            (ChangeKind::Added, true)
+        );
+
+        git(d, &["commit", "-q", "-m", "first"], 100);
+        git(d, &["mv", "first.txt", "second.txt"], 100);
+        let changes = open(d).unwrap().changes().unwrap();
+        assert_eq!(
+            changes,
+            [Change {
+                path: "second.txt".into(),
+                from: Some("first.txt".into()),
+                kind: ChangeKind::Renamed,
+                staged: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_bare_repo_has_no_working_folder() {
+        let tmp = TempDir::new();
+        git(&tmp.0, &["init", "-q", "--bare"], 0);
+        assert_eq!(
+            open(&tmp.0).unwrap().changes(),
+            Err(GitError::NoWorkingFolder)
         );
     }
 
