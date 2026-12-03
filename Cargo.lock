@@ -1346,6 +1346,9 @@ checksum = "9737e026353e5cd0736f98eddae28665118eb6f6600902a7f50db585621fecb6"
 [[package]]
 name = "notes"
 version = "0.1.0"
+dependencies = [
+ "au-core",
+]
 
 [[package]]
 name = "notify"
