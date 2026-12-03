@@ -89,3 +89,6 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         Request::Speed => jobs::run(&data.join("jobs"), ctx),
     }
 }
+
+#[cfg(test)]
+mod tests;
