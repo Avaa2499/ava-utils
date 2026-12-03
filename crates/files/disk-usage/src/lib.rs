@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 mod mounts;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug)]
 pub enum Request {
