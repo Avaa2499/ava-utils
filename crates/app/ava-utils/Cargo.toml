@@ -15,6 +15,7 @@ calendar = { path = "../../planning/calendar" }
 clipboard = { path = "../../system/clipboard" }
 contacts = { path = "../../planning/contacts" }
 disk-usage = { path = "../../files/disk-usage" }
+downloader = { path = "../../network/downloader" }
 drive-health-reader = { path = "../../system/drive-health-reader" }
 file-finder = { path = "../../files/file-finder" }
 firmware-lister = { path = "../../system/firmware-lister" }

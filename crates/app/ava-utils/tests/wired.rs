@@ -366,3 +366,31 @@ esac
     let read = home.ok(&["clipboard", "read"]);
     assert_eq!(read["Read"]["Text"], "hello", "{read}");
 }
+
+#[test]
+fn downloader_get_from_local_server() {
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+    let home = Home::new("downloader", "");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}/file.txt", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+        }
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nabcdef")
+            .unwrap();
+    });
+    let got = home.ok(&["downloader", "get", &url]);
+    server.join().unwrap();
+    let path = PathBuf::from(got["path"].as_str().unwrap());
+    assert!(path.starts_with(home.dir.join("downloader")), "{got}");
+    assert_eq!(fs::read(&path).unwrap(), b"abcdef");
+}

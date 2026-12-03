@@ -42,6 +42,7 @@ dependencies = [
  "clipboard",
  "contacts",
  "disk-usage",
+ "downloader",
  "drive-health-reader",
  "file-finder",
  "firmware-lister",

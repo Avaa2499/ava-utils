@@ -6,6 +6,7 @@ mod calendar_adapter;
 mod clipboard_adapter;
 mod contacts_adapter;
 mod disk_usage_adapter;
+mod downloader_adapter;
 mod drive_health_reader_adapter;
 mod file_finder_adapter;
 mod firmware_lister_adapter;
@@ -44,6 +45,7 @@ static FIRMWARE_LISTER: firmware_lister_adapter::FirmwareLister =
 static DRIVE_HEALTH_READER: drive_health_reader_adapter::DriveHealthReader =
     drive_health_reader_adapter::DriveHealthReader;
 static CLIPBOARD: clipboard_adapter::Clipboard = clipboard_adapter::Clipboard;
+static DOWNLOADER: downloader_adapter::Downloader = downloader_adapter::Downloader;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
@@ -56,6 +58,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &FILE_FINDER,
     &GIT_READER,
     &NOTES,
+    &DOWNLOADER,
     &CLIPBOARD,
     &DRIVE_HEALTH_READER,
     &FIRMWARE_LISTER,
