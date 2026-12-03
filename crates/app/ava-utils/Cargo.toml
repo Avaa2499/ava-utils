@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 au-core.workspace = true
+audio-control = { path = "../../media/audio-control" }
 calendar = { path = "../../planning/calendar" }
 clipboard = { path = "../../system/clipboard" }
 clock = { path = "../../system/clock" }

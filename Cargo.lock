@@ -34,10 +34,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-control"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ava-utils"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "audio-control",
  "calendar",
  "clipboard",
  "clock",
