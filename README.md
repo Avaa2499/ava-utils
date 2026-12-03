@@ -43,7 +43,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 - Nothing starts on its own. The user runs `au` (the name is set in the config file) to install, remove, list, start, stop and talk to crates, with the same commands as the old `au`: `install`, `remove`, `list`, `status`, `enable`, `disable`, `check`, `help`, and `au <crate> <args>`.
 - Starting at login is a setting, off by default. When it is on, every crate starts at login, except disabled ones. The GUI also starts every crate except disabled ones.
-- A running crate with nothing to do stays running, waiting on its socket (no CPU). There is no sleep mode; it stops only when disabled, when the GUI closes or at logout.
+- A running crate with nothing to do stays running, waiting on its socket (no CPU). There is no sleep mode; it stops only when disabled or at logout. Closing the GUI never stops crates.
 - Disabled means "don't run it right now". A disabled crate never starts on its own; a crate that needs it reports that it is disabled.
 - A crate that needs another crate that isn't running (and isn't disabled) starts it, using the two locks below, so two crates never start the same crate twice.
 - Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
