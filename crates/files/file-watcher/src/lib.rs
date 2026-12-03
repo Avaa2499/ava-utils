@@ -114,8 +114,8 @@ fn setting_ms(ctx: &dyn Ctx<Response>, name: &str, default: u64) -> Result<u64, 
     }
 }
 
-/// Where crates write: the folder holding every crate's data folder (this crate's
-/// data folder's parent).
+/// Where crates write: the install folder, which holds every crate's own folder (so it
+/// is the parent of this crate's folder), plus config.toml and flows/.
 fn crates_data_root(data_dir: &Path) -> PathBuf {
     data_dir.parent().unwrap_or(data_dir).to_path_buf()
 }
