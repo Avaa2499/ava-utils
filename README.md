@@ -106,7 +106,8 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - A result that is already a file goes as its absolute path. The sender does not change or delete it until "done". A file the sender did not make is never deleted.
 - A result made in memory is kept in memory while the job runs. If it passes the disk size (a setting, 256 MiB by default), it is written to a file, and the rest of the result goes to that file.
 - When the job is done: a result up to the size limit goes in one message; a bigger result in memory goes in 64 KiB pieces, which the receiver's helper library puts back together; a result on disk goes as its path.
-- After "done", the sender frees the memory or deletes its file. On start, a crate deletes files left from a crash.
+- After "done", the sender frees the memory or deletes its file.
+- Temp files all use one naming pattern, `.<name>.tmp-<id>`. Each crate manages its own temp files, in its own folder. On start, a temp file it doesn't know is left from a crash: the crate checks its dates and decides what to do with it (resume, keep or delete).
 - If the receiver crashes, the sender sends the result again from memory or from the file. If the sender crashes, it does the job again.
 - If the disk is too full for a file, the sender sends an error and does not crash.
 - A crate that makes results over time (live captions, file changes) sends each result as its own message, as it is made. Each crate declares which kind of output it gives.
@@ -115,7 +116,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 ## Trust
 
 - A crate can never pretend to be another crate.
-- For now, every action a crate takes waits for Ava's yes, not only destructive ones. Later, only chosen actions will.
+- For now, every action a crate takes waits for Ava's yes, not only destructive ones. Later, only chosen actions will. The yes comes before the job is sent; without it, nothing is sent and nothing runs.
 
 ## Upgrades
 
