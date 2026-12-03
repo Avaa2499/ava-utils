@@ -38,6 +38,8 @@ pub struct CratePaths {
     pub alive_lock: PathBuf,
     pub restart_lock: PathBuf,
     pub pid_file: PathBuf,
+    pub crashes_file: PathBuf,
+    pub crash_note: PathBuf,
 }
 
 impl CratePaths {
@@ -57,6 +59,8 @@ impl CratePaths {
             alive_lock: run_dir.join("alive.lock"),
             restart_lock: run_dir.join("restart.lock"),
             pid_file: run_dir.join("pid"),
+            crashes_file: run_dir.join("crashes"),
+            crash_note: run_dir.join("crash-note"),
             crate_dir,
             run_dir,
             socket,
@@ -162,6 +166,17 @@ pub fn ensure_running_within(
         Err(TryLockError::Error(e)) => return Err(format!("alive lock: {e}")),
     }
 
+    spawn_and_wait(paths, &restart, spawn, timeout)
+}
+
+/// Steps 3 and 4 of the start procedure: with the restart lock held and the crate dead,
+/// start it, wait until it holds its alive lock, then let go of the restart lock.
+fn spawn_and_wait(
+    paths: &CratePaths,
+    restart: &File,
+    spawn: &dyn Fn() -> io::Result<Child>,
+    timeout: Duration,
+) -> Result<Started, String> {
     let mut child = spawn().map_err(|e| format!("start crate: {e}"))?;
     let deadline = Instant::now() + timeout;
     let probe = open_lock_file(&paths.alive_lock).map_err(|e| format!("alive lock: {e}"))?;
@@ -183,6 +198,148 @@ pub fn ensure_running_within(
     }
     let _ = restart.unlock();
     Ok(Started::Spawned)
+}
+
+/// Crashes older than this are forgotten.
+pub const CRASH_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+/// This many crashes inside [`CRASH_WINDOW`] and the crate is not restarted again.
+pub const CRASH_LIMIT: usize = 5;
+
+/// The wait before restart number `crashes_in_window` (1, 2, 4, then 8 seconds).
+///
+/// With the environment variable `AU_TEST_FAST_BACKOFF=1` (set by tests only) the unit is 10 ms
+/// instead of one second, so tests do not wait.
+pub fn backoff_step(crashes_in_window: usize) -> Duration {
+    let fast = std::env::var_os("AU_TEST_FAST_BACKOFF").is_some_and(|v| v == "1");
+    backoff_with(
+        if fast {
+            Duration::from_millis(10)
+        } else {
+            Duration::from_secs(1)
+        },
+        crashes_in_window,
+    )
+}
+
+fn backoff_with(unit: Duration, crashes_in_window: usize) -> Duration {
+    unit * (1u32 << crashes_in_window.clamp(1, 4).saturating_sub(1))
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The crash times (Unix ms) in `path` that are inside the window ending at `now`.
+/// A missing or unreadable file is no crashes; lines that are not numbers are dropped.
+pub fn read_crashes(path: &Path, now: u64) -> Vec<u64> {
+    let window = CRASH_WINDOW.as_millis() as u64;
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.trim().parse::<u64>().ok())
+        .filter(|time| time.saturating_add(window) > now)
+        .collect()
+}
+
+fn write_crashes(path: &Path, crashes: &[u64]) -> Result<(), String> {
+    let text: String = crashes.iter().map(|t| format!("{t}\n")).collect();
+    fs::write(path, text).map_err(|e| format!("write crash file: {e}"))
+}
+
+fn alive_held(paths: &CratePaths) -> Result<bool, String> {
+    let file = open_lock_file(&paths.alive_lock).map_err(|e| format!("alive lock: {e}"))?;
+    match file.try_lock() {
+        Ok(()) => {
+            file.unlock().map_err(|e| format!("alive lock: {e}"))?;
+            Ok(false)
+        }
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(e)) => Err(format!("alive lock: {e}")),
+    }
+}
+
+/// The note the restarted crate logs: when the crash was seen and, if the pid in `run/pid`
+/// is gone, "process gone".
+fn crash_note_text(paths: &CratePaths, now: u64) -> String {
+    let gone = fs::read_to_string(&paths.pid_file)
+        .ok()
+        .map(|pid| pid.trim().to_string())
+        .filter(|pid| Path::new("/proc").is_dir() && !Path::new("/proc").join(pid).exists())
+        .is_some();
+    if gone {
+        format!("crashed (seen at {now}): process gone")
+    } else {
+        format!("crashed (seen at {now})")
+    }
+}
+
+/// A visitor's connection to `name` dropped while it waited for a reply. Get the crate
+/// running again, or say why not.
+///
+/// 1. Alive lock held: if the socket answers the crate is fine, return. Otherwise (the lock
+///    may be freed late) wait the next backoff step and look again, at most 4 times.
+/// 2. Alive lock free: take the restart lock (if taken, someone else is restarting: wait for
+///    the socket). Under the lock, add the crash to `run/crashes` (only the last 10 minutes are
+///    kept) and write `run/crash-note`.
+/// 3. The 5th crash in 10 minutes is not restarted.
+/// 4. Otherwise wait the backoff step for this crash and start the crate.
+pub fn recover_crashed(
+    paths: &CratePaths,
+    name: &str,
+    spawn: &dyn Fn() -> io::Result<Child>,
+) -> Result<(), String> {
+    recover_with(paths, name, spawn, &backoff_step)
+}
+
+fn recover_with(
+    paths: &CratePaths,
+    name: &str,
+    spawn: &dyn Fn() -> io::Result<Child>,
+    backoff: &dyn Fn(usize) -> Duration,
+) -> Result<(), String> {
+    fs::create_dir_all(&paths.run_dir).map_err(|e| format!("create run folder: {e}"))?;
+    let mut waited = 0;
+    while alive_held(paths)? {
+        if UnixStream::connect(&paths.socket).is_ok() {
+            return Ok(());
+        }
+        if waited == 4 {
+            return Err(format!(
+                "{name}: connection dropped but the crate still holds its alive lock"
+            ));
+        }
+        waited += 1;
+        sleep(backoff(waited));
+    }
+
+    let restart = open_lock_file(&paths.restart_lock).map_err(|e| format!("restart lock: {e}"))?;
+    match restart.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return wait_for_socket(paths, START_TIMEOUT),
+        Err(TryLockError::Error(e)) => return Err(format!("restart lock: {e}")),
+    }
+    if alive_held(paths)? {
+        let _ = restart.unlock();
+        return Ok(());
+    }
+
+    let now = now_ms();
+    let mut crashes = read_crashes(&paths.crashes_file, now);
+    crashes.push(now);
+    write_crashes(&paths.crashes_file, &crashes)?;
+    if crashes.len() >= CRASH_LIMIT {
+        let _ = restart.unlock();
+        return Err(format!(
+            "red: {name} crashed {CRASH_LIMIT} times in 10 minutes, not restarted"
+        ));
+    }
+    fs::write(&paths.crash_note, crash_note_text(paths, now))
+        .map_err(|e| format!("write crash note: {e}"))?;
+    sleep(backoff(crashes.len()));
+    spawn_and_wait(paths, &restart, spawn, START_TIMEOUT).map(|_| ())
 }
 
 #[cfg(test)]
@@ -255,6 +412,60 @@ mod tests {
         let paths = CratePaths::new(&dir, "notes").unwrap();
         let _first = take_alive_lock(&paths).unwrap();
         assert!(take_alive_lock(&paths).is_err());
+    }
+
+    #[test]
+    fn backoff_is_1_2_4_8_seconds() {
+        let secs = |n| backoff_with(Duration::from_secs(1), n).as_secs();
+        assert_eq!(
+            [secs(1), secs(2), secs(3), secs(4), secs(9)],
+            [1, 2, 4, 8, 8]
+        );
+    }
+
+    #[test]
+    fn crash_file_keeps_only_the_last_ten_minutes() {
+        let dir = scratch("crashes");
+        let path = dir.join("crashes");
+        let now = 10_000_000;
+        let window = CRASH_WINDOW.as_millis() as u64;
+        fs::write(
+            &path,
+            format!(
+                "{}\nnot a number\n{}\n{}\n",
+                now - window - 1,
+                now - window + 1,
+                now - 5
+            ),
+        )
+        .unwrap();
+        assert_eq!(read_crashes(&path, now), vec![now - window + 1, now - 5]);
+        assert!(read_crashes(&dir.join("missing"), now).is_empty());
+    }
+
+    #[test]
+    fn fifth_crash_in_the_window_is_not_restarted() {
+        let dir = scratch("cutoff");
+        let paths = CratePaths::new(&dir, "notes").unwrap();
+        fs::create_dir_all(&paths.run_dir).unwrap();
+        let now = now_ms();
+        let before = format!("{}\n{}\n{}\n", now - 3000, now - 2000, now - 1000);
+        fs::write(&paths.crashes_file, &before).unwrap();
+        let fast = |n| backoff_with(Duration::from_millis(1), n);
+        let reached = std::cell::Cell::new(false);
+        let spawn = || {
+            reached.set(true);
+            Err(io::Error::other("stop here"))
+        };
+        let error = recover_with(&paths, "notes", &spawn, &fast).unwrap_err();
+        assert!(reached.get() && error.contains("stop here"), "{error}");
+        assert_eq!(read_crashes(&paths.crashes_file, now_ms()).len(), 4);
+        let error = recover_with(&paths, "notes", &no_spawn, &fast).unwrap_err();
+        assert_eq!(
+            error,
+            "red: notes crashed 5 times in 10 minutes, not restarted"
+        );
+        assert_eq!(read_crashes(&paths.crashes_file, now_ms()).len(), 5);
     }
 
     #[test]
