@@ -41,6 +41,8 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 ## Running
 
+- Nothing starts on its own. The user runs `au` (the name is set in the config file) to install, remove, list, start, stop and talk to crates, with the same commands as the old `au`: `install`, `remove`, `list`, `status`, `enable`, `disable`, `check`, `help`, and `au <crate> <args>`.
+- Starting at login is a setting, off by default.
 - Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
 - Crate code never assumes it is a process, so another way of running (e.g. threads on Android) can be added later without changing crates.
 - All crates are built into one program file (`ava-utils <crate>`). Crates built together always share the same helper library and message format.
