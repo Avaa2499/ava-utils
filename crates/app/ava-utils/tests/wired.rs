@@ -114,3 +114,16 @@ fn file_finder_find() {
     assert_eq!(paths.len(), 1, "{found}");
     assert!(paths[0].as_str().unwrap().ends_with("a.txt"));
 }
+
+#[test]
+fn disk_usage_measure() {
+    let home = Home::new("disk-usage", "");
+    let tree = home.dir.join("tree");
+    fs::create_dir_all(tree.join("big")).unwrap();
+    fs::write(tree.join("big/f"), vec![0u8; 100_000]).unwrap();
+    let measured = home.ok(&["disk-usage", "measure", tree.to_str().unwrap()]);
+    let folders = measured["folders"].as_array().unwrap();
+    assert!(!folders.is_empty(), "{measured}");
+    assert!(folders[0]["bytes"].as_u64().unwrap() >= 100_000);
+    assert!(measured["drives"].is_array());
+}

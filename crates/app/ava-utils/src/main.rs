@@ -4,6 +4,7 @@
 mod args;
 mod calendar_adapter;
 mod contacts_adapter;
+mod disk_usage_adapter;
 mod file_finder_adapter;
 mod notes_adapter;
 mod todo_list_adapter;
@@ -19,6 +20,7 @@ use au_core::{CrateAdapter, command_help};
 
 static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
 static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
+static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 static TODO_LIST: todo_list_adapter::TodoList = todo_list_adapter::TodoList;
@@ -26,6 +28,7 @@ static TODO_LIST: todo_list_adapter::TodoList = todo_list_adapter::TodoList;
 const CRATES: &[&dyn CrateAdapter] = &[
     &CALENDAR,
     &CONTACTS,
+    &DISK_USAGE,
     &FILE_FINDER,
     &NOTES,
     &TODO_LIST,

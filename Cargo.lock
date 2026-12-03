@@ -40,6 +40,7 @@ dependencies = [
  "au-core",
  "calendar",
  "contacts",
+ "disk-usage",
  "file-finder",
  "jiff",
  "notes",
@@ -329,6 +330,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "rustix",
+ "serde",
 ]
 
 [[package]]

@@ -3,6 +3,7 @@
 use au_core::{Ctx, Level};
 use rustix::fd::{AsFd, OwnedFd};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat, fstat, open, openat, statat};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -16,12 +17,12 @@ mod mounts;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Measure { folder: PathBuf },
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub folders: Vec<FolderSize>,
     pub drives: Vec<DriveFill>,
@@ -30,14 +31,14 @@ pub struct Response {
     pub stopped: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderSize {
     pub path: PathBuf,
     /// Sum of regular file lengths in this subtree, including nested folders.
     pub bytes: u64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DriveFill {
     pub mount_point: PathBuf,
     pub total_bytes: u64,
@@ -46,7 +47,7 @@ pub struct DriveFill {
     pub available_bytes: u64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Skipped {
     pub path: PathBuf,
     pub reason: String,
