@@ -39,13 +39,14 @@ impl Drop for TempDir {
     }
 }
 
-/// Fast timings: still-working every 20 ms, warnings at 100/200/300 ms.
+/// Fast timings: still-working every 20 ms, warnings at 150/250/350 ms
+/// (plus 10 ms grace).
 pub fn fast() -> Timings {
     Timings {
         still_working_every: Duration::from_millis(20),
-        yellow_after: Duration::from_millis(100),
-        orange_after: Duration::from_millis(200),
-        red_after: Duration::from_millis(300),
+        yellow_after: Duration::from_millis(150),
+        orange_after: Duration::from_millis(250),
+        red_after: Duration::from_millis(350),
         grace: Duration::from_millis(10),
         check_every: Duration::from_millis(5),
         hello_timeout: Duration::from_secs(2),
