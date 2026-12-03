@@ -46,6 +46,7 @@ dependencies = [
  "notes",
  "serde_json",
  "todo-list",
+ "trash-lister",
 ]
 
 [[package]]
@@ -509,6 +510,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "gix",
+ "serde",
 ]
 
 [[package]]
@@ -1725,6 +1727,7 @@ dependencies = [
  "au-core",
  "jiff",
  "quick-xml",
+ "serde",
 ]
 
 [[package]]
@@ -2066,6 +2069,7 @@ dependencies = [
  "au-core",
  "jiff",
  "rustix",
+ "serde",
 ]
 
 [[package]]

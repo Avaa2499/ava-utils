@@ -8,6 +8,7 @@ mod disk_usage_adapter;
 mod file_finder_adapter;
 mod notes_adapter;
 mod todo_list_adapter;
+mod trash_lister_adapter;
 
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -23,6 +24,7 @@ static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
+static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static TODO_LIST: todo_list_adapter::TodoList = todo_list_adapter::TodoList;
 
 const CRATES: &[&dyn CrateAdapter] = &[
@@ -32,6 +34,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &FILE_FINDER,
     &NOTES,
     &TODO_LIST,
+    &TRASH_LISTER,
 ];
 
 fn find(name: &str) -> Option<&'static dyn CrateAdapter> {

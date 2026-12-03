@@ -127,3 +127,30 @@ fn disk_usage_measure() {
     assert!(folders[0]["bytes"].as_u64().unwrap() >= 100_000);
     assert!(measured["drives"].is_array());
 }
+
+#[test]
+fn trash_lister_list() {
+    let home = Home::new("trash-lister", "");
+    let trash = home.dir.join("trash");
+    fs::create_dir_all(trash.join("files")).unwrap();
+    fs::create_dir_all(trash.join("info")).unwrap();
+    fs::write(trash.join("files/old.txt"), "x").unwrap();
+    fs::write(
+        trash.join("info/old.txt.trashinfo"),
+        "[Trash Info]\nPath=/home/someone/old.txt\nDeletionDate=2026-12-03T09:00:00\n",
+    )
+    .unwrap();
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[trash-lister]\nhome_trash = \"{}\"\ndrives = \"\"\ntimezone = \"UTC\"\n",
+            trash.display()
+        ),
+    )
+    .unwrap();
+    let listed = home.ok(&["trash-lister", "list"]);
+    let items = listed["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{listed}");
+    assert_eq!(items[0]["original_path"], "/home/someone/old.txt");
+    assert_eq!(items[0]["deleted_ms"], 1_796_288_400_000_i64);
+}
