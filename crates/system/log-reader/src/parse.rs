@@ -1,5 +1,5 @@
 use crate::LogLine;
-use chrono::{DateTime, Datelike, Local, NaiveDateTime};
+use jiff::{ZonedDateTime, civil::DateTime, tz::AmbiguousOffset};
 use serde_json::Value;
 
 fn field(text: &str) -> Option<(&str, &str)> {
@@ -8,9 +8,61 @@ fn field(text: &str) -> Option<(&str, &str)> {
 }
 
 fn iso(time: &str) -> Option<i64> {
-    DateTime::parse_from_rfc3339(&time.replace(',', "."))
-        .ok()
-        .map(|date| date.timestamp_millis())
+    let (date, mut offset) = time.split_at_checked(19)?;
+    // Keep RFC 3339's required separators and two-digit time fields.
+    let bytes = date.as_bytes();
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !matches!(bytes[10], b'T' | b't')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return None;
+    }
+    let mut fraction_ms = 0;
+    if let Some(fraction) = offset.strip_prefix(['.', ',']) {
+        let len = fraction.bytes().take_while(u8::is_ascii_digit).count();
+        if len == 0 {
+            return None;
+        }
+        for (digit, place) in fraction.bytes().take(len).zip([100, 10, 1]) {
+            fraction_ms += i64::from(digit - b'0') * place;
+        }
+        offset = &fraction[len..];
+    }
+    let offset_ms = match offset.as_bytes() {
+        [b'Z' | b'z'] => 0,
+        _ => {
+            let (sign, digits) = if let Some(digits) = offset.strip_prefix('+') {
+                (1, digits)
+            } else {
+                (-1, offset.strip_prefix(['-', '−'])?)
+            };
+            let [
+                h1 @ b'0'..=b'2',
+                h2 @ b'0'..=b'9',
+                b':',
+                m1 @ b'0'..=b'5',
+                m2 @ b'0'..=b'9',
+            ] = *digits.as_bytes()
+            else {
+                return None;
+            };
+            let hours = (h1 - b'0') * 10 + (h2 - b'0');
+            if hours > 23 {
+                return None;
+            }
+            let minutes = (m1 - b'0') * 10 + (m2 - b'0');
+            sign * (i64::from(hours) * 60 + i64::from(minutes)) * 60_000
+        }
+    };
+    // Civil arithmetic keeps the full RFC 3339 year range at every offset.
+    let stamp = date.parse::<DateTime>().ok()?;
+    let epoch = jiff::civil::date(1970, 1, 1).at(0, 0, 0, 0);
+    // Jiff clamps second 60 to 59. Preserve its Unix millisecond value.
+    let leap_ms = if date.ends_with(":60") { 1000 } else { 0 };
+    let since_epoch_ms = i64::try_from(stamp.duration_since(epoch).as_millis()).ok()?;
+    Some(since_epoch_ms - offset_ms + fraction_ms + leap_ms)
 }
 
 fn program(value: &str) -> Option<String> {
@@ -37,20 +89,25 @@ fn facility_prefix(text: &str) -> Option<(u8, &str)> {
     Some((priority % 8, rest))
 }
 
-fn legacy_time(time: &str, reference: DateTime<Local>) -> Option<i64> {
+fn legacy_time(time: &str, reference: &ZonedDateTime) -> Option<i64> {
     // A file's modification time supplies the year for yearless syslog.
     // Older records in the same file can be from the preceding December.
     [reference.year(), reference.year() - 1]
         .into_iter()
         .find_map(|year| {
-            let date =
-                NaiveDateTime::parse_from_str(&format!("{year} {time}"), "%Y %b %e %T").ok()?;
-            let date = date.and_local_timezone(Local).earliest()?;
-            (date <= reference).then(|| date.timestamp_millis())
+            let date = DateTime::strptime("%Y %b %e %T", format!("{year:04} {time}")).ok()?;
+            let date = reference.time_zone().to_ambiguous_timestamp(date);
+            if matches!(date.offset(), AmbiguousOffset::Gap { .. }) {
+                return None;
+            }
+            let stamp = date.earlier().ok()?;
+            let leap_ms = if time.ends_with(":60") { 1000 } else { 0 };
+            let time_ms = stamp.as_millisecond() + leap_ms;
+            (time_ms <= reference.timestamp().as_millisecond()).then_some(time_ms)
         })
 }
 
-pub(super) fn file(text: &str, reference: DateTime<Local>) -> Option<LogLine> {
+pub(super) fn file(text: &str, reference: &ZonedDateTime) -> Option<LogLine> {
     let prefix = facility_prefix(text);
     let (priority, text) = prefix.map_or((None, text), |(priority, rest)| (Some(priority), rest));
     if priority.is_some()

@@ -1,11 +1,18 @@
 use super::*;
 use au_core::TestCtx;
-use chrono::{DateTime, Local};
 use flate2::{Compression, write::GzEncoder};
+use jiff::{Timestamp, tz::TimeZone};
 use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use tempfile::TempDir;
+
+static SCRIPT_ACCESS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn locked_run(request: Request, ctx: &mut TestCtx<Response>) -> Result<Response, Error> {
+    let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+    run(request, ctx)
+}
 
 const FIRST: i64 = 1_767_225_600_000;
 const SECOND: i64 = FIRST + 1000;
@@ -22,24 +29,34 @@ impl Fixture {
         fs::create_dir(&logs).unwrap();
         let ctx = TestCtx::new(temp.path().join("data"))
             .with_setting("log_dir", logs.to_str().unwrap())
-            .with_setting("dmesg_path", temp.path().join("dmesg").to_str().unwrap())
             .with_setting(
                 "journalctl_path",
                 temp.path().join("journalctl").to_str().unwrap(),
             );
-        let fixture = Self { temp, ctx };
-        fixture.command("dmesg", "");
+        let mut fixture = Self { temp, ctx };
+        fixture.command("dmesg", "dmesg", "");
         fixture
     }
 
-    fn command(&self, name: &str, output: &str) {
+    fn command(&mut self, tool: &str, name: &str, output: &str) {
+        self.script(
+            tool,
+            name,
+            &format!("#!/bin/sh\ncat <<'OUTPUT'\n{output}\nOUTPUT\n"),
+        );
+    }
+
+    fn script(&mut self, tool: &str, name: &str, script: &str) {
         let path = self.temp.path().join(name);
-        fs::write(
-            &path,
-            format!("#!/bin/sh\ncat <<'OUTPUT'\n{output}\nOUTPUT\n"),
-        )
-        .unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let mut file = File::create_new(&path).unwrap();
+            file.write_all(script.as_bytes()).unwrap();
+        }
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        self.ctx
+            .settings
+            .insert(format!("{tool}_path"), path.to_str().unwrap().into());
     }
 
     fn log(&self, name: &str) -> PathBuf {
@@ -47,7 +64,7 @@ impl Fixture {
     }
 
     fn read(&mut self) -> Response {
-        run(request(), &mut self.ctx).unwrap()
+        locked_run(request(), &mut self.ctx).unwrap()
     }
 }
 
@@ -73,7 +90,7 @@ fn filters_time_program_and_priority_with_inclusive_bounds() {
         ),
     )
     .unwrap();
-    let reply = run(
+    let reply = locked_run(
         Request::Read {
             from_ms: Some(FIRST),
             to_ms: Some(SECOND),
@@ -101,6 +118,7 @@ fn reads_kernel_and_uses_journal_as_a_second_source() {
     let mut fixture = Fixture::new();
     fixture.command(
         "dmesg",
+        "dmesg-warning",
         "kern  :warn  : 2026-01-01T00:00:00,123456+00:00 disk: warning",
     );
     fs::write(
@@ -113,7 +131,7 @@ fn reads_kernel_and_uses_journal_as_a_second_source() {
         "2026-01-01T00:00:00Z myhost kernel: [    1.123456] disk: warning\n",
     )
     .unwrap();
-    fixture.command("journalctl", concat!(
+    fixture.command("journalctl", "journalctl", concat!(
         r#"{"__REALTIME_TIMESTAMP":"1767225600123456","_TRANSPORT":"kernel","PRIORITY":"4","MESSAGE":"disk: warning"}"#, "\n",
         r#"{"__REALTIME_TIMESTAMP":"1767225601010000","SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6","MESSAGE":"opened"}"#, "\n",
         r#"{"__REALTIME_TIMESTAMP":"1767225602023456","_COMM":"worker","PRIORITY":"5","MESSAGE":[104,105]}"#,
@@ -144,13 +162,20 @@ fn reads_rotated_gzip_and_infers_year_from_file_time() {
     let mut fixture = Fixture::new();
     let file = File::create(fixture.log("syslog.1.gz")).unwrap();
     let reference = SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_312_000);
-    let date = DateTime::<Local>::from(reference - Duration::from_secs(172_800));
+    let date = Timestamp::try_from(reference - Duration::from_secs(172_800))
+        .unwrap()
+        .to_zoned_datetime(TimeZone::system());
     let mut writer = GzEncoder::new(file, Compression::fast());
-    writeln!(writer, "{} host demo[7]: rotated", date.format("%b %e %T")).unwrap();
+    writeln!(
+        writer,
+        "{} host demo[7]: rotated",
+        date.strftime("%b %e %T")
+    )
+    .unwrap();
     writer.finish().unwrap().set_modified(reference).unwrap();
     let response = fixture.read();
     assert!(response.issues.is_empty());
-    assert_eq!(response.lines[0].time_ms, date.timestamp_millis());
+    assert_eq!(response.lines[0].time_ms, date.timestamp().as_millisecond());
     assert_eq!(response.lines[0].program.as_deref(), Some("demo"));
 }
 
@@ -192,8 +217,9 @@ fn reports_source_failures_and_unrecognized_entries() {
 fn keeps_reading_if_a_source_folder_is_missing_or_a_command_fails() {
     let mut fixture = Fixture::new();
     fs::remove_dir(fixture.log("")).unwrap();
-    fs::write(fixture.temp.path().join("dmesg"), "#!/bin/sh\nexit 1\n").unwrap();
+    fixture.script("dmesg", "dmesg-failure", "#!/bin/sh\nexit 1\n");
     fixture.command(
+        "journalctl",
         "journalctl",
         r#"{"__REALTIME_TIMESTAMP":"1767225600000000","MESSAGE":"journal only"}"#,
     );
@@ -212,7 +238,7 @@ fn rejects_each_invalid_setting() {
     ] {
         fixture.ctx.settings.insert(name.into(), value.into());
         assert!(
-            matches!(run(request(), &mut fixture.ctx), Err(Error::InvalidSetting { name: setting, .. }) if setting == name)
+            matches!(locked_run(request(), &mut fixture.ctx), Err(Error::InvalidSetting { name: setting, .. }) if setting == name)
         );
         fixture
             .ctx
@@ -225,7 +251,7 @@ fn rejects_each_invalid_setting() {
 fn rejects_invalid_filters() {
     let mut fixture = Fixture::new();
     assert!(matches!(
-        run(
+        locked_run(
             Request::Read {
                 from_ms: Some(2),
                 to_ms: Some(1),
@@ -237,7 +263,7 @@ fn rejects_invalid_filters() {
         Err(Error::InvalidRange { .. })
     ));
     assert!(matches!(
-        run(
+        locked_run(
             Request::Read {
                 from_ms: None,
                 to_ms: None,
@@ -294,10 +320,46 @@ fn matches_copies_across_sources_and_keeps_repeated_messages() {
     let file_only = fixture.read();
 
     let journal = r#"{"__REALTIME_TIMESTAMP":"1767225600123000","SYSLOG_IDENTIFIER":"app","PRIORITY":"6","MESSAGE":"again"}"#;
-    fixture.command("journalctl", &format!("{journal}\n{journal}"));
+    fixture.command("journalctl", "journalctl", &format!("{journal}\n{journal}"));
     assert_eq!(fixture.read(), file_only);
 
     fs::remove_file(primary).unwrap();
     assert_eq!(fixture.read(), file_only);
     assert_eq!(file_only.lines.len(), 2);
+}
+
+#[test]
+fn preserves_rfc3339_milliseconds_and_required_fields() {
+    for (stamp, expected) in [
+        ("1969-12-31T23:59:59.9999Z", Some(-1)),
+        ("1969-12-31t22:59:59,999999999999−01:00", Some(-1)),
+        ("1969-12-31T23:59:60.123z", Some(123)),
+        ("9999-12-31T23:59:59Z", Some(253_402_300_799_000)),
+        ("1970-01-01T00:00Z", None),
+        ("1970-01-01T00:00:00+0000", None),
+        ("1970-01-01T00:00:00+24:00", None),
+    ] {
+        let line = format!("kern :info : {stamp} message");
+        assert_eq!(
+            parse::kernel(&line).map(|line| line.time_ms),
+            expected,
+            "{stamp}"
+        );
+    }
+}
+
+#[test]
+fn resolves_legacy_syslog_times_across_daylight_saving_changes() {
+    let reference = "2026-12-31T23:59:59Z"
+        .parse::<Timestamp>()
+        .unwrap()
+        .in_tz("America/New_York")
+        .unwrap();
+    for (line, expected) in [
+        ("Nov  1 01:30:00 app: repeated", "2026-11-01T05:30:00Z"),
+        ("Mar  8 02:30:00 app: skipped", "2025-03-08T07:30:00Z"),
+    ] {
+        let expected = expected.parse::<Timestamp>().unwrap().as_millisecond();
+        assert_eq!(parse::file(line, &reference).unwrap().time_ms, expected);
+    }
 }

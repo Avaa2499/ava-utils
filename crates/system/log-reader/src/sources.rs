@@ -1,6 +1,6 @@
 use crate::{Ctx, LogLine, Response, parse};
-use chrono::{DateTime, Local};
 use flate2::read::MultiGzDecoder;
+use jiff::{Timestamp, tz::TimeZone};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read};
 use std::os::fd::OwnedFd;
@@ -111,7 +111,8 @@ fn read_file(
 ) {
     let open = || -> io::Result<_> {
         let file = File::open(path)?;
-        let time = DateTime::<Local>::from(file.metadata()?.modified()?);
+        let time = Timestamp::try_from(file.metadata()?.modified()?).map_err(io::Error::other)?;
+        let time = time.to_zoned_datetime(TimeZone::system());
         let source: Box<dyn Read> = if path.extension().is_some_and(|ext| ext == "gz") {
             Box::new(MultiGzDecoder::new(file))
         } else {
@@ -121,7 +122,7 @@ fn read_file(
     };
     match open() {
         Ok((source, time)) => read_lines(source, path, ctx, reply, lines, |text| {
-            parse::file(text, time)
+            parse::file(text, &time)
         }),
         Err(error) => reply.skip(ctx, path, error),
     }

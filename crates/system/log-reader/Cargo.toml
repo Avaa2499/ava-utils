@@ -7,7 +7,7 @@ license-file.workspace = true
 
 [dependencies]
 au-core.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 flate2 = "1"
 serde_json = "1"
 
