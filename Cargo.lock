@@ -34,6 +34,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ava-utils"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "notes",
+ "serde_json",
+]
+
+[[package]]
 name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1557,6 +1566,7 @@ name = "notes"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]
