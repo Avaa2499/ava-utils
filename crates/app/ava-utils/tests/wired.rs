@@ -510,6 +510,51 @@ esac
 }
 
 #[test]
+fn audio_control_state_and_volume_with_fake_tools() {
+    let home = Home::new("audio-control", "");
+    write_script(
+        &home.dir.join("pw-dump"),
+        "#!/bin/sh\ncd -- \"$(dirname -- \"$0\")\"\ncat dump.json\n",
+    );
+    write_script(
+        &home.dir.join("wpctl"),
+        r#"#!/bin/sh
+cd -- "$(dirname -- "$0")"
+case "$1" in
+get-volume) echo 'Volume: 0.25 [MUTED]' ;;
+set-volume) echo "$3" > volume-set ;;
+*) exit 27 ;;
+esac
+"#,
+    );
+    fs::write(
+        home.dir.join("dump.json"),
+        r#"[
+{"id":7,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","node.name":"fake.sink","node.description":"Fake Speakers"}}},
+{"id":8,"type":"PipeWire:Interface:Metadata","props":{"metadata.name":"default"},"metadata":[{"key":"default.audio.sink","value":{"name":"fake.sink"}}]}
+]"#,
+    )
+    .unwrap();
+    let config = format!(
+        "[audio-control]\nwpctl = \"{0}/wpctl\"\npw_dump = \"{0}/pw-dump\"\n",
+        home.dir.display()
+    );
+    fs::write(home.dir.join("config.toml"), config).unwrap();
+    let state = home.ok(&["audio-control", "state"]);
+    let output = &state["State"]["output"];
+    assert_eq!(output["device"]["name"], "fake.sink", "{state}");
+    assert_eq!(output["volume_percent"], 25, "{state}");
+    assert_eq!(output["muted"], true, "{state}");
+    assert!(state["State"]["input"].is_null(), "{state}");
+    let set = home.ok(&["audio-control", "volume", "60"]);
+    assert_eq!(set["Volume"]["percent"], 60, "{set}");
+    assert_eq!(
+        fs::read_to_string(home.dir.join("volume-set")).unwrap(),
+        "60%\n"
+    );
+}
+
+#[test]
 fn downloader_get_from_local_server() {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;

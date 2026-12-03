@@ -47,6 +47,7 @@ name = "ava-utils"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "audio-control",
  "calendar",
  "clipboard",
  "clock",
