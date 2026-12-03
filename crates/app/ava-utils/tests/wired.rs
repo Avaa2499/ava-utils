@@ -750,3 +750,93 @@ fn network_sensor_watch_emits_state_then_survives_its_visitor() {
     );
     home.visitor_goes_away(stream);
 }
+
+/// One request the fake Syncthing saw: request line, X-API-Key header, body.
+type Seen = (String, String, String);
+
+/// A local fake Syncthing API: answers exactly `count` requests, then returns what it saw as
+/// (request line, X-API-Key header, body).
+fn fake_syncthing(count: usize) -> (String, std::thread::JoinHandle<Vec<Seen>>) {
+    use std::io::Read;
+    use std::net::TcpListener;
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for _ in 0..count {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            let (mut length, mut key) = (0, String::new());
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+                let (name, value) = line.split_once(':').unwrap();
+                match name.to_ascii_lowercase().as_str() {
+                    "content-length" => length = value.trim().parse().unwrap(),
+                    "x-api-key" => key = value.trim().to_string(),
+                    _ => {}
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let request = request.trim().to_string();
+            let reply = match request.split(' ').nth(1).unwrap() {
+                "/rest/config/folders" if request.starts_with("GET") => "[]",
+                "/rest/config/devices" => {
+                    r#"[{"deviceID":"AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA","name":"phone"}]"#
+                }
+                "/rest/config/defaults/folder" => r#"{"type":"sendreceive"}"#,
+                _ => "",
+            };
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            stream.write_all(reply.as_bytes()).unwrap();
+            seen.push((request, key, String::from_utf8(body).unwrap()));
+        }
+        seen
+    });
+    (url, server)
+}
+
+#[test]
+fn syncer_add_folder_against_a_fake_syncthing() {
+    let (url, server) = fake_syncthing(4);
+    let home = Home::new("syncer", "");
+    fs::write(home.dir.join("key"), "wired-test-key\n").unwrap();
+    let config = format!(
+        "[syncer]\napi_url = \"{url}\"\napi_key_command = \"cat {}/key\"\n",
+        home.dir.display()
+    );
+    fs::write(home.dir.join("config.toml"), config).unwrap();
+    let device = "AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA";
+    let added = home.ok(&[
+        "syncer",
+        "add-folder",
+        "docs",
+        "/srv/docs",
+        "--label",
+        "Docs",
+        "--device",
+        device,
+    ]);
+    let seen = server.join().unwrap();
+    assert_eq!(added["FolderAdded"]["id"], "docs", "{added}");
+    assert!(seen.iter().all(|(_, key, _)| key == "wired-test-key"));
+    let (request, _, body) = seen.last().unwrap();
+    assert_eq!(request, "POST /rest/config/folders HTTP/1.1");
+    let body: Value = serde_json::from_str(body).unwrap();
+    assert_eq!(body["id"], "docs");
+    assert_eq!(body["label"], "Docs");
+    assert_eq!(body["path"], "/srv/docs");
+    assert_eq!(body["devices"][0]["deviceID"], device);
+    assert!(home.dir.join("syncer/jobs").is_dir());
+    let log = fs::read_to_string(home.dir.join("syncer/logs/syncer.log")).unwrap_or_default();
+    assert!(!log.contains("wired-test-key"));
+}

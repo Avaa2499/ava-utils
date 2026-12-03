@@ -67,6 +67,7 @@ dependencies = [
  "process-lister",
  "recent-files",
  "serde_json",
+ "syncer",
  "system-sensor",
  "todo-list",
  "trash-lister",
@@ -1997,6 +1998,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "syncer"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

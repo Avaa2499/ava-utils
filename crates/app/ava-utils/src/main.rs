@@ -21,6 +21,7 @@ mod notes_adapter;
 mod package_lister_adapter;
 mod process_lister_adapter;
 mod recent_files_adapter;
+mod syncer_adapter;
 mod system_sensor_adapter;
 mod todo_list_adapter;
 mod trash_lister_adapter;
@@ -64,6 +65,7 @@ static WEB_SEARCHER: web_searcher_adapter::WebSearcher = web_searcher_adapter::W
 static NETWORK_SENSOR: network_sensor_adapter::NetworkSensor =
     network_sensor_adapter::NetworkSensor;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
+static SYNCER: syncer_adapter::Syncer = syncer_adapter::Syncer;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
 static TODO_LIST: todo_list_adapter::TodoList = todo_list_adapter::TodoList;
@@ -88,6 +90,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &PROCESS_LISTER,
     &SYSTEM_SENSOR,
     &RECENT_FILES,
+    &SYNCER,
     &TODO_LIST,
     &TRASH_LISTER,
     &CLOCK,
