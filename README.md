@@ -43,7 +43,11 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 - Nothing starts on its own. The user runs `au` (the name is set in the config file) to install, remove, list, start, stop and talk to crates, with the same commands as the old `au`: `install`, `remove`, `list`, `status`, `enable`, `disable`, `check`, `help`, and `au <crate> <args>`.
 - Starting at login is a setting, off by default. When it is on, every crate starts at login, except disabled ones. The GUI also starts every crate except disabled ones.
-- A running crate with nothing to do stays running, waiting on its socket (no CPU). There is no sleep mode; it stops only when disabled or at logout. Closing the GUI never stops crates.
+- A running crate with nothing to do stays running, waiting on its socket (no CPU). There is no sleep mode; it stops only when disabled, at logout, or by auto-eject. Closing the GUI never stops crates.
+- Auto-eject (a setting, on or off): a crate unused for 2 hours (a setting) exits, and is started again when needed.
+  - Listeners (crates that wait for something outside, like clock, file-watcher or hotkey-listener) are never ejected. Each crate declares whether it is a listener.
+  - A crate is never ejected while it holds a message that isn't "done" or is in the middle of a job.
+  - It sends "goodbye" to its neighbours before exiting, so they don't treat it as a crash.
 - Disabled means "don't run it right now". A disabled crate never starts on its own; a crate that needs it reports that it is disabled.
 - A crate that needs another crate that isn't running (and isn't disabled) starts it, using the two locks below, so two crates never start the same crate twice.
 - Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
@@ -71,7 +75,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 ## Messages
 
-- Each message starts with its length (4 bytes), then its kind: hello, data, received, still working or done.
+- Each message starts with its length (4 bytes), then its kind: hello, data, received, still working, done or goodbye.
 - The sender numbers each data message. Each reply carries the number of the message it is for.
 - Each data message says whether it holds bytes or a path.
 - Size limit (a setting, 64 KiB by default): data up to the limit goes as bytes in one message.
