@@ -1,0 +1,30 @@
+name = "weather-fetcher"
+description = "place → forecast"
+
+uses = []
+
+takes = ["place (town or coordinates)", "number of days"]
+gives = ["forecast"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "forecast"
+help = "Forecast for a town or coordinates: forecast <town | latitude,longitude> [days 1-16]"
+
+[[settings]]
+name = "forecast_url"
+default = "https://api.open-meteo.com"
+help = "Base URL of the Open-Meteo forecast API (/v1/forecast is added)"
+
+[[settings]]
+name = "geocoding_url"
+default = "https://geocoding-api.open-meteo.com"
+help = "Base URL of the Open-Meteo geocoding API (/v1/search is added), used for towns"
+
+[[settings]]
+name = "timeout_secs"
+default = "30"
+help = "Give up on one HTTP request after this many seconds"
