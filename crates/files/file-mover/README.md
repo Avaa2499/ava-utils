@@ -4,7 +4,6 @@ Copies, moves, trashes or deletes files.
 
 - **Depends on:** file-finder, usb-watcher, trash-lister (tier 1).
 - **Depended by:** storage-report.
-- **Predicted usefulness:** 9/10. Backups, importing photos off a card, tidying downloads, emptying old trash, cleaning up duplicates.
 - **Rules:**
   - Trash before delete. A permanent delete needs the user's yes every time; the AI or a schedule can only trash.
   - It never overwrites an existing file without asking; it keeps both or skips, per rule.
