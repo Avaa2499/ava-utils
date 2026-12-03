@@ -10,6 +10,7 @@
 //! never writes to it. Only the repo's own config is read: the user's and the
 //! system's git config are ignored, so the answer depends on the repo alone.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -481,6 +482,52 @@ impl Repo {
         Ok(staged)
     }
 
+    /// Counts the changes of the commits made in `since..until` (commit time; `None`
+    /// means open-ended), reachable from the checked-out commit, per day, per file and
+    /// for the whole repo. Merge commits count as commits but add no file changes, so
+    /// the work they bring in is not counted twice.
+    pub fn summary(
+        &self,
+        since: Option<UnixTime>,
+        until: Option<UnixTime>,
+    ) -> Result<Summary, GitError> {
+        let commits = self.commits(&CommitQuery {
+            since,
+            until,
+            with_files: true,
+            ..CommitQuery::default()
+        })?;
+        let mut per_day: BTreeMap<String, Counts> = BTreeMap::new();
+        let mut per_file: BTreeMap<PathBuf, Counts> = BTreeMap::new();
+        let mut total = Counts::default();
+        for commit in commits {
+            let merge = commit.parents.len() > 1;
+            let files = if merge { Vec::new() } else { commit.files };
+            let day = day_of(commit.committer.time, commit.committer.offset_minutes);
+            for counts in [per_day.entry(day).or_default(), &mut total] {
+                counts.commits += 1;
+                for file in &files {
+                    counts.files_changed += 1;
+                    counts.lines_added += file.lines_added;
+                    counts.lines_removed += file.lines_removed;
+                }
+            }
+            for file in files {
+                let counts = per_file.entry(file.path).or_default();
+                counts.commits += 1;
+                counts.files_changed += 1;
+                counts.lines_added += file.lines_added;
+                counts.lines_removed += file.lines_removed;
+            }
+        }
+        Ok(Summary {
+            repo: self.folder().to_path_buf(),
+            per_day: per_day.into_iter().collect(),
+            per_file: per_file.into_iter().collect(),
+            total,
+        })
+    }
+
     /// Commits reachable from `from` but not from `not`.
     fn count_only_in(&self, from: gix::ObjectId, not: gix::ObjectId) -> Result<usize, GitError> {
         let walk = self
@@ -506,6 +553,22 @@ fn signature(sig: gix::actor::SignatureRef<'_>) -> Result<Signature, GitError> {
         time: time.seconds,
         offset_minutes: time.offset / 60,
     })
+}
+
+/// The date (`YYYY-MM-DD`) of `time` in a time zone `offset_minutes` east of UTC.
+fn day_of(time: UnixTime, offset_minutes: i32) -> String {
+    let local = time + i64::from(offset_minutes) * 60;
+    // Howard Hinnant's civil-from-days algorithm.
+    let z = local.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// A path inside the repo, as git stores it, made into a path.
@@ -849,5 +912,65 @@ mod tests {
         let tmp = new_repo();
         let repo = open(&tmp.0).unwrap();
         assert!(repo.commits(&CommitQuery::default()).unwrap().is_empty());
+    }
+
+    fn counts(commits: usize, files_changed: usize, added: u64, removed: u64) -> Counts {
+        Counts {
+            commits,
+            files_changed,
+            lines_added: added,
+            lines_removed: removed,
+        }
+    }
+
+    #[test]
+    fn summarises_per_day_per_file_and_total() {
+        let tmp = history();
+        let repo = open(&tmp.0).unwrap();
+        let s = repo.summary(None, None).unwrap();
+        assert_eq!(
+            s.per_day,
+            [
+                ("1970-01-02".to_string(), counts(2, 3, 4, 1)),
+                ("1970-01-03".to_string(), counts(1, 2, 1, 0)),
+            ]
+        );
+        assert_eq!(
+            s.per_file,
+            [
+                (PathBuf::from("a.txt"), counts(2, 2, 4, 1)),
+                (PathBuf::from("bin.dat"), counts(2, 2, 0, 0)),
+                (PathBuf::from("dir/b.txt"), counts(1, 1, 1, 0)),
+            ]
+        );
+        assert_eq!(s.total, counts(3, 5, 5, 1));
+
+        let later = repo.summary(Some(2 * 86_400), None).unwrap();
+        assert_eq!(later.total, counts(1, 2, 1, 0));
+        assert_eq!(later.per_day.len(), 1);
+        assert_eq!(repo.summary(Some(5), Some(1)), Err(GitError::BadRange));
+    }
+
+    #[test]
+    fn merges_are_not_counted_twice() {
+        let tmp = new_repo();
+        let d = &tmp.0;
+        commit_file(d, "a.txt", "a\n", "base", 100);
+        git(d, &["checkout", "-q", "-b", "side"], 100);
+        commit_file(d, "b.txt", "b\n", "side work", 200);
+        git(d, &["checkout", "-q", "main"], 200);
+        commit_file(d, "c.txt", "c\n", "main work", 300);
+        git(d, &["merge", "-q", "--no-ff", "-m", "merge", "side"], 400);
+        let s = open(d).unwrap().summary(None, None).unwrap();
+        assert_eq!(s.total, counts(4, 3, 3, 0));
+    }
+
+    #[test]
+    fn days_follow_the_committers_time_zone() {
+        assert_eq!(day_of(0, 0), "1970-01-01");
+        assert_eq!(day_of(0, -60), "1969-12-31");
+        assert_eq!(day_of(1_709_647_629, 0), "2024-03-05");
+        assert_eq!(day_of(1_709_164_800, 0), "2024-02-29");
+        assert_eq!(day_of(1_709_164_799, 60), "2024-02-29");
     }
 }
