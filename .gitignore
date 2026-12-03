@@ -26,3 +26,4 @@ rustc-ice-*.txt
 /crate-map.html
 /benchmarks/ipc/work/
 /benchmarks/disk-wear/work/
+/.claude/worktrees/
