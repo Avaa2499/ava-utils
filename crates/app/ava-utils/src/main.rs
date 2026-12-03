@@ -6,6 +6,7 @@ mod calendar_adapter;
 mod clipboard_adapter;
 mod clock_adapter;
 mod contacts_adapter;
+mod crashtest_adapter;
 mod disk_usage_adapter;
 mod downloader_adapter;
 mod drive_health_reader_adapter;
@@ -32,7 +33,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 
 use au_core::locks::{CratePaths, ensure_running, install_dir};
-use au_core::serve::{Reply, send_job_streaming, serve};
+use au_core::serve::{Reply, send_job_restarting, serve};
 use au_core::{CrateAdapter, command_help, manifest_listener};
 
 static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
@@ -91,7 +92,12 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &USB_WATCHER,
 ];
 
+static CRASH_TEST: crashtest_adapter::CrashTest = crashtest_adapter::CrashTest;
+
 fn find(name: &str) -> Option<&'static dyn CrateAdapter> {
+    if name == CRASH_TEST.name() {
+        return Some(&CRASH_TEST);
+    }
     CRATES.iter().copied().find(|c| c.name() == name)
 }
 
@@ -199,12 +205,13 @@ fn send(
             .spawn()
     };
     ensure_running(&paths, &spawn)?;
-    send_job_streaming(
+    send_job_restarting(
         &paths,
         "au",
         &job_id()?,
         request,
         silent,
+        &spawn,
         &mut |result| println!("{result}"),
         &mut |warning| eprintln!("{warning}"),
     )

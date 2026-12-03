@@ -261,14 +261,28 @@ fn alive_held(paths: &CratePaths) -> Result<bool, String> {
     }
 }
 
+/// True if `/proc` says there is no such process, or it is only a zombie (dead, not yet reaped).
+/// Without `/proc` this is never true.
+fn process_gone(pid: &str) -> bool {
+    let proc = Path::new("/proc");
+    if !proc.is_dir() {
+        return false;
+    }
+    match fs::read_to_string(proc.join(pid).join("stat")) {
+        Ok(stat) => stat
+            .rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with('Z')),
+        Err(_) => true,
+    }
+}
+
 /// The note the restarted crate logs: when the crash was seen and, if the pid in `run/pid`
 /// is gone, "process gone".
 fn crash_note_text(paths: &CratePaths, now: u64) -> String {
     let gone = fs::read_to_string(&paths.pid_file)
         .ok()
         .map(|pid| pid.trim().to_string())
-        .filter(|pid| Path::new("/proc").is_dir() && !Path::new("/proc").join(pid).exists())
-        .is_some();
+        .is_some_and(|pid| process_gone(&pid));
     if gone {
         format!("crashed (seen at {now}): process gone")
     } else {
