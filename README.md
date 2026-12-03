@@ -5,7 +5,6 @@ A toolbox of small modular Rust crates. Each crate does one job: data goes in, o
 ## Crates
 
 - One job per crate. A crate is a black box, known only by what it takes and what it gives.
-- A crate runs when input arrives. It never goes looking for it.
 - Each piece of data has one owner: the crate that creates it. Other crates may read it, never keep their own copy.
 - A crate's input comes from the user or another crate. Its output goes to the user or another crate.
 - Never two crates doing the same job. A crate fed a different input is still the same crate.
