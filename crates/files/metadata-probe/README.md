@@ -4,7 +4,6 @@ Reads everything stored in any file's headers: its real type (from its first byt
 
 - **Depends on:** file-finder, file-watcher, downloader, camera-capture (tier 1).
 - **Depended by:** tagger, catalog.
-- **Predicted usefulness:** 9/10. Almost everything media-related starts here, and it spots files whose extension lies.
 - **Rules:**
   - It reads headers only and never decodes the whole file, so it is fast on huge files.
   - It never changes the file.
