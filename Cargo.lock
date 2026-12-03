@@ -45,6 +45,7 @@ dependencies = [
  "git-reader",
  "jiff",
  "notes",
+ "process-lister",
  "recent-files",
  "serde_json",
  "system-sensor",
@@ -1688,6 +1689,7 @@ name = "process-lister"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]

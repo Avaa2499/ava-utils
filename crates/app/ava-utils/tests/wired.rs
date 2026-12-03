@@ -225,3 +225,18 @@ fn system_sensor_read() {
     );
     assert!(reading["cpu_core_use_percent"].is_object());
 }
+
+#[test]
+fn process_lister_list() {
+    let home = Home::new("process-lister", "");
+    let listed = home.ok(&["process-lister", "list"]);
+    let me = std::process::id();
+    assert!(
+        listed["processes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["pid"] == me),
+        "{listed}"
+    );
+}
