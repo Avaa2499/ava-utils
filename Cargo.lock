@@ -67,6 +67,7 @@ dependencies = [
  "process-lister",
  "recent-files",
  "serde_json",
+ "syncer",
  "system-sensor",
  "todo-list",
  "trash-lister",
