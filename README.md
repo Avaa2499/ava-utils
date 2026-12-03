@@ -44,7 +44,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - Nothing starts on its own. The user runs `au` (the name is set in the config file) to install, remove, list, start, stop and talk to crates, with the same commands as the old `au`: `install`, `remove`, `list`, `status`, `enable`, `disable`, `check`, `help`, and `au <crate> <args>`.
 - Starting at login is a setting, off by default. When it is on, every crate starts at login, except disabled ones. The GUI also starts every crate except disabled ones.
 - A running crate with nothing to do stays running, waiting on its socket (no CPU). There is no sleep mode; it stops only when disabled, at logout, or by auto-eject. Closing the GUI never stops crates.
-- Auto-eject (a setting, on or off): a crate unused for 2 hours (a setting) exits, and is started again when needed.
+- Auto-eject (a setting, on by default): a crate unused for 2 hours (a setting) exits, and is started again when needed.
   - Listeners (crates that wait for something outside, like clock, file-watcher or hotkey-listener) are never ejected. Each crate declares whether it is a listener.
   - A crate is never ejected while it holds a message that isn't "done" or is in the middle of a job.
   - It sends "goodbye" to its neighbours before exiting, so they don't treat it as a crash.
