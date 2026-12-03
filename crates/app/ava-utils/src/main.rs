@@ -3,6 +3,7 @@
 
 mod args;
 mod calendar_adapter;
+mod contacts_adapter;
 mod notes_adapter;
 
 use std::fs::File;
@@ -15,9 +16,10 @@ use au_core::serve::{Reply, send_job, serve};
 use au_core::{CrateAdapter, command_help};
 
 static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
+static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 
-const CRATES: &[&dyn CrateAdapter] = &[&CALENDAR, &NOTES];
+const CRATES: &[&dyn CrateAdapter] = &[&CALENDAR, &CONTACTS, &NOTES];
 
 fn find(name: &str) -> Option<&'static dyn CrateAdapter> {
     CRATES.iter().copied().find(|c| c.name() == name)

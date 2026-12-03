@@ -8,3 +8,4 @@ license-file.workspace = true
 [dependencies]
 au-core.workspace = true
 cards.workspace = true
+serde = { version = "1", features = ["derive"] }

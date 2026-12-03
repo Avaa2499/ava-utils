@@ -39,6 +39,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "calendar",
+ "contacts",
  "jiff",
  "notes",
  "serde_json",
@@ -163,6 +164,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "cards",
+ "serde",
 ]
 
 [[package]]

@@ -75,3 +75,13 @@ fn calendar_between_and_add() {
     assert_eq!(found["Events"]["events"][0]["place"], "home");
     assert!(home.dir.join("calendar/cal.ics").exists());
 }
+
+#[test]
+fn contacts_add_and_find() {
+    let home = Home::new("contacts", "[contacts]\nfile = \"book.vcf\"\n");
+    let added = home.ok(&["contacts", "add", "Ann Lee", "--email", "ann@example.org"]);
+    assert_eq!(added["outcome"]["Added"]["name"], "Ann Lee");
+    let found = home.ok(&["contacts", "find", "ann"]);
+    assert_eq!(found["outcome"]["Found"][0]["emails"][0], "ann@example.org");
+    assert!(home.dir.join("contacts/book.vcf").exists());
+}
