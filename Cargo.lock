@@ -40,11 +40,13 @@ dependencies = [
  "au-core",
  "calendar",
  "clipboard",
+ "clock",
  "contacts",
  "disk-usage",
  "downloader",
  "drive-health-reader",
  "file-finder",
+ "file-watcher",
  "firmware-lister",
  "git-reader",
  "jiff",
@@ -58,6 +60,7 @@ dependencies = [
  "system-sensor",
  "todo-list",
  "trash-lister",
+ "usb-watcher",
  "weather-fetcher",
  "web-searcher",
 ]
@@ -438,6 +441,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "rustix",
+ "serde",
 ]
 
 [[package]]
@@ -2159,6 +2163,7 @@ name = "usb-watcher"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]

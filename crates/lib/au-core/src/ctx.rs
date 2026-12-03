@@ -4,7 +4,11 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use serde::Serialize;
+
+use crate::link::JobLink;
 use crate::{Ctx, Level};
 
 fn level_name(level: Level) -> &'static str {
@@ -61,6 +65,7 @@ pub struct RealCtx {
     settings: HashMap<String, String>,
     job_id: String,
     progress_calls: usize,
+    link: Option<Arc<JobLink>>,
 }
 
 impl RealCtx {
@@ -74,11 +79,24 @@ impl RealCtx {
             settings: HashMap::new(),
             job_id: job_id.to_string(),
             progress_calls: 0,
+            link: None,
         };
         match load_settings(install, name) {
             Ok(settings) => ctx.settings = settings,
             Err(error) => ctx.write_log(Level::Red, &format!("config.toml ignored: {error}")),
         }
+        Ok(ctx)
+    }
+
+    /// A context whose results, progress and stop flag go over a connection.
+    pub(crate) fn linked(
+        install: &Path,
+        name: &str,
+        job_id: &str,
+        link: Arc<JobLink>,
+    ) -> io::Result<Self> {
+        let mut ctx = Self::new(install, name, job_id)?;
+        ctx.link = Some(link);
         Ok(ctx)
     }
 
@@ -92,9 +110,12 @@ impl RealCtx {
     }
 }
 
-impl<R> Ctx<R> for RealCtx {
+impl<R: Serialize> Ctx<R> for RealCtx {
     fn progress(&mut self) {
         self.progress_calls += 1;
+        if let Some(link) = &self.link {
+            link.progress();
+        }
     }
 
     fn setting(&self, name: &str) -> Option<String> {
@@ -109,11 +130,15 @@ impl<R> Ctx<R> for RealCtx {
         &self.crate_dir
     }
 
-    fn emit(&mut self, _result: R) {
-        self.write_log(
-            Level::Yellow,
-            "emit: over-time output is not wired yet, result dropped",
-        );
+    fn emit(&mut self, result: R) {
+        let Some(link) = &self.link else {
+            self.write_log(Level::Yellow, "emit: no connection, result dropped");
+            return;
+        };
+        match serde_json::to_value(&result) {
+            Ok(value) => link.emit(value),
+            Err(error) => self.write_log(Level::Yellow, &format!("emit: result dropped: {error}")),
+        }
     }
 
     fn job_id(&self) -> &str {
@@ -121,7 +146,7 @@ impl<R> Ctx<R> for RealCtx {
     }
 
     fn stopping(&self) -> bool {
-        false
+        self.link.as_ref().is_some_and(|link| link.stopping())
     }
 }
 

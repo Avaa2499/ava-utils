@@ -13,11 +13,13 @@ path = "src/main.rs"
 au-core.workspace = true
 calendar = { path = "../../planning/calendar" }
 clipboard = { path = "../../system/clipboard" }
+clock = { path = "../../system/clock" }
 contacts = { path = "../../planning/contacts" }
 disk-usage = { path = "../../files/disk-usage" }
 downloader = { path = "../../network/downloader" }
 drive-health-reader = { path = "../../system/drive-health-reader" }
 file-finder = { path = "../../files/file-finder" }
+file-watcher = { path = "../../files/file-watcher" }
 firmware-lister = { path = "../../system/firmware-lister" }
 git-reader = { path = "../../files/git-reader" }
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
@@ -31,5 +33,6 @@ serde_json = "1"
 system-sensor = { path = "../../system/system-sensor" }
 todo-list = { path = "../../planning/todo-list" }
 trash-lister = { path = "../../files/trash-lister" }
+usb-watcher = { path = "../../system/usb-watcher" }
 weather-fetcher = { path = "../../network/weather-fetcher" }
 web-searcher = { path = "../../network/web-searcher" }

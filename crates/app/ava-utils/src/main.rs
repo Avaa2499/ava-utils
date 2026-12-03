@@ -4,11 +4,13 @@
 mod args;
 mod calendar_adapter;
 mod clipboard_adapter;
+mod clock_adapter;
 mod contacts_adapter;
 mod disk_usage_adapter;
 mod downloader_adapter;
 mod drive_health_reader_adapter;
 mod file_finder_adapter;
+mod file_watcher_adapter;
 mod firmware_lister_adapter;
 mod git_reader_adapter;
 mod log_reader_adapter;
@@ -20,6 +22,7 @@ mod recent_files_adapter;
 mod system_sensor_adapter;
 mod todo_list_adapter;
 mod trash_lister_adapter;
+mod usb_watcher_adapter;
 mod weather_fetcher_adapter;
 mod web_searcher_adapter;
 
@@ -29,8 +32,8 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 
 use au_core::locks::{CratePaths, ensure_running, install_dir};
-use au_core::serve::{Reply, send_job, serve};
-use au_core::{CrateAdapter, command_help};
+use au_core::serve::{Reply, send_job_streaming, serve};
+use au_core::{CrateAdapter, command_help, manifest_listener};
 
 static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
 static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
@@ -47,6 +50,9 @@ static FIRMWARE_LISTER: firmware_lister_adapter::FirmwareLister =
     firmware_lister_adapter::FirmwareLister;
 static DRIVE_HEALTH_READER: drive_health_reader_adapter::DriveHealthReader =
     drive_health_reader_adapter::DriveHealthReader;
+static CLOCK: clock_adapter::Clock = clock_adapter::Clock;
+static FILE_WATCHER: file_watcher_adapter::FileWatcher = file_watcher_adapter::FileWatcher;
+static USB_WATCHER: usb_watcher_adapter::UsbWatcher = usb_watcher_adapter::UsbWatcher;
 static CLIPBOARD: clipboard_adapter::Clipboard = clipboard_adapter::Clipboard;
 static DOWNLOADER: downloader_adapter::Downloader = downloader_adapter::Downloader;
 static WEATHER_FETCHER: weather_fetcher_adapter::WeatherFetcher =
@@ -80,6 +86,9 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &RECENT_FILES,
     &TODO_LIST,
     &TRASH_LISTER,
+    &CLOCK,
+    &FILE_WATCHER,
+    &USB_WATCHER,
 ];
 
 fn find(name: &str) -> Option<&'static dyn CrateAdapter> {
@@ -153,7 +162,9 @@ fn visit(name: &str, rest: &[String]) -> ExitCode {
         return ExitCode::from(1);
     }
 
-    match send(adapter, request) {
+    let command = rest.first().map_or("", String::as_str);
+    let silent = manifest_listener(adapter.manifest()) && adapter.over_time(command);
+    match send(adapter, request, silent) {
         Ok(Reply::Ok(value)) => {
             println!("{}", serde_json::to_string_pretty(&value).expect("json"));
             ExitCode::SUCCESS
@@ -169,7 +180,11 @@ fn visit(name: &str, rest: &[String]) -> ExitCode {
     }
 }
 
-fn send(adapter: &dyn CrateAdapter, request: serde_json::Value) -> Result<Reply, String> {
+fn send(
+    adapter: &dyn CrateAdapter,
+    request: serde_json::Value,
+    silent: bool,
+) -> Result<Reply, String> {
     let install = install_dir().map_err(|e| e.to_string())?;
     let paths = CratePaths::new(&install, adapter.name())?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -184,7 +199,15 @@ fn send(adapter: &dyn CrateAdapter, request: serde_json::Value) -> Result<Reply,
             .spawn()
     };
     ensure_running(&paths, &spawn)?;
-    send_job(&paths, "au", &job_id()?, request)
+    send_job_streaming(
+        &paths,
+        "au",
+        &job_id()?,
+        request,
+        silent,
+        &mut |result| println!("{result}"),
+        &mut |warning| eprintln!("{warning}"),
+    )
 }
 
 fn job_id() -> Result<String, String> {

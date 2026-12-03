@@ -8,10 +8,11 @@ use std::path::Path;
 mod adapter;
 mod ctx;
 pub mod frame;
+mod link;
 pub mod locks;
 pub mod serve;
 mod test_ctx;
-pub use adapter::{CrateAdapter, command_help};
+pub use adapter::{CrateAdapter, command_help, manifest_listener};
 pub use ctx::{RealCtx, append_log};
 pub use test_ctx::{LogLine, TestCtx};
 

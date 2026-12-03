@@ -12,7 +12,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Add { schedule: String, missed: Missed },
     List,

@@ -5,6 +5,8 @@ use std::io::{self, BufReader};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -12,8 +14,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::frame::{BUILD_ID, DEFAULT_SIZE_LIMIT, Frame, FrameError, Kind};
+use crate::link::{Conn, JobLink};
 use crate::locks::{CratePaths, START_TIMEOUT, take_alive_lock};
 use crate::{CrateAdapter, Level, RealCtx, append_log};
+
+/// How often a running job that made progress says "still working".
+pub const STILL_WORKING_EVERY: Duration = Duration::from_secs(10);
 
 /// One job as it goes over the socket.
 #[derive(Serialize, Deserialize)]
@@ -93,54 +99,121 @@ fn converse(
     install: &Path,
     stream: UnixStream,
 ) -> Result<(), FrameError> {
-    let mut writer = stream.try_clone()?;
+    let conn = Conn::new(stream.try_clone()?);
     let mut reader = BufReader::new(stream);
+    let result = talk(adapter, install, &conn, &mut reader);
+    conn.stop_all();
+    result
+}
 
-    let hello = Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT)?;
+fn talk(
+    adapter: &'static dyn CrateAdapter,
+    install: &Path,
+    conn: &Arc<Conn>,
+    reader: &mut BufReader<UnixStream>,
+) -> Result<(), FrameError> {
+    let hello = Frame::read_from(reader, DEFAULT_SIZE_LIMIT)?;
     let peer = match hello.check_hello() {
         Ok(peer) => peer,
         Err(error) => {
             let reason = error.to_string().into_bytes();
-            let _ = Frame::new(Kind::Goodbye, 0, reason).write_to(&mut writer, DEFAULT_SIZE_LIMIT);
+            let _ = conn.send(&Frame::new(Kind::Goodbye, 0, reason));
             return Err(error);
         }
     };
-    Frame::hello(adapter.name()).write_to(&mut writer, DEFAULT_SIZE_LIMIT)?;
+    conn.send(&Frame::hello(adapter.name()))?;
 
     loop {
-        let frame = Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT)?;
+        let frame = Frame::read_from(reader, DEFAULT_SIZE_LIMIT)?;
         match frame.kind {
             Kind::Data => {
-                Frame::new(Kind::Received, frame.number, Vec::new())
-                    .write_to(&mut writer, DEFAULT_SIZE_LIMIT)?;
-                let reply = run_job(adapter, install, &peer, &frame);
-                let mut payload = serde_json::to_vec(&reply).expect("reply serializes");
-                if payload.len() > DEFAULT_SIZE_LIMIT {
-                    let too_big = Reply::Error(format!(
-                        "result is {} bytes, over the size limit of {DEFAULT_SIZE_LIMIT}",
-                        payload.len()
-                    ));
-                    payload = serde_json::to_vec(&too_big).expect("reply serializes");
-                }
-                Frame::new(Kind::Done, frame.number, payload)
-                    .write_to(&mut writer, DEFAULT_SIZE_LIMIT)?;
+                conn.send(&Frame::new(Kind::Received, frame.number, Vec::new()))?;
+                let job: Job = match frame
+                    .data_bytes()
+                    .map_err(|e| e.to_string())
+                    .and_then(|bytes| serde_json::from_slice(bytes).map_err(|e| e.to_string()))
+                {
+                    Ok(job) => job,
+                    Err(error) => {
+                        let reply = Reply::Error(format!("bad job: {error}"));
+                        conn.send(&Frame::new(
+                            Kind::Done,
+                            frame.number,
+                            serde_json::to_vec(&reply).expect("reply serializes"),
+                        ))?;
+                        continue;
+                    }
+                };
+                let link = JobLink::new(
+                    conn.clone(),
+                    frame.number,
+                    &job.job_id,
+                    adapter.name(),
+                    install.join(adapter.name()),
+                );
+                conn.add_job(link.clone());
+                let install = install.to_path_buf();
+                let peer = peer.clone();
+                std::thread::spawn(move || {
+                    let reply = run_job(adapter, &install, &peer, job, &link);
+                    finish_job(&link, reply);
+                });
             }
+            Kind::Done => conn.acknowledge(frame.number),
             Kind::Goodbye => return Ok(()),
             _ => {}
         }
     }
 }
 
-fn run_job(adapter: &'static dyn CrateAdapter, install: &Path, peer: &str, frame: &Frame) -> Reply {
-    let job: Job = match frame
-        .data_bytes()
-        .map_err(|e| e.to_string())
-        .and_then(|bytes| serde_json::from_slice(bytes).map_err(|e| e.to_string()))
+fn finish_job(link: &Arc<JobLink>, reply: Reply) {
+    link.conn().remove_job(link.number);
+    link.finish();
+    if link.stopping() {
+        link.log_nobody_waiting();
+        return;
+    }
+    let mut payload = serde_json::to_vec(&reply).expect("reply serializes");
+    if payload.len() > DEFAULT_SIZE_LIMIT {
+        let too_big = Reply::Error(format!(
+            "result is {} bytes, over the size limit of {DEFAULT_SIZE_LIMIT}",
+            payload.len()
+        ));
+        payload = serde_json::to_vec(&too_big).expect("reply serializes");
+    }
+    if let Err(error) = link
+        .conn()
+        .send(&Frame::new(Kind::Done, link.number, payload))
     {
-        Ok(job) => job,
-        Err(error) => return Reply::Error(format!("bad job: {error}")),
-    };
-    let mut ctx = match RealCtx::new(install, adapter.name(), &job.job_id) {
+        link.warn(&format!("could not send done: {error}"));
+    }
+}
+
+/// Every [`STILL_WORKING_EVERY`] while the job runs: "still working", if it made progress.
+fn keep_alive(link: &JobLink) {
+    let mut last = Instant::now();
+    loop {
+        sleep(Duration::from_millis(50));
+        if link.finished() || link.stopping() {
+            return;
+        }
+        if last.elapsed() >= STILL_WORKING_EVERY {
+            last = Instant::now();
+            if link.take_progress() && link.still_working().is_err() {
+                return;
+            }
+        }
+    }
+}
+
+fn run_job(
+    adapter: &'static dyn CrateAdapter,
+    install: &Path,
+    peer: &str,
+    job: Job,
+    link: &Arc<JobLink>,
+) -> Reply {
+    let mut ctx = match RealCtx::linked(install, adapter.name(), &job.job_id, link.clone()) {
         Ok(ctx) => ctx,
         Err(error) => return Reply::Error(format!("crate folder: {error}")),
     };
@@ -151,14 +224,21 @@ fn run_job(adapter: &'static dyn CrateAdapter, install: &Path, peer: &str, frame
         Level::Info,
         &format!("job {} from {peer}", job.job_id),
     );
-    match catch_unwind(AssertUnwindSafe(|| adapter.run(job.request, &mut ctx))) {
+    let ticker = {
+        let link = link.clone();
+        std::thread::spawn(move || keep_alive(&link))
+    };
+    let reply = match catch_unwind(AssertUnwindSafe(|| adapter.run(job.request, &mut ctx))) {
         Ok(Ok(value)) => Reply::Ok(value),
         Ok(Err(message)) => Reply::Error(message),
         Err(_) => {
             log(&crate_dir, adapter.name(), Level::Red, "job panicked");
             Reply::Error("the crate panicked while running the job".into())
         }
-    }
+    };
+    link.finish();
+    let _ = ticker.join();
+    reply
 }
 
 /// Connect to a crate's socket, retrying until it answers or [`START_TIMEOUT`] passes.
@@ -176,6 +256,7 @@ fn connect_retry(socket: &Path) -> Result<UnixStream, String> {
 }
 
 /// The visitor side: say hello as `visitor`, send one job, wait for "done", return the reply.
+/// Results emitted over time are acknowledged and dropped.
 pub fn send_job(
     paths: &CratePaths,
     visitor: &str,
@@ -192,6 +273,56 @@ pub fn send_job_as_build(
     build: &str,
     job_id: &str,
     request: Value,
+) -> Result<Reply, String> {
+    visit_job(
+        socket,
+        visitor,
+        build,
+        job_id,
+        request,
+        true,
+        &mut |_| {},
+        &mut |_| {},
+    )
+}
+
+/// [`send_job`] for jobs that give results over time. `on_result` gets each emitted message
+/// (`{"job_id": ..., "result": ...}`) as it arrives. `on_warning` gets `yellow: no progress
+/// for 11 s`, then `orange: ... 21 s`, then `red: ... 31 s` (each once) while the crate says
+/// nothing; `silent` turns those off for jobs that wait for the outside world by design.
+pub fn send_job_streaming(
+    paths: &CratePaths,
+    visitor: &str,
+    job_id: &str,
+    request: Value,
+    silent: bool,
+    on_result: &mut dyn FnMut(&Value),
+    on_warning: &mut dyn FnMut(&str),
+) -> Result<Reply, String> {
+    visit_job(
+        &paths.socket,
+        visitor,
+        BUILD_ID,
+        job_id,
+        request,
+        silent,
+        on_result,
+        on_warning,
+    )
+}
+
+const WARNINGS: [(u64, &str); 3] = [(11, "yellow"), (21, "orange"), (31, "red")];
+
+#[allow(clippy::too_many_arguments)]
+fn visit_job(
+    socket: &Path,
+    visitor: &str,
+    build: &str,
+    job_id: &str,
+    request: Value,
+    silent: bool,
+    on_result: &mut dyn FnMut(&Value),
+    on_warning: &mut dyn FnMut(&str),
 ) -> Result<Reply, String> {
     let stream = connect_retry(socket)?;
     let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
@@ -220,8 +351,35 @@ pub fn send_job_as_build(
         .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
         .map_err(err)?;
 
+    let (frames, arrived) = channel();
+    std::thread::spawn(move || {
+        loop {
+            let frame = Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT);
+            let failed = frame.is_err();
+            if frames.send(frame).is_err() || failed {
+                return;
+            }
+        }
+    });
+
+    let mut last_frame = Instant::now();
+    let mut warned = 0;
     loop {
-        let frame = Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT).map_err(err)?;
+        let frame = match arrived.recv_timeout(Duration::from_millis(250)) {
+            Ok(frame) => frame.map_err(err)?,
+            Err(RecvTimeoutError::Timeout) => {
+                let silence = last_frame.elapsed().as_secs();
+                while !silent && warned < WARNINGS.len() && silence >= WARNINGS[warned].0 {
+                    let (seconds, level) = WARNINGS[warned];
+                    on_warning(&format!("{level}: no progress for {seconds} s"));
+                    warned += 1;
+                }
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err("connection closed".into()),
+        };
+        last_frame = Instant::now();
+        warned = 0;
         match frame.kind {
             Kind::Done if frame.number == number => {
                 let reply = serde_json::from_slice(&frame.payload)
@@ -229,6 +387,17 @@ pub fn send_job_as_build(
                 let _ = Frame::new(Kind::Goodbye, 0, Vec::new())
                     .write_to(&mut writer, DEFAULT_SIZE_LIMIT);
                 return Ok(reply);
+            }
+            Kind::Data => {
+                let result: Value = serde_json::from_slice(frame.data_bytes().map_err(err)?)
+                    .map_err(|e| format!("bad result: {e}"))?;
+                on_result(&result);
+                Frame::new(Kind::Received, frame.number, Vec::new())
+                    .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
+                    .map_err(err)?;
+                Frame::new(Kind::Done, frame.number, Vec::new())
+                    .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
+                    .map_err(err)?;
             }
             Kind::Goodbye => return Err("crate said goodbye before it was done".into()),
             _ => {}
@@ -260,12 +429,38 @@ mod tests {
                 Some("fail") => Err("asked to fail".into()),
                 Some("panic") => panic!("asked to panic"),
                 Some("big") => Ok(json!("x".repeat(DEFAULT_SIZE_LIMIT))),
+                Some("emit3") => {
+                    for n in 1..=3 {
+                        crate::Ctx::<Value>::emit(ctx, json!(n));
+                    }
+                    Ok(json!("emitted"))
+                }
+                Some("slow") => {
+                    let start = Instant::now();
+                    while start.elapsed() < Duration::from_millis(11_500) {
+                        crate::Ctx::<Value>::progress(ctx);
+                        sleep(Duration::from_millis(100));
+                    }
+                    Ok(json!("slow done"))
+                }
+                Some("quiet") => {
+                    sleep(Duration::from_millis(12_000));
+                    Ok(json!("quiet done"))
+                }
+                Some("wait") => {
+                    while !crate::Ctx::<Value>::stopping(ctx) {
+                        sleep(Duration::from_millis(20));
+                    }
+                    WAIT_STOPPED.store(true, Ordering::SeqCst);
+                    Ok(json!("stopped"))
+                }
                 _ => Ok(json!({"job": crate::Ctx::<()>::job_id(ctx), "request": request})),
             }
         }
     }
 
     static ECHO: Echo = Echo;
+    static WAIT_STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     fn start() -> (PathBuf, PathBuf) {
         static N: AtomicUsize = AtomicUsize::new(0);
@@ -348,5 +543,135 @@ mod tests {
         for handle in handles {
             assert!(matches!(handle.join().unwrap(), Reply::Ok(_)));
         }
+    }
+    /// Connect by hand, say hello and send one job; returns the open connection.
+    fn raw_job(socket: &Path, request: Value) -> (UnixStream, BufReader<UnixStream>) {
+        let stream = UnixStream::connect(socket).unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let mut reader = BufReader::new(stream);
+        Frame::hello("test")
+            .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
+            .unwrap();
+        Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT)
+            .unwrap()
+            .check_hello()
+            .unwrap();
+        let job = serde_json::to_vec(&Job {
+            job_id: "job-9".into(),
+            request,
+        })
+        .unwrap();
+        Frame::data(1, &job)
+            .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
+            .unwrap();
+        (writer, reader)
+    }
+
+    #[test]
+    fn three_results_arrive_in_order_and_are_acknowledged() {
+        let (_dir, socket) = start();
+        let (mut writer, mut reader) = raw_job(&socket, json!({"do": "emit3"}));
+        let mut results = Vec::new();
+        let reply = loop {
+            let frame = Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT).unwrap();
+            match frame.kind {
+                Kind::Received => assert_eq!(frame.number, 1),
+                Kind::Data => {
+                    let message: Value =
+                        serde_json::from_slice(frame.data_bytes().unwrap()).unwrap();
+                    assert_eq!(message["job_id"], "job-9");
+                    results.push((frame.number, message["result"].clone()));
+                    for kind in [Kind::Received, Kind::Done] {
+                        Frame::new(kind, frame.number, Vec::new())
+                            .write_to(&mut writer, DEFAULT_SIZE_LIMIT)
+                            .unwrap();
+                    }
+                }
+                Kind::Done => break serde_json::from_slice::<Reply>(&frame.payload).unwrap(),
+                _ => {}
+            }
+        };
+        assert_eq!(results, vec![(1, json!(1)), (2, json!(2)), (3, json!(3))]);
+        assert_eq!(reply, Reply::Ok(json!("emitted")));
+    }
+
+    #[test]
+    fn streaming_visitor_sees_each_result_then_the_reply() {
+        let (dir, _socket) = start();
+        let paths = CratePaths::new(&dir, "echo").unwrap();
+        let mut seen = Vec::new();
+        let reply = send_job_streaming(
+            &paths,
+            "test",
+            "job-1",
+            json!({"do": "emit3"}),
+            false,
+            &mut |value| seen.push(value["result"].clone()),
+            &mut |warning| panic!("unexpected warning {warning}"),
+        )
+        .unwrap();
+        assert_eq!(seen, vec![json!(1), json!(2), json!(3)]);
+        assert_eq!(reply, Reply::Ok(json!("emitted")));
+    }
+
+    #[test]
+    fn still_working_arrives_for_a_job_that_makes_progress() {
+        let (_dir, socket) = start();
+        let (_writer, mut reader) = raw_job(&socket, json!({"do": "slow"}));
+        let begun = Instant::now();
+        let mut still_working = None;
+        loop {
+            let frame = Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT).unwrap();
+            match frame.kind {
+                Kind::StillWorking => {
+                    assert_eq!(frame.number, 1);
+                    still_working = Some(begun.elapsed());
+                }
+                Kind::Done => break,
+                _ => {}
+            }
+        }
+        let at = still_working.expect("a still working frame");
+        assert!(at >= Duration::from_secs(9), "{at:?}");
+    }
+
+    #[test]
+    fn dropped_connection_stops_that_job_only() {
+        let (dir, socket) = start();
+        let (writer, mut reader) = raw_job(&socket, json!({"do": "wait"}));
+        let received = Frame::read_from(&mut reader, DEFAULT_SIZE_LIMIT).unwrap();
+        assert_eq!(received.kind, Kind::Received);
+        drop(writer);
+        drop(reader);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !WAIT_STOPPED.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "the job never saw stopping()");
+            sleep(Duration::from_millis(20));
+        }
+        assert!(matches!(
+            send(&socket, BUILD_ID, json!({})).unwrap(),
+            Reply::Ok(_)
+        ));
+        let log = fs::read_to_string(dir.join("echo/logs/echo.log")).unwrap();
+        assert_eq!(log.matches("nobody was waiting").count(), 1, "{log}");
+    }
+
+    #[test]
+    fn visitor_warns_once_when_the_crate_is_silent() {
+        let (dir, _socket) = start();
+        let paths = CratePaths::new(&dir, "echo").unwrap();
+        let mut warnings = Vec::new();
+        let reply = send_job_streaming(
+            &paths,
+            "test",
+            "job-1",
+            json!({"do": "quiet"}),
+            false,
+            &mut |_| {},
+            &mut |warning| warnings.push(warning.to_string()),
+        )
+        .unwrap();
+        assert_eq!(reply, Reply::Ok(json!("quiet done")));
+        assert_eq!(warnings, vec!["yellow: no progress for 11 s"]);
     }
 }
