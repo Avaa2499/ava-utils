@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lib/au-core", "crates/lib/cards"]
+members = ["crates/lib/au-core", "crates/lib/cards", "crates/planning/notes"]
 
 [workspace.package]
 version = "0.1.0"

@@ -30,3 +30,8 @@ help = "Delete one note by its exact title: delete <title>"
 name = "folder"
 default = "notes"
 help = "The folder of Markdown notes, relative to the data folder unless absolute"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep completed job replies"
