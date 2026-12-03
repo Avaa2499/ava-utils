@@ -11,6 +11,12 @@ A toolbox of small modular Rust crates. Each crate does one job: data goes in, o
 - Keep crates small, but if two do mostly the same work, merge them or move the shared part into a library crate (shared code, not a tool).
 - The planned crates, what each takes and gives, and what it uses are in [tiers.md](tiers.md). To see it as a map: `python3 tools/crate-map/gen.py tiers.md tools/crate-map/template.html crate-map.html`.
 
+## Declarations
+
+- Each crate declares itself in a `manifest.toml` in its own folder.
+- `tiers.md` is generated from the manifests and never edited by hand.
+- Install checks each manifest against its crate's code, so the two can't drift apart.
+
 ## Tiers
 
 - Tier 0 crates need nothing but the user or the machine.
