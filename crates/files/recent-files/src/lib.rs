@@ -159,3 +159,6 @@ fn clean_temps(source: Option<&Path>, ctx: &mut dyn Ctx<Response>, response: &mu
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
