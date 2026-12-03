@@ -154,3 +154,24 @@ fn trash_lister_list() {
     assert_eq!(items[0]["original_path"], "/home/someone/old.txt");
     assert_eq!(items[0]["deleted_ms"], 1_796_288_400_000_i64);
 }
+
+#[test]
+fn recent_files_list() {
+    let home = Home::new("recent-files", "");
+    let xbel = home.dir.join("recent.xbel");
+    fs::write(
+        &xbel,
+        r#"<?xml version="1.0"?><xbel version="1.0" xmlns:b="http://www.freedesktop.org/standards/desktop-bookmarks"><bookmark href="file:///home/someone/a.txt" added="2026-12-03T09:00:00Z" modified="2026-12-03T09:00:00Z" visited="2026-12-03T09:00:00Z"><info><metadata owner="http://freedesktop.org"><b:applications><b:application name="editor" modified="2026-12-03T09:00:00Z" exec="editor %u" count="1"/></b:applications></metadata></info></bookmark></xbel>"#,
+    )
+    .unwrap();
+    fs::write(
+        home.dir.join("config.toml"),
+        format!("[recent-files]\nfile = \"{}\"\n", xbel.display()),
+    )
+    .unwrap();
+    let listed = home.ok(&["recent-files", "list"]);
+    let files = listed["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{listed}");
+    assert_eq!(files[0]["uri"], "file:///home/someone/a.txt");
+    assert_eq!(files[0]["app"], "editor");
+}

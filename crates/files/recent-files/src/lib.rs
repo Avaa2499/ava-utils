@@ -1,6 +1,7 @@
 //! Read the desktop's XBEL history without changing it.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, BufReader};
@@ -9,12 +10,12 @@ use std::time::{Duration, SystemTime};
 
 mod xbel;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     List,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentFile {
     /// The URI as recorded in XBEL, with XML escapes resolved.
     pub uri: String,
@@ -22,7 +23,7 @@ pub struct RecentFile {
     pub app: String,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub files: Vec<RecentFile>,
     pub warnings: Vec<String>,

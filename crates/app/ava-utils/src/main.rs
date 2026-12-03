@@ -7,6 +7,7 @@ mod contacts_adapter;
 mod disk_usage_adapter;
 mod file_finder_adapter;
 mod notes_adapter;
+mod recent_files_adapter;
 mod todo_list_adapter;
 mod trash_lister_adapter;
 
@@ -25,6 +26,7 @@ static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
+static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
 static TODO_LIST: todo_list_adapter::TodoList = todo_list_adapter::TodoList;
 
 const CRATES: &[&dyn CrateAdapter] = &[
@@ -33,6 +35,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &DISK_USAGE,
     &FILE_FINDER,
     &NOTES,
+    &RECENT_FILES,
     &TODO_LIST,
     &TRASH_LISTER,
 ];

@@ -44,6 +44,7 @@ dependencies = [
  "file-finder",
  "jiff",
  "notes",
+ "recent-files",
  "serde_json",
  "todo-list",
  "trash-lister",
