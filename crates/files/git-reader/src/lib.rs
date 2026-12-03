@@ -202,6 +202,89 @@ impl Repo {
     pub fn folder(&self) -> &Path {
         self.repo.workdir().unwrap_or_else(|| self.repo.git_dir())
     }
+
+    /// Every local and remote-tracking branch, local ones first, each sorted by name.
+    pub fn branches(&self) -> Result<Vec<Branch>, GitError> {
+        let head = self.repo.head_name().map_err(read_err)?;
+        let platform = self.repo.references().map_err(read_err)?;
+        let mut branches = Vec::new();
+        for (remote, iter) in [
+            (false, platform.local_branches().map_err(read_err)?),
+            (true, platform.remote_branches().map_err(read_err)?),
+        ] {
+            for reference in iter {
+                let mut reference = reference.map_err(read_err)?;
+                // A remote's `HEAD` is a pointer to one of its branches, not a branch.
+                if remote && reference.name().as_bstr().ends_with(b"/HEAD") {
+                    continue;
+                }
+                let full = reference.name().to_owned();
+                let Ok(tip) = reference.peel_to_id() else {
+                    continue; // points at nothing (a broken or unborn branch)
+                };
+                let tip = tip.detach();
+                let mut branch = Branch {
+                    name: full.shorten().to_string(),
+                    remote,
+                    checked_out: head.as_ref() == Some(&full),
+                    tip: tip.to_string(),
+                    upstream: None,
+                    ahead: None,
+                    behind: None,
+                };
+                if !remote {
+                    self.fill_upstream(&mut branch, full.as_ref(), tip)?;
+                }
+                branches.push(branch);
+            }
+        }
+        Ok(branches)
+    }
+
+    fn fill_upstream(
+        &self,
+        branch: &mut Branch,
+        name: &gix::refs::FullNameRef,
+        tip: gix::ObjectId,
+    ) -> Result<(), GitError> {
+        let Some(Ok(upstream)) = self
+            .repo
+            .branch_remote_tracking_ref_name(name, gix::remote::Direction::Fetch)
+        else {
+            return Ok(());
+        };
+        branch.upstream = Some(upstream.shorten().to_string());
+        let Some(mut up_ref) = self.repo.try_find_reference(upstream.as_ref()).map_err(read_err)?
+        else {
+            return Ok(()); // set, but never fetched
+        };
+        let up_tip = up_ref.peel_to_id().map_err(read_err)?.detach();
+        branch.ahead = Some(self.count_only_in(tip, up_tip)?);
+        branch.behind = Some(self.count_only_in(up_tip, tip)?);
+        Ok(())
+    }
+
+    /// Commits reachable from `from` but not from `not`.
+    fn count_only_in(&self, from: gix::ObjectId, not: gix::ObjectId) -> Result<usize, GitError> {
+        let walk = self
+            .repo
+            .rev_walk([from])
+            .with_hidden([not])
+            .all()
+            .map_err(read_err)?;
+        let mut n = 0;
+        for info in walk {
+            info.map_err(read_err)?;
+            n += 1;
+        }
+        Ok(n)
+    }
+}
+
+fn read_err(e: impl fmt::Display) -> GitError {
+    GitError::Read {
+        reason: e.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -283,5 +366,56 @@ mod tests {
             open(&plain.0.join("missing")),
             Err(GitError::Open { .. })
         ));
+    }
+
+    /// Writes `text` to `file` in `dir` and commits it at `time`.
+    pub(crate) fn commit_file(dir: &Path, file: &str, text: &str, msg: &str, time: i64) {
+        let path = dir.join(file);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, text).unwrap();
+        git(dir, &["add", "-A"], time);
+        git(dir, &["commit", "-q", "-m", msg], time);
+    }
+
+    #[test]
+    fn lists_branches_with_upstream_and_unpushed_work() {
+        let origin = new_repo();
+        commit_file(&origin.0, "a.txt", "a\n", "first", 1_000);
+        commit_file(&origin.0, "a.txt", "a\nb\n", "second", 2_000);
+
+        let work = TempDir::new();
+        let origin_path = origin.0.to_str().unwrap();
+        git(&work.0, &["clone", "-q", origin_path, "."], 3_000);
+        git(&work.0, &["checkout", "-q", "-b", "side"], 3_000);
+        commit_file(&work.0, "b.txt", "b\n", "on side", 3_000);
+        git(&work.0, &["checkout", "-q", "main"], 3_000);
+        git(&work.0, &["reset", "-q", "--hard", "HEAD~1"], 3_000);
+        commit_file(&work.0, "c.txt", "c\n", "unpushed 1", 4_000);
+        commit_file(&work.0, "c.txt", "c\nd\n", "unpushed 2", 5_000);
+
+        let branches = open(&work.0).unwrap().branches().unwrap();
+        let names: Vec<&str> = branches.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["main", "side", "origin/main"]);
+
+        let main = &branches[0];
+        assert!(main.checked_out && !main.remote);
+        assert_eq!(main.upstream.as_deref(), Some("origin/main"));
+        assert_eq!((main.ahead, main.behind), (Some(2), Some(1)));
+
+        let side = &branches[1];
+        assert!(!side.checked_out);
+        assert_eq!((side.upstream.as_ref(), side.ahead), (None, None));
+
+        let remote = &branches[2];
+        assert!(remote.remote);
+        assert_eq!(remote.tip.len(), 40);
+    }
+
+    #[test]
+    fn a_new_repo_has_no_branches() {
+        let tmp = new_repo();
+        assert!(open(&tmp.0).unwrap().branches().unwrap().is_empty());
     }
 }
