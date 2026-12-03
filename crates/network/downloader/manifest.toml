@@ -38,3 +38,8 @@ help = "Give up connecting after this many seconds"
 name = "read_timeout_secs"
 default = "60"
 help = "Give up when no bytes arrive for this many seconds"
+
+[[settings]]
+name = "part_expiry_hours"
+default = "24"
+help = "Delete a broken download's part file once it hasn't changed for this many hours"

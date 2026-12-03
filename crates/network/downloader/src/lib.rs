@@ -3,16 +3,17 @@
 //! While a download is running the bytes go to a `.<name>.part` file in the downloads
 //! folder; only a complete download is renamed to its final name, so a half-written file
 //! never sits under the final name. A part file left behind by a broken download is
-//! resumed (HTTP `Range`) on the next try.
+//! resumed (HTTP `Range`) on the next try. Part files not changed for `part_expiry_hours`
+//! are deleted at the start of each job.
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use au_core::Ctx;
+use au_core::{Ctx, Level};
 
 /// Name used when the URL gives no usable file name.
 const FALLBACK_FILE_NAME: &str = "download";
@@ -89,6 +90,7 @@ struct Settings {
     retry_delay: Duration,
     connect_timeout: Duration,
     read_timeout: Duration,
+    part_expiry: Duration,
 }
 
 impl Settings {
@@ -105,6 +107,9 @@ impl Settings {
             retry_delay: Duration::from_secs(number(ctx, "retry_delay_secs", 1)?),
             connect_timeout: Duration::from_secs(number(ctx, "connect_timeout_secs", 30)?),
             read_timeout: Duration::from_secs(number(ctx, "read_timeout_secs", 60)?),
+            part_expiry: Duration::from_secs(
+                number(ctx, "part_expiry_hours", 24)?.saturating_mul(3600),
+            ),
         })
     }
 }
@@ -133,6 +138,7 @@ fn get(url: &str, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
         path: dir.clone(),
         source,
     })?;
+    expire_parts(dir, settings.part_expiry, ctx);
     let name = file_name_from_url(url);
     let part = dir.join(format!(".{name}.part"));
 
@@ -160,6 +166,40 @@ fn get(url: &str, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
         attempts: settings.max_attempts,
         last,
     })
+}
+
+/// Deletes part files in `dir` not changed for longer than `max_age`. Problems are logged,
+/// never fatal: a leftover that can't be removed only costs disk space.
+fn expire_parts(dir: &Path, max_age: Duration, ctx: &mut dyn Ctx<Response>) {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) => {
+            ctx.log(Level::Yellow, &format!("{}: {e}", dir.display()));
+            return;
+        }
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with('.') && name.ends_with(".part")) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(modified) = entry.metadata().and_then(|m| m.modified()) else {
+            continue;
+        };
+        if now.duration_since(modified).unwrap_or_default() <= max_age {
+            continue;
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => ctx.log(
+                Level::Info,
+                &format!("deleted expired part file {}", path.display()),
+            ),
+            Err(e) => ctx.log(Level::Yellow, &format!("{}: {e}", path.display())),
+        }
+    }
 }
 
 /// Takes a file name from the last segment of the URL path (percent-decoded).

@@ -224,6 +224,51 @@ fn part_file_from_earlier_run_is_resumed() {
     assert_eq!(fs::read(&got.path).expect("read"), b"0123456789");
 }
 
+fn age(path: &Path, hours: u64) {
+    let when = SystemTime::now() - Duration::from_secs(hours * 3600);
+    File::options()
+        .write(true)
+        .open(path)
+        .expect("open")
+        .set_modified(when)
+        .expect("set_modified");
+}
+
+#[test]
+fn expired_part_files_are_deleted_fresh_ones_kept() {
+    let tmp = TempDir::new("expiry");
+    let dir = downloads(&tmp);
+    fs::create_dir_all(&dir).expect("mkdir");
+    for name in [".old.bin.part", ".new.bin.part", "old.bin"] {
+        fs::write(dir.join(name), b"x").expect("write");
+    }
+    age(&dir.join(".old.bin.part"), 25);
+    age(&dir.join("old.bin"), 25);
+    age(&dir.join(".new.bin.part"), 23);
+    let (base, _) = serve(vec![ok(b"y")]);
+    let mut c = ctx(&tmp);
+    get(format!("{base}/other.bin"), &mut c).expect("ok");
+    assert_eq!(entries(&dir), vec![".new.bin.part", "old.bin", "other.bin"]);
+    assert!(
+        c.logs
+            .iter()
+            .any(|l| l.message.contains("expired part file"))
+    );
+}
+
+#[test]
+fn expiry_setting_is_used() {
+    let tmp = TempDir::new("expiry-setting");
+    let dir = downloads(&tmp);
+    fs::create_dir_all(&dir).expect("mkdir");
+    fs::write(dir.join(".a.part"), b"x").expect("write");
+    age(&dir.join(".a.part"), 3);
+    let (base, _) = serve(vec![ok(b"y")]);
+    let mut c = ctx(&tmp).with_setting("part_expiry_hours", "2");
+    get(format!("{base}/b.bin"), &mut c).expect("ok");
+    assert_eq!(entries(&dir), vec!["b.bin"]);
+}
+
 #[test]
 fn server_ignoring_range_restarts_from_zero() {
     let tmp = TempDir::new("norange");
