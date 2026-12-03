@@ -264,6 +264,142 @@ impl Repo {
         Ok(())
     }
 
+    /// Commits reachable from the query's start, newest first (by commit time).
+    pub fn commits(&self, query: &CommitQuery) -> Result<Vec<Commit>, GitError> {
+        if let (Some(since), Some(until)) = (query.since, query.until)
+            && until < since
+        {
+            return Err(GitError::BadRange);
+        }
+        let Some(start) = self.start(query.start.as_deref())? else {
+            return Ok(Vec::new()); // nothing committed yet
+        };
+        let sorting = match query.since {
+            Some(seconds) => gix::revision::walk::Sorting::ByCommitTimeCutoff {
+                order: gix::revision::walk::CommitTimeOrder::NewestFirst,
+                seconds,
+            },
+            None => gix::revision::walk::Sorting::ByCommitTime(
+                gix::revision::walk::CommitTimeOrder::NewestFirst,
+            ),
+        };
+        let walk = self
+            .repo
+            .rev_walk([start])
+            .sorting(sorting)
+            .all()
+            .map_err(read_err)?;
+        let mut commits = Vec::new();
+        for info in walk {
+            if query.limit.is_some_and(|limit| commits.len() >= limit) {
+                break;
+            }
+            let commit = info.map_err(read_err)?.object().map_err(read_err)?;
+            let committer = signature(commit.committer().map_err(read_err)?)?;
+            if query.since.is_some_and(|s| committer.time < s)
+                || query.until.is_some_and(|u| committer.time >= u)
+            {
+                continue;
+            }
+            let message = commit.message_raw().map_err(read_err)?.to_string();
+            let summary = commit.message().map_err(read_err)?.summary().to_string();
+            commits.push(Commit {
+                id: commit.id.to_string(),
+                parents: commit.parent_ids().map(|p| p.to_string()).collect(),
+                author: signature(commit.author().map_err(read_err)?)?,
+                committer,
+                summary,
+                message,
+                files: if query.with_files {
+                    self.file_changes(&commit)?
+                } else {
+                    Vec::new()
+                },
+            });
+        }
+        Ok(commits)
+    }
+
+    /// The commit to start from, or `None` when the repo has no commits yet.
+    fn start(&self, start: Option<&str>) -> Result<Option<gix::ObjectId>, GitError> {
+        match start {
+            Some(revision) => self
+                .repo
+                .rev_parse_single(revision)
+                .map(|id| Some(id.detach()))
+                .map_err(|e| GitError::NoSuchRevision {
+                    revision: revision.to_string(),
+                    reason: e.to_string(),
+                }),
+            None => {
+                let head = self.repo.head().map_err(read_err)?;
+                if head.is_unborn() {
+                    return Ok(None);
+                }
+                self.repo
+                    .head_id()
+                    .map(|id| Some(id.detach()))
+                    .map_err(read_err)
+            }
+        }
+    }
+
+    /// The files `commit` changed compared with its first parent.
+    fn file_changes(&self, commit: &gix::Commit<'_>) -> Result<Vec<FileChange>, GitError> {
+        use gix::object::tree::diff::Change as TreeChange;
+
+        let tree = commit.tree().map_err(read_err)?;
+        let parent_tree = match commit.parent_ids().next() {
+            Some(parent) => parent
+                .object()
+                .map_err(read_err)?
+                .into_commit()
+                .tree()
+                .map_err(read_err)?,
+            None => self.repo.empty_tree(),
+        };
+        let mut cache = self
+            .repo
+            .diff_resource_cache_for_tree_diff()
+            .map_err(read_err)?;
+        let mut files = Vec::new();
+        parent_tree
+            .changes()
+            .map_err(read_err)?
+            .options(|o| {
+                o.track_rewrites(None);
+            })
+            .for_each_to_obtain_tree(&tree, |change| {
+                if change.entry_mode().is_tree() {
+                    return Ok(std::ops::ControlFlow::Continue(()));
+                }
+                let kind = match change {
+                    TreeChange::Addition { .. } => FileChangeKind::Added,
+                    TreeChange::Deletion { .. } => FileChangeKind::Removed,
+                    TreeChange::Modification { .. } | TreeChange::Rewrite { .. } => {
+                        FileChangeKind::Modified
+                    }
+                };
+                // Binary files and unreadable blobs count no lines.
+                let counts = change
+                    .diff(&mut cache)
+                    .ok()
+                    .and_then(|mut platform| platform.line_counts().ok())
+                    .flatten();
+                files.push(FileChange {
+                    path: repo_path(change.location()),
+                    kind,
+                    lines_added: counts.map_or(0, |c| u64::from(c.insertions)),
+                    lines_removed: counts.map_or(0, |c| u64::from(c.removals)),
+                });
+                cache.clear_resource_cache_keep_allocation();
+                Ok(std::ops::ControlFlow::Continue(()))
+            })
+            .map_err(read_err)?;
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+
     /// Commits reachable from `from` but not from `not`.
     fn count_only_in(&self, from: gix::ObjectId, not: gix::ObjectId) -> Result<usize, GitError> {
         let walk = self
@@ -279,6 +415,23 @@ impl Repo {
         }
         Ok(n)
     }
+}
+
+fn signature(sig: gix::actor::SignatureRef<'_>) -> Result<Signature, GitError> {
+    let time = sig.time().map_err(read_err)?;
+    Ok(Signature {
+        name: sig.name.to_string(),
+        email: sig.email.to_string(),
+        time: time.seconds,
+        offset_minutes: time.offset / 60,
+    })
+}
+
+/// A path inside the repo, as git stores it, made into a path.
+fn repo_path(path: &gix::bstr::BStr) -> PathBuf {
+    gix::path::from_bstr(path)
+        .map(std::borrow::Cow::into_owned)
+        .unwrap_or_else(|_| PathBuf::from(path.to_string()))
 }
 
 fn read_err(e: impl fmt::Display) -> GitError {
@@ -417,5 +570,131 @@ mod tests {
     fn a_new_repo_has_no_branches() {
         let tmp = new_repo();
         assert!(open(&tmp.0).unwrap().branches().unwrap().is_empty());
+    }
+
+    /// Three commits: day 1 adds a.txt and bin.dat, day 1 edits a.txt, day 2 removes
+    /// bin.dat and adds dir/b.txt.
+    pub(crate) fn history() -> TempDir {
+        let tmp = new_repo();
+        let d = &tmp.0;
+        fs::write(d.join("bin.dat"), [0u8, 1, 2, 0, 3]).unwrap();
+        commit_file(d, "a.txt", "one\ntwo\n", "add a\n\nlonger text", 86_400 + 10);
+        commit_file(d, "a.txt", "one\n2\nthree\n", "edit a", 86_400 + 20);
+        fs::remove_file(d.join("bin.dat")).unwrap();
+        commit_file(d, "dir/b.txt", "b\n", "add b, drop bin", 2 * 86_400 + 30);
+        tmp
+    }
+
+    #[test]
+    fn lists_commits_newest_first_with_files() {
+        let tmp = history();
+        let repo = open(&tmp.0).unwrap();
+        let all = repo
+            .commits(&CommitQuery {
+                with_files: true,
+                ..CommitQuery::default()
+            })
+            .unwrap();
+        let summaries: Vec<&str> = all.iter().map(|c| c.summary.as_str()).collect();
+        assert_eq!(summaries, ["add b, drop bin", "edit a", "add a"]);
+
+        let first = &all[2];
+        assert!(first.parents.is_empty());
+        assert_eq!(first.message, "add a\n\nlonger text\n");
+        assert_eq!(first.author.name, "Tester");
+        assert_eq!(first.author.time, 86_400 + 10);
+        assert_eq!(
+            first.files,
+            vec![
+                FileChange {
+                    path: "a.txt".into(),
+                    kind: FileChangeKind::Added,
+                    lines_added: 2,
+                    lines_removed: 0,
+                },
+                FileChange {
+                    path: "bin.dat".into(),
+                    kind: FileChangeKind::Added,
+                    lines_added: 0,
+                    lines_removed: 0,
+                },
+            ]
+        );
+        assert_eq!(all[1].parents, vec![first.id.clone()]);
+        assert_eq!(
+            (all[1].files[0].lines_added, all[1].files[0].lines_removed),
+            (2, 1)
+        );
+        let kinds: Vec<_> = all[0].files.iter().map(|f| (f.path.clone(), f.kind)).collect();
+        assert_eq!(
+            kinds,
+            [
+                (PathBuf::from("bin.dat"), FileChangeKind::Removed),
+                (PathBuf::from("dir/b.txt"), FileChangeKind::Added),
+            ]
+        );
+    }
+
+    #[test]
+    fn filters_commits_by_time_start_and_limit() {
+        let tmp = history();
+        let repo = open(&tmp.0).unwrap();
+        let ask = |q: CommitQuery| -> Vec<String> {
+            repo.commits(&q)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.summary)
+                .collect()
+        };
+        assert_eq!(
+            ask(CommitQuery {
+                since: Some(86_400 + 15),
+                ..Default::default()
+            }),
+            ["add b, drop bin", "edit a"]
+        );
+        assert_eq!(
+            ask(CommitQuery {
+                until: Some(86_400 + 20),
+                ..Default::default()
+            }),
+            ["add a"]
+        );
+        assert_eq!(
+            ask(CommitQuery {
+                limit: Some(1),
+                ..Default::default()
+            }),
+            ["add b, drop bin"]
+        );
+        assert_eq!(
+            ask(CommitQuery {
+                start: Some("HEAD~1".into()),
+                ..Default::default()
+            }),
+            ["edit a", "add a"]
+        );
+        assert!(matches!(
+            repo.commits(&CommitQuery {
+                start: Some("no-such-branch".into()),
+                ..Default::default()
+            }),
+            Err(GitError::NoSuchRevision { .. })
+        ));
+        assert_eq!(
+            repo.commits(&CommitQuery {
+                since: Some(10),
+                until: Some(5),
+                ..Default::default()
+            }),
+            Err(GitError::BadRange)
+        );
+    }
+
+    #[test]
+    fn a_new_repo_has_no_commits() {
+        let tmp = new_repo();
+        let repo = open(&tmp.0).unwrap();
+        assert!(repo.commits(&CommitQuery::default()).unwrap().is_empty());
     }
 }
