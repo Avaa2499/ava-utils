@@ -22,8 +22,7 @@ A toolbox of small modular Rust crates. Each crate does one job: data goes in, o
 No circles by default. When one appears, fix it in this order:
 
 1. A crate holds another crate's data: move the data to the crate that creates it.
-2. A crate goes looking for its own input: make it run when the input arrives instead.
-3. Two crates do mostly the same work: merge them, or move the shared part into a library crate.
+2. Two crates do mostly the same work: merge them, or move the shared part into a library crate.
 
 If none of these work, the loop is real feedback (the crate learns from its own results). Then it is allowed as a **feedback arrow**:
 
