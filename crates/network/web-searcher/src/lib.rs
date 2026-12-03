@@ -1,6 +1,7 @@
 //! Search a SearXNG instance and return untrusted result text.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 use std::fs;
@@ -14,20 +15,20 @@ const MAX_REPLY_BYTES: usize = 1024 * 1024;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Search { words: String },
 }
 
 /// Display data from the search service. All result fields are untrusted.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchResult {
     pub title: String,
     pub link: String,
     pub snippet: String,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub results: Vec<SearchResult>,
     pub warnings: Vec<String>,

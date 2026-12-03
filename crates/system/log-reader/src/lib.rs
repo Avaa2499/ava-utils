@@ -1,6 +1,7 @@
 //! Read a fresh snapshot of the system logs.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::fs;
@@ -13,7 +14,7 @@ mod sources;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     /// Bounds are inclusive. Program and syslog priority are exact matches.
     Read {
@@ -24,7 +25,7 @@ pub enum Request {
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogLine {
     pub time_ms: i64,
     pub program: Option<String>,
@@ -34,13 +35,13 @@ pub struct LogLine {
     pub message: String,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadIssue {
     pub path: PathBuf,
     pub reason: String,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub lines: Vec<LogLine>,
     pub issues: Vec<ReadIssue>,

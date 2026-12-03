@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use ureq::http::Uri;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Get { url: String },
 }

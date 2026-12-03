@@ -1,6 +1,7 @@
 //! Read a fresh snapshot of Linux processes.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -13,18 +14,18 @@ mod procfs;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     List,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub processes: Vec<Process>,
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Process {
     pub pid: u64,
     pub name: String,

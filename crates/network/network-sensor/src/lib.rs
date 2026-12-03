@@ -1,18 +1,19 @@
 //! Report connection state and measure internet download speed.
 
 use au_core::Ctx;
+use serde::{Deserialize, Serialize};
 use std::{fmt, io};
 
 mod speed;
 mod watch;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     Watch,
     Speed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
     State {
         /// NetworkManager's cached internet status. None means unknown.
@@ -28,14 +29,14 @@ pub enum Response {
     Stopped,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Link {
     pub interface: String,
     pub kind: LinkKind,
     pub bits_per_second: Option<u64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum LinkKind {
     Wired,
     WiFi,

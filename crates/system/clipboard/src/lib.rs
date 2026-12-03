@@ -1,6 +1,7 @@
 //! Read and set the desktop clipboard on demand.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io;
 use std::process::ExitStatus;
@@ -11,19 +12,19 @@ mod jobs;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Content {
     Text(String),
     Image { media_type: String, bytes: Vec<u8> },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Read,
     Set(Content),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
     Read(Content),
     Set,

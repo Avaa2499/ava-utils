@@ -3,14 +3,25 @@
 
 mod args;
 mod calendar_adapter;
+mod clipboard_adapter;
 mod contacts_adapter;
 mod disk_usage_adapter;
+mod downloader_adapter;
+mod drive_health_reader_adapter;
 mod file_finder_adapter;
+mod firmware_lister_adapter;
 mod git_reader_adapter;
+mod log_reader_adapter;
+mod network_sensor_adapter;
 mod notes_adapter;
+mod package_lister_adapter;
+mod process_lister_adapter;
 mod recent_files_adapter;
+mod system_sensor_adapter;
 mod todo_list_adapter;
 mod trash_lister_adapter;
+mod weather_fetcher_adapter;
+mod web_searcher_adapter;
 
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -26,6 +37,23 @@ static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
 static GIT_READER: git_reader_adapter::GitReader = git_reader_adapter::GitReader;
+static SYSTEM_SENSOR: system_sensor_adapter::SystemSensor = system_sensor_adapter::SystemSensor;
+static PROCESS_LISTER: process_lister_adapter::ProcessLister =
+    process_lister_adapter::ProcessLister;
+static PACKAGE_LISTER: package_lister_adapter::PackageLister =
+    package_lister_adapter::PackageLister;
+static LOG_READER: log_reader_adapter::LogReader = log_reader_adapter::LogReader;
+static FIRMWARE_LISTER: firmware_lister_adapter::FirmwareLister =
+    firmware_lister_adapter::FirmwareLister;
+static DRIVE_HEALTH_READER: drive_health_reader_adapter::DriveHealthReader =
+    drive_health_reader_adapter::DriveHealthReader;
+static CLIPBOARD: clipboard_adapter::Clipboard = clipboard_adapter::Clipboard;
+static DOWNLOADER: downloader_adapter::Downloader = downloader_adapter::Downloader;
+static WEATHER_FETCHER: weather_fetcher_adapter::WeatherFetcher =
+    weather_fetcher_adapter::WeatherFetcher;
+static WEB_SEARCHER: web_searcher_adapter::WebSearcher = web_searcher_adapter::WebSearcher;
+static NETWORK_SENSOR: network_sensor_adapter::NetworkSensor =
+    network_sensor_adapter::NetworkSensor;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
@@ -38,6 +66,17 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &FILE_FINDER,
     &GIT_READER,
     &NOTES,
+    &NETWORK_SENSOR,
+    &WEB_SEARCHER,
+    &WEATHER_FETCHER,
+    &DOWNLOADER,
+    &CLIPBOARD,
+    &DRIVE_HEALTH_READER,
+    &FIRMWARE_LISTER,
+    &LOG_READER,
+    &PACKAGE_LISTER,
+    &PROCESS_LISTER,
+    &SYSTEM_SENSOR,
     &RECENT_FILES,
     &TODO_LIST,
     &TRASH_LISTER,

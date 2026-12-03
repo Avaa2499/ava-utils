@@ -39,16 +39,27 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "calendar",
+ "clipboard",
  "contacts",
  "disk-usage",
+ "downloader",
+ "drive-health-reader",
  "file-finder",
+ "firmware-lister",
  "git-reader",
  "jiff",
+ "log-reader",
+ "network-sensor",
  "notes",
+ "package-lister",
+ "process-lister",
  "recent-files",
  "serde_json",
+ "system-sensor",
  "todo-list",
  "trash-lister",
+ "weather-fetcher",
+ "web-searcher",
 ]
 
 [[package]]
@@ -142,6 +153,7 @@ name = "clipboard"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]
@@ -352,6 +364,7 @@ name = "drive-health-reader"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
  "serde_json",
 ]
 
@@ -448,6 +461,7 @@ name = "firmware-lister"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
  "serde_json",
 ]
 
@@ -1534,6 +1548,7 @@ dependencies = [
  "au-core",
  "flate2",
  "jiff",
+ "serde",
  "serde_json",
  "tempfile",
 ]
@@ -1568,6 +1583,7 @@ name = "network-sensor"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
  "tempfile",
  "ureq",
 ]
@@ -1598,6 +1614,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "rusqlite",
+ "serde",
  "zgvariant",
 ]
 
@@ -1687,6 +1704,7 @@ name = "process-lister"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]
@@ -1972,6 +1990,7 @@ name = "system-sensor"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
 ]
 
 [[package]]
@@ -2191,6 +2210,7 @@ name = "web-searcher"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
  "serde_json",
  "ureq",
 ]
