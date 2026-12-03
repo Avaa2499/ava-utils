@@ -54,6 +54,21 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - A crashed crate is restarted after a wait that doubles each time it crashes again: 1, 2, 4, then 8 seconds.
 - After 5 crashes within 10 minutes, the crate is not restarted again, and red is sent to crash-reporter.
 
+## Messages
+
+- Each message starts with its length (4 bytes), then its kind: hello, data, received, still working or done.
+- The sender numbers each data message. Each reply carries the number of the message it is for.
+- Each data message says whether it holds bytes or a path.
+- Size limit (a setting, 64 KiB by default): data up to the limit goes as bytes in one message.
+- A result that is already a file goes as its absolute path. The sender does not change or delete it until "done". A file the sender did not make is never deleted.
+- A result made in memory is kept in memory while the job runs. If it passes the disk size (a setting, 256 MiB by default), it is written to a file, and the rest of the result goes to that file.
+- When the job is done: a result up to the size limit goes in one message; a bigger result in memory goes in 64 KiB pieces, which the receiver's helper library puts back together; a result on disk goes as its path.
+- After "done", the sender frees the memory or deletes its file. On start, a crate deletes files left from a crash.
+- If the receiver crashes, the sender sends the result again from memory or from the file. If the sender crashes, it does the job again.
+- If the disk is too full for a file, the sender sends an error and does not crash.
+- A crate that makes results over time (live captions, file changes) sends each result as its own message, as it is made. Each crate declares which kind of output it gives.
+- Neither setting can go above 4 GiB, the most the 4-byte length allows.
+
 ## Benchmarks
 
 - Before running any benchmark, follow [benchmarks/README.md](benchmarks/README.md).
