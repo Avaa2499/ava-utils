@@ -13,6 +13,9 @@ use std::os::unix::{ffi::OsStringExt, fs::MetadataExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug)]
 pub enum Request {
     List,
