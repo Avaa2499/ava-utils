@@ -1,14 +1,6 @@
-//! Lists the running programs.
+//! Lists the running programs. See README.md for the rules.
 //!
-//! The core job only: no sockets and no message format yet. See README.md for the rules.
-//!
-//! Input: a [`Request`] (where /proc lives, and optionally a passwd file to turn
-//! user ids into names). Output: a [`ProcessList`], read from /proc once per call.
-//!
-//! CPU use needs two moments in time. One listing gives each program's total CPU
-//! time and its average use since it started; [`cpu_usage_between`] turns two
-//! listings (taken by whoever asks, at times they choose) into use over that gap.
-//! This crate never samples in the background.
+//! One door: [`run`]. Each request reads /proc once; nothing runs in the background.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -16,39 +8,27 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Clock ticks per second used by /proc for CPU times (`USER_HZ`).
-///
-/// The kernel fixes this at 100 for user space on every mainstream architecture.
-pub const DEFAULT_TICKS_PER_SECOND: u64 = 100;
+use au_core::{Ctx, Level};
 
-/// What to read.
+const DEFAULT_PROC_ROOT: &str = "/proc";
+const DEFAULT_PASSWD: &str = "/etc/passwd";
+const DEFAULT_TICKS_PER_SECOND: &str = "100";
+
+/// Report progress after this many /proc entries.
+const PROGRESS_EVERY: usize = 64;
+
+/// One variant per command in manifest.toml.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Request {
-    /// The root of the proc filesystem, normally `/proc`.
-    pub proc_root: PathBuf,
-    /// A passwd file used to turn user ids into names, normally `/etc/passwd`.
-    /// `None` leaves every [`Owner::name`] empty.
-    pub passwd_path: Option<PathBuf>,
-    /// Clock ticks per second for CPU times in /proc, normally [`DEFAULT_TICKS_PER_SECOND`].
-    pub ticks_per_second: u64,
-}
-
-impl Request {
-    /// A request for the real machine: `/proc` and `/etc/passwd`.
-    pub fn system() -> Self {
-        Self {
-            proc_root: PathBuf::from("/proc"),
-            passwd_path: Some(PathBuf::from("/etc/passwd")),
-            ticks_per_second: DEFAULT_TICKS_PER_SECOND,
-        }
-    }
+pub enum Request {
+    /// List the running programs.
+    List,
 }
 
 /// Everything that was running at one moment.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ProcessList {
-    /// Seconds since boot when the list was read (from `/proc/uptime`).
-    pub uptime_seconds: f64,
+pub struct Response {
+    /// Milliseconds since boot when the list was read (from `/proc/uptime`).
+    pub uptime_ms: u64,
     /// Boot time as Unix seconds (from `btime` in `/proc/stat`).
     pub boot_time_unix: u64,
     /// The programs, sorted by pid.
@@ -77,8 +57,8 @@ pub struct Process {
     pub cpu_percent_since_start: f64,
     /// Resident memory in bytes. `None` for kernel threads and zombies.
     pub memory_bytes: Option<u64>,
-    /// When it started, as Unix seconds (with fractions).
-    pub start_time_unix: f64,
+    /// When it started, as Unix milliseconds.
+    pub start_time_unix_ms: u64,
     /// When it started, in clock ticks since boot. With the pid it names one
     /// program even after the pid is reused.
     pub start_ticks: u64,
@@ -103,8 +83,8 @@ pub enum Error {
     SystemFileUnreadable { path: PathBuf, source: io::Error },
     /// A whole-system file did not have the expected shape.
     SystemFileMalformed { path: PathBuf, what: &'static str },
-    /// `ticks_per_second` was zero.
-    ZeroTicksPerSecond,
+    /// A setting had a value this crate cannot use.
+    BadSetting { name: &'static str, value: String },
 }
 
 impl fmt::Display for Error {
@@ -119,7 +99,9 @@ impl fmt::Display for Error {
             Error::SystemFileMalformed { path, what } => {
                 write!(f, "unexpected content in {}: {what}", path.display())
             }
-            Error::ZeroTicksPerSecond => write!(f, "ticks_per_second must not be zero"),
+            Error::BadSetting { name, value } => {
+                write!(f, "setting {name} has an unusable value: {value:?}")
+            }
         }
     }
 }
@@ -135,32 +117,69 @@ impl std::error::Error for Error {
     }
 }
 
-/// Lists the programs running on this machine (`/proc`, `/etc/passwd`).
-pub fn list_system() -> Result<ProcessList, Error> {
-    list(&Request::system())
+/// The crate's one door.
+pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    match request {
+        Request::List => {
+            let proc_root = PathBuf::from(
+                ctx.setting("proc_root")
+                    .unwrap_or_else(|| DEFAULT_PROC_ROOT.to_string()),
+            );
+            let passwd = PathBuf::from(
+                ctx.setting("passwd")
+                    .unwrap_or_else(|| DEFAULT_PASSWD.to_string()),
+            );
+            let ticks = ctx
+                .setting("ticks_per_second")
+                .unwrap_or_else(|| DEFAULT_TICKS_PER_SECOND.to_string());
+            let ticks_per_second =
+                ticks
+                    .trim()
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|t| *t > 0)
+                    .ok_or(Error::BadSetting {
+                        name: "ticks_per_second",
+                        value: ticks,
+                    })?;
+            list(&proc_root, &passwd, ticks_per_second, ctx)
+        }
+    }
 }
 
-/// Lists the programs under `request.proc_root`, reading it once.
-pub fn list(request: &Request) -> Result<ProcessList, Error> {
-    if request.ticks_per_second == 0 {
-        return Err(Error::ZeroTicksPerSecond);
-    }
-    let root = &request.proc_root;
-    let uptime_seconds = read_uptime(&root.join("uptime"))?;
-    let boot_time_unix = read_boot_time(&root.join("stat"))?;
-    let users = request
-        .passwd_path
-        .as_deref()
-        .map(read_passwd)
-        .unwrap_or_default();
+/// Lists the programs under `proc_root`, reading it once.
+fn list(
+    proc_root: &Path,
+    passwd: &Path,
+    ticks_per_second: u64,
+    ctx: &mut dyn Ctx<Response>,
+) -> Result<Response, Error> {
+    let uptime_ms = read_uptime_ms(&proc_root.join("uptime"))?;
+    let boot_time_unix = read_boot_time(&proc_root.join("stat"))?;
+    let users = match fs::read_to_string(passwd) {
+        Ok(text) => parse_passwd(&text),
+        Err(e) => {
+            ctx.log(
+                Level::Info,
+                &format!(
+                    "cannot read {}: {e}; owner names left empty",
+                    passwd.display()
+                ),
+            );
+            HashMap::new()
+        }
+    };
 
-    let entries = fs::read_dir(root).map_err(|source| Error::ProcUnreadable {
-        path: root.clone(),
+    let entries = fs::read_dir(proc_root).map_err(|source| Error::ProcUnreadable {
+        path: proc_root.to_path_buf(),
         source,
     })?;
 
     let mut processes = Vec::new();
-    for entry in entries.flatten() {
+    for (i, entry) in entries.flatten().enumerate() {
+        if i % PROGRESS_EVERY == PROGRESS_EVERY - 1 {
+            ctx.progress();
+        }
         let Some(pid) = entry
             .file_name()
             .to_str()
@@ -172,8 +191,8 @@ pub fn list(request: &Request) -> Result<ProcessList, Error> {
         if let Some(p) = read_process(
             &entry.path(),
             pid,
-            request.ticks_per_second,
-            uptime_seconds,
+            ticks_per_second,
+            uptime_ms,
             boot_time_unix,
             &users,
         ) {
@@ -182,48 +201,11 @@ pub fn list(request: &Request) -> Result<ProcessList, Error> {
     }
     processes.sort_by_key(|p| p.pid);
 
-    Ok(ProcessList {
-        uptime_seconds,
+    Ok(Response {
+        uptime_ms,
         boot_time_unix,
         processes,
     })
-}
-
-/// CPU use of one program between two listings.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CpuUsage {
-    pub pid: u32,
-    /// Percent of one core over the gap between the two listings.
-    pub percent: f64,
-}
-
-/// CPU use of each program present in both listings, over the time between them.
-///
-/// Programs are matched by pid and start time, so a reused pid is not mixed up
-/// with the program that had it before. Returns nothing if `after` is not later
-/// than `before`.
-pub fn cpu_usage_between(before: &ProcessList, after: &ProcessList) -> Vec<CpuUsage> {
-    let elapsed = after.uptime_seconds - before.uptime_seconds;
-    if elapsed <= 0.0 {
-        return Vec::new();
-    }
-    let earlier: HashMap<(u32, u64), u64> = before
-        .processes
-        .iter()
-        .map(|p| ((p.pid, p.start_ticks), p.cpu_time_ms))
-        .collect();
-    after
-        .processes
-        .iter()
-        .filter_map(|p| {
-            let prev = earlier.get(&(p.pid, p.start_ticks))?;
-            let used_ms = p.cpu_time_ms.saturating_sub(*prev) as f64;
-            Some(CpuUsage {
-                pid: p.pid,
-                percent: used_ms / 10.0 / elapsed,
-            })
-        })
-        .collect()
 }
 
 fn read_system_file(path: &Path) -> Result<String, Error> {
@@ -233,12 +215,13 @@ fn read_system_file(path: &Path) -> Result<String, Error> {
     })
 }
 
-fn read_uptime(path: &Path) -> Result<f64, Error> {
+fn read_uptime_ms(path: &Path) -> Result<u64, Error> {
     read_system_file(path)?
         .split_whitespace()
         .next()
         .and_then(|s| s.parse::<f64>().ok())
         .filter(|v| v.is_finite() && *v >= 0.0)
+        .map(|secs| (secs * 1000.0).round() as u64)
         .ok_or_else(|| Error::SystemFileMalformed {
             path: path.to_path_buf(),
             what: "no uptime in seconds",
@@ -256,11 +239,8 @@ fn read_boot_time(path: &Path) -> Result<u64, Error> {
         })
 }
 
-/// Maps uid to user name. A missing or odd passwd file just means no names.
-fn read_passwd(path: &Path) -> HashMap<u32, String> {
-    let Ok(text) = fs::read_to_string(path) else {
-        return HashMap::new();
-    };
+/// Maps uid to user name. Odd lines are skipped.
+fn parse_passwd(text: &str) -> HashMap<u32, String> {
     text.lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| {
@@ -325,11 +305,17 @@ fn parse_status(text: &str) -> (Option<u32>, Option<u64>) {
     (uid, rss)
 }
 
+fn ticks_to_ms(ticks: u64, ticks_per_second: u64) -> u64 {
+    (u128::from(ticks) * 1000 / u128::from(ticks_per_second))
+        .try_into()
+        .unwrap_or(u64::MAX)
+}
+
 fn read_process(
     dir: &Path,
     pid: u32,
     ticks_per_second: u64,
-    uptime_seconds: f64,
+    uptime_ms: u64,
     boot_time_unix: u64,
     users: &HashMap<u32, String>,
 ) -> Option<Process> {
@@ -354,12 +340,11 @@ fn read_process(
         })
         .unwrap_or_default();
 
-    let tps = ticks_per_second as f64;
-    let cpu_time_ms = stat.cpu_ticks.saturating_mul(1000) / ticks_per_second;
-    let started_after_boot = stat.start_ticks as f64 / tps;
-    let alive_seconds = uptime_seconds - started_after_boot;
-    let cpu_percent_since_start = if alive_seconds > 0.0 {
-        (stat.cpu_ticks as f64 / tps) / alive_seconds * 100.0
+    let cpu_time_ms = ticks_to_ms(stat.cpu_ticks, ticks_per_second);
+    let started_after_boot_ms = ticks_to_ms(stat.start_ticks, ticks_per_second);
+    let alive_ms = uptime_ms.saturating_sub(started_after_boot_ms);
+    let cpu_percent_since_start = if alive_ms > 0 {
+        cpu_time_ms as f64 / alive_ms as f64 * 100.0
     } else {
         0.0
     };
@@ -374,7 +359,9 @@ fn read_process(
         cpu_time_ms,
         cpu_percent_since_start,
         memory_bytes,
-        start_time_unix: boot_time_unix as f64 + started_after_boot,
+        start_time_unix_ms: boot_time_unix
+            .saturating_mul(1000)
+            .saturating_add(started_after_boot_ms),
         start_ticks: stat.start_ticks,
     })
 }
@@ -382,6 +369,7 @@ fn read_process(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use au_core::TestCtx;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// A temp directory removed on drop.
@@ -403,6 +391,9 @@ mod tests {
             let p = self.0.join(rel);
             fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
             fs::write(p, contents).expect("write");
+        }
+        fn path(&self, rel: &str) -> String {
+            self.0.join(rel).to_string_lossy().into_owned()
         }
     }
 
@@ -466,20 +457,19 @@ mod tests {
         t
     }
 
-    fn request(t: &TempDir) -> Request {
-        Request {
-            proc_root: t.0.join("proc"),
-            passwd_path: Some(t.0.join("passwd")),
-            ticks_per_second: 100,
-        }
+    fn ctx(t: &TempDir) -> TestCtx<Response> {
+        TestCtx::new(t.0.join("data"))
+            .with_setting("proc_root", &t.path("proc"))
+            .with_setting("passwd", &t.path("passwd"))
     }
 
     #[test]
     fn lists_fake_processes() {
         let t = fake_proc();
-        let list = list(&request(&t)).expect("list");
+        let mut c = ctx(&t);
+        let list = run(Request::List, &mut c).expect("list");
         assert_eq!(list.boot_time_unix, 1_700_000_000);
-        assert_eq!(list.uptime_seconds, 1000.0);
+        assert_eq!(list.uptime_ms, 1_000_000);
         let pids: Vec<u32> = list.processes.iter().map(|p| p.pid).collect();
         assert_eq!(pids, vec![1, 2, 42]);
 
@@ -498,7 +488,7 @@ mod tests {
         assert_eq!(init.cpu_time_ms, 5000);
         assert_eq!(init.memory_bytes, Some(2048 * 1024));
         assert_eq!(init.start_ticks, 100);
-        assert_eq!(init.start_time_unix, 1_700_000_001.0);
+        assert_eq!(init.start_time_unix_ms, 1_700_000_001_000);
         // 5 s of CPU over 999 s alive.
         assert!((init.cpu_percent_since_start - 500.0 / 999.0).abs() < 1e-9);
 
@@ -518,42 +508,50 @@ mod tests {
         );
         // Started at 500 s, 50 s of CPU over 500 s alive.
         assert!((odd.cpu_percent_since_start - 10.0).abs() < 1e-9);
+        assert!(c.logs.is_empty());
+    }
+
+    #[test]
+    fn ticks_per_second_setting_is_used() {
+        let t = fake_proc();
+        let mut c = ctx(&t).with_setting("ticks_per_second", "250");
+        let list = run(Request::List, &mut c).expect("list");
+        let init = &list.processes[0];
+        // 500 ticks at 250/s = 2 s; started at tick 100 = 0.4 s after boot.
+        assert_eq!(init.cpu_time_ms, 2000);
+        assert_eq!(init.start_time_unix_ms, 1_700_000_000_400);
     }
 
     #[test]
     fn missing_status_and_passwd_are_not_errors() {
         let t = fake_proc();
         fs::remove_file(t.0.join("proc/42/status")).expect("rm");
-        let mut req = request(&t);
-        req.passwd_path = Some(t.0.join("no-such-passwd"));
-        let list = list(&req).expect("list");
+        let mut c = ctx(&t).with_setting("passwd", &t.path("no-such-passwd"));
+        let list = run(Request::List, &mut c).expect("list");
         let odd = list.processes.iter().find(|p| p.pid == 42).expect("42");
         assert_eq!(odd.owner, None);
         assert_eq!(odd.memory_bytes, None);
         let init = &list.processes[0];
         assert_eq!(init.owner, Some(Owner { uid: 0, name: None }));
+        assert_eq!(c.logs.len(), 1);
+        assert_eq!(c.logs[0].level, Level::Info);
     }
 
     #[test]
     fn garbage_stat_skips_only_that_process() {
         let t = fake_proc();
         t.write("proc/42/stat", "nonsense");
-        let list = list(&request(&t)).expect("list");
+        let list = run(Request::List, &mut ctx(&t)).expect("list");
         assert_eq!(list.processes.len(), 2);
     }
 
     #[test]
     fn missing_proc_root_is_an_error() {
         let t = TempDir::new();
-        let req = Request {
-            proc_root: t.0.join("nope"),
-            passwd_path: None,
-            ticks_per_second: 100,
-        };
-        assert!(matches!(
-            list(&req),
-            Err(Error::SystemFileUnreadable { .. })
-        ));
+        let mut c = ctx(&t).with_setting("proc_root", &t.path("nope"));
+        let err = run(Request::List, &mut c).expect_err("no proc");
+        assert!(matches!(err, Error::SystemFileUnreadable { .. }));
+        assert!(err.to_string().contains("nope"));
     }
 
     #[test]
@@ -561,7 +559,7 @@ mod tests {
         let t = fake_proc();
         t.write("proc/stat", "cpu 1 2 3\n");
         assert!(matches!(
-            list(&request(&t)),
+            run(Request::List, &mut ctx(&t)),
             Err(Error::SystemFileMalformed {
                 what: "no btime line",
                 ..
@@ -570,38 +568,33 @@ mod tests {
     }
 
     #[test]
-    fn zero_ticks_is_an_error() {
+    fn bad_ticks_setting_is_an_error() {
         let t = fake_proc();
-        let mut req = request(&t);
-        req.ticks_per_second = 0;
-        assert!(matches!(list(&req), Err(Error::ZeroTicksPerSecond)));
+        for bad in ["0", "-1", "fast"] {
+            let mut c = ctx(&t).with_setting("ticks_per_second", bad);
+            assert!(matches!(
+                run(Request::List, &mut c),
+                Err(Error::BadSetting {
+                    name: "ticks_per_second",
+                    ..
+                })
+            ));
+        }
     }
 
     #[test]
-    fn cpu_usage_between_two_listings() {
+    fn reports_progress_on_many_entries() {
         let t = fake_proc();
-        let before = list(&request(&t)).expect("before");
-        t.write("proc/uptime", "1002.00 3900.00\n");
-        // init used 1 s more CPU in 2 s: 50 %.
-        t.write("proc/1/stat", stat_line(1, "init", 'S', 0, 400, 200, 100));
-        // pid 42 was reused by a new program: no match.
-        t.write("proc/42/stat", stat_line(42, "new", 'R', 1, 0, 0, 100100));
-        let after = list(&request(&t)).expect("after");
-        let usage = cpu_usage_between(&before, &after);
-        assert_eq!(
-            usage,
-            vec![
-                CpuUsage {
-                    pid: 1,
-                    percent: 50.0
-                },
-                CpuUsage {
-                    pid: 2,
-                    percent: 0.0
-                },
-            ]
-        );
-        assert!(cpu_usage_between(&after, &before).is_empty());
+        for pid in 1000..1200u32 {
+            t.write(
+                &format!("proc/{pid}/stat"),
+                stat_line(pid, "worker", 'S', 1, 0, 0, 0),
+            );
+        }
+        let mut c = ctx(&t);
+        let list = run(Request::List, &mut c).expect("list");
+        assert_eq!(list.processes.len(), 203);
+        assert!(c.progress_calls >= 3);
     }
 
     #[test]
@@ -609,7 +602,9 @@ mod tests {
         if !Path::new("/proc/self/stat").exists() {
             return;
         }
-        let list = list_system().expect("real /proc");
+        let t = TempDir::new();
+        let mut c = TestCtx::new(t.0.join("data"));
+        let list = run(Request::List, &mut c).expect("real /proc");
         assert!(list.boot_time_unix > 0);
         let me = std::process::id();
         assert!(list.processes.iter().any(|p| p.pid == me));
