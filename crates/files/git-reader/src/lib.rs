@@ -1,6 +1,7 @@
 //! Read commits, branches, and worktree changes without modifying a Git repository.
 
 use au_core::{Ctx, Level};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
@@ -15,7 +16,7 @@ mod history;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 /// History ranges include both endpoints. Times are Unix milliseconds.
 pub enum Request {
     Commits {
@@ -40,14 +41,14 @@ pub enum Request {
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub result: ResultData,
     /// Items that could not be read, or settings that could not be applied safely.
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResultData {
     Commits(Vec<Commit>),
     Branches(Vec<Branch>),
@@ -55,7 +56,7 @@ pub enum ResultData {
     Summary(Summary),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commit {
     pub id: String,
     pub parents: Vec<String>,
@@ -68,7 +69,7 @@ pub struct Commit {
     pub files: Option<Vec<Vec<u8>>>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Branch {
     pub name: Vec<u8>,
     pub target: String,
@@ -78,32 +79,32 @@ pub struct Branch {
     pub ahead_behind: Option<AheadBehind>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum BranchKind {
     Local,
     RemoteTracking,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AheadBehind {
     pub ahead: u64,
     pub behind: u64,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Change {
     pub path: Vec<u8>,
     pub location: ChangeLocation,
     pub kind: ChangeKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ChangeLocation {
     Staged,
     Worktree,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ChangeKind {
     Added,
     Modified,
@@ -114,7 +115,7 @@ pub enum ChangeKind {
     IntentToAdd,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
     /// Each changed path counts once per commit. Merge commits use their first parent.
     pub total: u64,

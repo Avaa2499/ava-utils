@@ -42,6 +42,7 @@ dependencies = [
  "contacts",
  "disk-usage",
  "file-finder",
+ "git-reader",
  "jiff",
  "notes",
  "recent-files",

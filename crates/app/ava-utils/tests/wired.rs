@@ -175,3 +175,42 @@ fn recent_files_list() {
     assert_eq!(files[0]["uri"], "file:///home/someone/a.txt");
     assert_eq!(files[0]["app"], "editor");
 }
+
+#[test]
+fn git_reader_commits_and_summary() {
+    let home = Home::new("git-reader", "");
+    let repo = home.dir.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    fs::write(repo.join("a.txt"), "hello").unwrap();
+    git(&["add", "a.txt"]);
+    git(&[
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@example.org",
+        "commit",
+        "-q",
+        "-m",
+        "first",
+    ]);
+    let repo = repo.to_str().unwrap();
+    let commits = home.ok(&["git-reader", "commits", repo, "--files"]);
+    let list = commits["result"]["Commits"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{commits}");
+    assert_eq!(list[0]["message"], "first\n");
+    assert_eq!(list[0]["files"][0], "a.txt");
+    let summary = home.ok(&["git-reader", "summary", repo]);
+    assert_eq!(summary["result"]["Summary"]["total"], 1);
+    assert_eq!(summary["result"]["Summary"]["by_file"][0]["path"], "a.txt");
+}
