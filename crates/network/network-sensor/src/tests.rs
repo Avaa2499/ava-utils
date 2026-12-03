@@ -8,6 +8,13 @@ use std::thread;
 use std::time::Duration;
 use tempfile::TempDir;
 
+static SCRIPT_ACCESS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn locked_run(request: Request, ctx: &mut TestCtx<Response>) -> Result<Response, Error> {
+    let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+    run(request, ctx)
+}
+
 fn scratch() -> (TempDir, TestCtx<Response>) {
     let dir = tempfile::tempdir().unwrap();
     let ctx = TestCtx::new(dir.path());
@@ -16,6 +23,7 @@ fn scratch() -> (TempDir, TestCtx<Response>) {
 
 fn script(ctx: &mut TestCtx<Response>, setting: &str, body: &str) {
     let path = ctx.data_dir.join(setting);
+    let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
     fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
     ctx.settings
@@ -85,7 +93,10 @@ fn reports_initial_state_and_changes_with_wired_and_wifi_speeds() {
     "#,
     );
     ctx.stop_after_emits = Some(2);
-    assert_eq!(run(Request::Watch, &mut ctx).unwrap(), Response::Stopped);
+    assert_eq!(
+        locked_run(Request::Watch, &mut ctx).unwrap(),
+        Response::Stopped
+    );
     let links = vec![
         Link {
             interface: "eth0".into(),
@@ -126,7 +137,10 @@ fn watch_reports_unknown_state_and_unreadable_links() {
     "#,
     );
     ctx.stop_after_emits = Some(1);
-    assert_eq!(run(Request::Watch, &mut ctx).unwrap(), Response::Stopped);
+    assert_eq!(
+        locked_run(Request::Watch, &mut ctx).unwrap(),
+        Response::Stopped
+    );
     let Response::State {
         online,
         links,
@@ -152,7 +166,7 @@ fn reports_monitor_exit() {
     "#,
     );
     assert!(
-        matches!(run(Request::Watch, &mut ctx), Err(Error::NetworkManager(message))
+        matches!(locked_run(Request::Watch, &mut ctx), Err(Error::NetworkManager(message))
         if message.contains("monitor exited"))
     );
     assert_eq!(
@@ -170,7 +184,7 @@ fn reports_networkmanager_query_failure() {
     let (_dir, mut ctx) = scratch();
     script(&mut ctx, "nmcli_path", "echo unavailable >&2\nexit 1\n");
     assert!(
-        matches!(run(Request::Watch, &mut ctx), Err(Error::NetworkManager(message))
+        matches!(locked_run(Request::Watch, &mut ctx), Err(Error::NetworkManager(message))
         if message == "unavailable")
     );
 }
@@ -180,7 +194,7 @@ fn reports_missing_executable() {
     let (dir, mut ctx) = scratch();
     ctx = ctx.with_setting("nmcli_path", dir.path().join("missing").to_str().unwrap());
     assert!(
-        matches!(run(Request::Watch, &mut ctx), Err(Error::Io(error))
+        matches!(locked_run(Request::Watch, &mut ctx), Err(Error::Io(error))
         if error.kind() == io::ErrorKind::NotFound)
     );
 }
@@ -195,7 +209,9 @@ fn rejects_invalid_settings() {
         (Request::Speed, "speed_url", "file:///tmp/data"),
     ] {
         let mut attempt = TestCtx::new(&ctx.data_dir).with_setting(setting, value);
-        assert!(matches!(run(request, &mut attempt), Err(Error::Setting(name)) if name == setting));
+        assert!(
+            matches!(locked_run(request, &mut attempt), Err(Error::Setting(name)) if name == setting)
+        );
     }
 }
 
@@ -212,7 +228,7 @@ fn speed_downloads_twice_for_same_job_id_without_writing_files() {
     );
     for expected_bytes in [5, 2] {
         assert!(matches!(
-            run(Request::Speed, &mut ctx).unwrap(),
+            locked_run(Request::Speed, &mut ctx).unwrap(),
             Response::Speed {
                 bytes,
                 bits_per_second: 1..,
@@ -232,7 +248,7 @@ fn speed_reports_failed_transfer() {
         [b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n"],
     );
     assert!(
-        matches!(run(Request::Speed, &mut ctx), Err(Error::Transfer(message)) if message.contains("503"))
+        matches!(locked_run(Request::Speed, &mut ctx), Err(Error::Transfer(message)) if message.contains("503"))
     );
     server.join().unwrap();
 }
