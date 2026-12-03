@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/lib/au-core",
     "crates/lib/cards",
+    "crates/network/downloader",
     "crates/planning/notes",
 ]
 
