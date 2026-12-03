@@ -12,7 +12,7 @@ listener = false
 
 [[commands]]
 name = "forecast"
-help = "Forecast for a town or coordinates: forecast <town | latitude,longitude> [days 1-16]"
+help = "Forecast for a town or coordinates: forecast <town | latitude,longitude> [days 1-16], default 7 days. Returns hourly readings."
 
 [[settings]]
 name = "forecast_url"
@@ -28,3 +28,8 @@ help = "Base URL of the Open-Meteo geocoding API (/v1/search is added), used for
 name = "timeout_secs"
 default = "30"
 help = "Give up on one HTTP request after this many seconds"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Keep completed forecast job replies for this many days"
