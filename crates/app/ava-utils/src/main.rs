@@ -1,0 +1,130 @@
+//! The ava-utils program (`au`): the visitor that sends a job to a crate, and the hidden
+//! `__serve <crate>` that runs a crate as its own process.
+
+mod notes_adapter;
+
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::unix::process::CommandExt;
+use std::process::{Command, ExitCode, Stdio};
+
+use au_core::locks::{CratePaths, ensure_running, install_dir};
+use au_core::serve::{Reply, send_job, serve};
+use au_core::{CrateAdapter, command_help};
+
+static NOTES: notes_adapter::Notes = notes_adapter::Notes;
+
+const CRATES: &[&dyn CrateAdapter] = &[&NOTES];
+
+fn find(name: &str) -> Option<&'static dyn CrateAdapter> {
+    CRATES.iter().copied().find(|c| c.name() == name)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [hidden, name] if hidden == "__serve" => run_serve(name),
+        [name, rest @ ..] => visit(name, rest),
+        [] => {
+            eprintln!("usage: ava-utils <crate> <command> [arguments...]");
+            eprintln!("crates: {}", names());
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn names() -> String {
+    CRATES
+        .iter()
+        .map(|c| c.name())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn run_serve(name: &str) -> ExitCode {
+    let Some(adapter) = find(name) else {
+        eprintln!("unknown crate {name:?}");
+        return ExitCode::from(2);
+    };
+    let result = install_dir()
+        .map_err(|e| e.to_string())
+        .and_then(|install| serve(adapter, &install));
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{name}: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn visit(name: &str, rest: &[String]) -> ExitCode {
+    let Some(adapter) = find(name) else {
+        eprintln!("unknown crate {name:?}; crates: {}", names());
+        return ExitCode::from(2);
+    };
+    let request = match adapter.parse_args(rest) {
+        Ok(request) => request,
+        Err(error) => {
+            eprintln!("{error}");
+            eprintln!(
+                "{}",
+                command_help(adapter.manifest(), rest.first().map(String::as_str))
+            );
+            return ExitCode::from(2);
+        }
+    };
+
+    println!("crate:     {name}");
+    println!("command:   {}", rest.first().map_or("", String::as_str));
+    println!("arguments: {:?}", rest.get(1..).unwrap_or_default());
+    print!("Run? [y/N] ");
+    let _ = io::stdout().flush();
+    let mut answer = String::new();
+    let _ = io::stdin().read_line(&mut answer);
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        println!("Not sent.");
+        return ExitCode::from(1);
+    }
+
+    match send(adapter, request) {
+        Ok(Reply::Ok(value)) => {
+            println!("{}", serde_json::to_string_pretty(&value).expect("json"));
+            ExitCode::SUCCESS
+        }
+        Ok(Reply::Error(message)) => {
+            eprintln!("{name}: {message}");
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn send(adapter: &dyn CrateAdapter, request: serde_json::Value) -> Result<Reply, String> {
+    let install = install_dir().map_err(|e| e.to_string())?;
+    let paths = CratePaths::new(&install, adapter.name())?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let name = adapter.name();
+    let spawn = || {
+        Command::new(&exe)
+            .args(["__serve", name])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+    };
+    ensure_running(&paths, &spawn)?;
+    send_job(&paths, "au", &job_id()?, request)
+}
+
+fn job_id() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .map_err(|e| format!("job id: {e}"))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}

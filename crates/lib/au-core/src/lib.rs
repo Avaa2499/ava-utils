@@ -5,7 +5,14 @@
 
 use std::path::Path;
 
+mod adapter;
+mod ctx;
+pub mod frame;
+pub mod locks;
+pub mod serve;
 mod test_ctx;
+pub use adapter::{CrateAdapter, command_help};
+pub use ctx::{RealCtx, append_log};
 pub use test_ctx::{LogLine, TestCtx};
 
 /// How serious a log line is.

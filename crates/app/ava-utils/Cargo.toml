@@ -1,0 +1,15 @@
+[package]
+name = "ava-utils"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+[[bin]]
+name = "ava-utils"
+path = "src/main.rs"
+
+[dependencies]
+au-core.workspace = true
+notes = { path = "../../planning/notes" }
+serde_json = "1"
