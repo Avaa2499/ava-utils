@@ -3,6 +3,9 @@
 mod files;
 mod transfer;
 
+#[cfg(test)]
+mod tests;
+
 use au_core::{Ctx, Level};
 use serde::{Deserialize, Serialize};
 use std::fmt;

@@ -350,6 +350,9 @@ pub(super) fn prune(
     Ok(())
 }
 
+#[cfg(test)]
+mod tests;
+
 #[cfg(unix)]
 pub(super) mod native_path {
     use std::ffi::OsString;
