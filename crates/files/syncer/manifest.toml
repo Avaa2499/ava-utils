@@ -1,0 +1,67 @@
+name = "syncer"
+description = "folders + devices → Syncthing set up, sync status, conflicts"
+
+uses = []
+
+takes = ["folder to add, remove, share or unshare", "device to add or remove", "folder to check"]
+gives = ["folders and devices", "sync status", "conflict files", "change done"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "list"
+help = "Syncthing's folders (with the devices each is shared with) and devices: list"
+
+[[commands]]
+name = "status"
+help = "Sync status of every folder, or of one: status [folder]"
+
+[[commands]]
+name = "conflicts"
+help = "Sync-conflict files in every folder, or in one: conflicts [folder]"
+
+[[commands]]
+name = "add-folder"
+help = "Add a folder, shared with the given devices: add-folder <id> <path> [--label <label>] [--device <device id>]..."
+
+[[commands]]
+name = "remove-folder"
+help = "Remove a folder from Syncthing (its files stay on disk): remove-folder <id>"
+
+[[commands]]
+name = "add-device"
+help = "Add a device: add-device <device id> <name>"
+
+[[commands]]
+name = "remove-device"
+help = "Remove a device from Syncthing: remove-device <device id>"
+
+[[commands]]
+name = "share"
+help = "Share a folder with a device: share <folder> <device id>"
+
+[[commands]]
+name = "unshare"
+help = "Stop sharing a folder with a device: unshare <folder> <device id>"
+
+[[settings]]
+name = "api_url"
+default = "http://127.0.0.1:8384"
+help = "Syncthing's local API address: a full HTTP or HTTPS URL without credentials, a path, a query, or a fragment"
+
+[[settings]]
+name = "api_key_command"
+default = "secret-tool lookup application syncthing"
+help = "Command that prints Syncthing's API key from the system keyring, split on spaces (program first); the key is never stored or logged by this crate"
+
+[[settings]]
+name = "request_timeout_seconds"
+default = "15"
+help = "Seconds to wait for one Syncthing API call"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep completed job replies"

@@ -2000,6 +2000,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "syncer"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "system-sensor"
 version = "0.1.0"
 dependencies = [
