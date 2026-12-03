@@ -26,6 +26,7 @@ A toolbox of small modular Rust crates. Each crate does one job: data goes in, o
   - `settings`: each setting with its default
 - `tiers.md` is generated from the manifests and never edited by hand.
 - Install checks each manifest against its crate's code, so the two can't drift apart.
+- All settings live in one `config.toml` next to the program file: a general section, then one `[crate-name]` section per crate. A missing value uses the default from the manifest (or the README for general settings).
 
 ## Tiers
 
