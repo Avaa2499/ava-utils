@@ -9,6 +9,8 @@ use std::{fmt, io};
 mod listener;
 mod schedule;
 mod store;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug)]
 pub enum Request {
