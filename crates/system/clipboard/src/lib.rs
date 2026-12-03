@@ -8,6 +8,8 @@ use std::time::Duration;
 
 mod desktop;
 mod jobs;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Content {
