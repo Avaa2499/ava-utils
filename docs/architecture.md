@@ -110,6 +110,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - After "done", the sender frees the memory or deletes its file.
 - Temp files all use one naming pattern, `.<name>.tmp-<id>`. Each crate manages its own temp files, in its own folder. On start, a temp file it doesn't know is left from a crash: the crate checks its dates and decides what to do with it (resume, keep or delete).
 - If the receiver crashes, the sender sends the result again from memory or from the file. If the sender crashes, it does the job again.
+- Every job carries an ID, given once by whoever starts it and kept when the job is sent again. A crate that changes something (adds an event, saves a note, downloads a file) remembers the IDs it has done, in its own folder, and never does the same job twice: a repeat gets the same reply as the first time.
 - If the disk is too full for a file, the sender sends an error and does not crash.
 - A crate that makes results over time (live captions, file changes) sends each result as its own message, as it is made. Each crate declares which kind of output it gives.
 - Neither setting can go above 4 GiB, the most the 4-byte length allows.
