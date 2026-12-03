@@ -53,9 +53,19 @@ impl CrateAdapter for CrashTest {
             Some("panic") => {
                 // A panic in the crate's own thread (the hook logs it), then the process dies.
                 let _ = std::thread::spawn(|| panic!("crashtest panic")).join();
-                std::process::abort()
+                kill_self()
             }
-            _ => std::process::abort(),
+            _ => kill_self(),
         }
+    }
+}
+
+/// Die by SIGKILL (no core dump, no crash-reporter popup), then wait to be gone.
+fn kill_self() -> ! {
+    let _ = std::process::Command::new("kill")
+        .args(["-9", &std::process::id().to_string()])
+        .status();
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
     }
 }
