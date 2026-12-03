@@ -6,6 +6,7 @@ members = [
     "crates/files/file-finder",
     "crates/files/file-watcher",
     "crates/planning/notes",
+    "crates/planning/todo-list",
 ]
 
 [workspace.package]
