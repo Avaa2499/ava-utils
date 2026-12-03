@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ava-utils-*", "crates/files/file-finder", "crates/files/disk-usage", "crates/files/trash-lister", "crates/files/file-watcher", "crates/files/recent-files", "crates/files/git-reader", "crates/system/process-lister", "crates/system/system-sensor", "crates/planning/notes", "crates/planning/todo-list"]
+members = ["crates/ava-utils-*", "crates/files/file-finder", "crates/files/disk-usage", "crates/files/trash-lister", "crates/files/file-watcher", "crates/files/recent-files", "crates/files/git-reader", "crates/system/process-lister", "crates/system/system-sensor", "crates/planning/notes", "crates/planning/todo-list", "crates/planning/calendar"]
 
 [workspace.package]
 version = "0.1.0"
