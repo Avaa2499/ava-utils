@@ -144,7 +144,11 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 
 ## Open
 
-- Nothing open in the architecture right now.
+- Branching in flows ("if the QR is a link, open it; if it's a contact, save it").
+- Flow settings: where a flow's own values (e.g. the folder file-watcher watches) go.
+- Other devices: forwarding to a phone or another PC.
+- Windows: whether Unix domain sockets work there.
+- How `au` and the GUI connect to crates as clients.
 
 ## Git
 
