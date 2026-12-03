@@ -294,6 +294,7 @@ dependencies = [
 name = "git-reader"
 version = "0.1.0"
 dependencies = [
+ "au-core",
  "gix",
 ]
 

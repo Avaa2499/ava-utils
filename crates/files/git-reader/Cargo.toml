@@ -6,4 +6,5 @@ publish.workspace = true
 license-file.workspace = true
 
 [dependencies]
+au-core.workspace = true
 gix = { version = "0.91.0", default-features = false, features = ["sha1", "status", "blob-diff", "revision"] }

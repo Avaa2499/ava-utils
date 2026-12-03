@@ -1,0 +1,32 @@
+name = "git-reader"
+description = "repo folder → commits, branches, changes, or a summary of changes per day and per file"
+
+uses = []
+
+takes = ["repo folder"]
+gives = ["commits", "branches", "uncommitted changes", "summary of changes"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "commits"
+help = "Commits newest first: commits <repo> [--start <rev>] [--since <time>] [--until <time>] [--limit <n>] [--files]"
+
+[[commands]]
+name = "branches"
+help = "Local and remote-tracking branches, with upstream and ahead/behind: branches <repo>"
+
+[[commands]]
+name = "changes"
+help = "Uncommitted changes, staged and in the working folder: changes <repo>"
+
+[[commands]]
+name = "summary"
+help = "Changes counted per day, per file and per repo: summary <repo> [--since <time>] [--until <time>]"
+
+[[settings]]
+name = "untracked"
+default = "files"
+help = "How changes lists untracked files: files (one by one), folders (a new folder as one entry), or none"
