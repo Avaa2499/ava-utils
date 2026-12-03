@@ -1478,6 +1478,9 @@ dependencies = [
 [[package]]
 name = "process-lister"
 version = "0.1.0"
+dependencies = [
+ "au-core",
+]
 
 [[package]]
 name = "prodash"
