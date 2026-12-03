@@ -1,12 +1,9 @@
-//! Downloads a file from a URL.
+//! Downloads a file from a URL. See README.md for the rules.
 //!
-//! The core job only: no sockets and no message format yet. See README.md for the rules.
-//!
-//! Takes a [`DownloadRequest`] (a URL and the downloads folder) and gives a
-//! [`Downloaded`] (the path of the finished file). While a download is running the bytes
-//! go to a `.<name>.part` file in the same folder; only a complete download is renamed to
-//! its final name, so a half-written file never sits under the final name. A part file
-//! left behind by a broken download is resumed (HTTP `Range`) on the next try.
+//! While a download is running the bytes go to a `.<name>.part` file in the downloads
+//! folder; only a complete download is renamed to its final name, so a half-written file
+//! never sits under the final name. A part file left behind by a broken download is
+//! resumed (HTTP `Range`) on the next try.
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -15,114 +12,61 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-/// Name used when neither the request nor the URL gives a usable file name.
-pub const FALLBACK_FILE_NAME: &str = "download";
+use au_core::Ctx;
 
-/// What to download, and where to put it.
+/// Name used when the URL gives no usable file name.
+const FALLBACK_FILE_NAME: &str = "download";
+
+/// Size of one chunk read from the network; `progress()` is called once per chunk.
+const CHUNK: usize = 64 * 1024;
+
+/// One variant per command in `manifest.toml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DownloadRequest {
-    /// The `http://` or `https://` URL to fetch.
-    pub url: String,
-    /// The downloads folder. It must already exist.
-    pub dest_dir: PathBuf,
-    /// The file name to save as. `None` takes it from the last part of the URL path.
-    pub file_name: Option<String>,
-    /// How often to retry and how long to wait.
-    pub retry: RetryPolicy,
+pub enum Request {
+    /// Download the `http://` or `https://` URL into the downloads folder.
+    Get { url: String },
 }
 
-impl DownloadRequest {
-    /// A request with the default [`RetryPolicy`] and the name taken from the URL.
-    pub fn new(url: impl Into<String>, dest_dir: impl Into<PathBuf>) -> Self {
-        Self {
-            url: url.into(),
-            dest_dir: dest_dir.into(),
-            file_name: None,
-            retry: RetryPolicy::default(),
-        }
-    }
-}
-
-/// Retry and timeout settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RetryPolicy {
-    /// Total tries, the first one included. `0` is treated as `1`.
-    pub max_attempts: u32,
-    /// Wait before the first retry; doubles after each further failed try.
-    pub delay: Duration,
-    /// Give up connecting after this long.
-    pub connect_timeout: Duration,
-    /// Give up when no bytes arrive for this long (while waiting for the reply or the body).
-    pub read_timeout: Duration,
-}
-
-impl Default for RetryPolicy {
-    fn default() -> Self {
-        Self {
-            max_attempts: 5,
-            delay: Duration::from_secs(1),
-            connect_timeout: Duration::from_secs(30),
-            read_timeout: Duration::from_secs(60),
-        }
-    }
-}
-
-/// A finished download.
+/// The finished download.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Downloaded {
-    /// Where the complete file now is.
+pub struct Response {
+    /// Absolute path of the complete file.
     pub path: PathBuf,
-    /// Its size in bytes.
-    pub bytes: u64,
-    /// True when part of it came from an earlier, broken try.
-    pub resumed: bool,
-    /// How many tries it took.
-    pub attempts: u32,
 }
 
 /// Why a download failed.
 #[derive(Debug)]
-pub enum DownloadError {
+pub enum Error {
     /// The URL is not an `http://` or `https://` URL.
     InvalidUrl(String),
-    /// The requested file name is empty, `.`/`..`, or contains a path separator or NUL.
-    BadFileName(String),
-    /// The downloads folder does not exist or is not a folder.
-    DestDirMissing(PathBuf),
+    /// A setting has a value that cannot be used.
+    BadSetting { name: String, value: String },
     /// The server answered with an error status that retrying will not fix (e.g. 404).
     Status(u16),
     /// Every try failed; this is the last failure (network error or retryable status).
-    GaveUp {
-        /// Number of tries made.
-        attempts: u32,
-        /// What went wrong on the last try.
-        last: String,
-    },
+    GaveUp { attempts: u64, last: String },
     /// Reading or writing a local file failed.
-    Io {
-        /// The file involved.
-        path: PathBuf,
-        /// The underlying error.
-        source: io::Error,
-    },
+    Io { path: PathBuf, source: io::Error },
+    /// The crate was asked to stop; the part file stays for a later resume.
+    Stopped,
 }
 
-impl fmt::Display for DownloadError {
+impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidUrl(u) => write!(f, "not an http(s) URL: {u}"),
-            Self::BadFileName(n) => write!(f, "unusable file name: {n:?}"),
-            Self::DestDirMissing(p) => write!(f, "downloads folder missing: {}", p.display()),
+            Self::BadSetting { name, value } => write!(f, "bad setting {name} = {value:?}"),
             Self::Status(s) => write!(f, "server answered HTTP {s}"),
             Self::GaveUp { attempts, last } => {
                 write!(f, "gave up after {attempts} tries: {last}")
             }
             Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::Stopped => write!(f, "stopped before the download finished"),
         }
     }
 }
 
-impl std::error::Error for DownloadError {
+impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io { source, .. } => Some(source),
@@ -131,61 +75,96 @@ impl std::error::Error for DownloadError {
     }
 }
 
-/// Downloads `req.url` into `req.dest_dir`, retrying and resuming as needed.
+/// The crate's one door.
+pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    match request {
+        Request::Get { url } => get(&url, ctx),
+    }
+}
+
+/// Settings, read from `ctx` with the manifest defaults.
+struct Settings {
+    folder: PathBuf,
+    max_attempts: u64,
+    retry_delay: Duration,
+    connect_timeout: Duration,
+    read_timeout: Duration,
+}
+
+impl Settings {
+    fn read(ctx: &dyn Ctx<Response>) -> Result<Self, Error> {
+        let folder = PathBuf::from(ctx.setting("folder").unwrap_or_else(|| "downloads".into()));
+        let folder = ctx.data_dir().join(folder);
+        let folder = std::path::absolute(&folder).map_err(|source| Error::Io {
+            path: folder.clone(),
+            source,
+        })?;
+        Ok(Self {
+            folder,
+            max_attempts: number(ctx, "max_attempts", 5)?.max(1),
+            retry_delay: Duration::from_secs(number(ctx, "retry_delay_secs", 1)?),
+            connect_timeout: Duration::from_secs(number(ctx, "connect_timeout_secs", 30)?),
+            read_timeout: Duration::from_secs(number(ctx, "read_timeout_secs", 60)?),
+        })
+    }
+}
+
+fn number(ctx: &dyn Ctx<Response>, name: &str, default: u64) -> Result<u64, Error> {
+    match ctx.setting(name) {
+        None => Ok(default),
+        Some(v) => v.trim().parse().map_err(|_| Error::BadSetting {
+            name: name.into(),
+            value: v,
+        }),
+    }
+}
+
+/// Downloads `url` into the downloads folder, retrying and resuming as needed.
 ///
 /// If a file with the chosen name already exists, the new file gets a free name such as
 /// `name (1).ext`; nothing is ever overwritten.
-pub fn download(req: &DownloadRequest) -> Result<Downloaded, DownloadError> {
-    if !has_http_scheme(&req.url) {
-        return Err(DownloadError::InvalidUrl(req.url.clone()));
+fn get(url: &str, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    if !has_http_scheme(url) {
+        return Err(Error::InvalidUrl(url.into()));
     }
-    let name = match &req.file_name {
-        Some(n) if is_safe_file_name(n) => n.clone(),
-        Some(n) => return Err(DownloadError::BadFileName(n.clone())),
-        None => file_name_from_url(&req.url),
-    };
-    if !req.dest_dir.is_dir() {
-        return Err(DownloadError::DestDirMissing(req.dest_dir.clone()));
-    }
-    let part = req.dest_dir.join(format!(".{name}.part"));
+    let settings = Settings::read(ctx)?;
+    let dir = &settings.folder;
+    fs::create_dir_all(dir).map_err(|source| Error::Io {
+        path: dir.clone(),
+        source,
+    })?;
+    let name = file_name_from_url(url);
+    let part = dir.join(format!(".{name}.part"));
 
-    let agent = make_agent(&req.retry);
-    let max = req.retry.max_attempts.max(1);
-    let mut delay = req.retry.delay;
-    let mut resumed = false;
+    let agent = make_agent(&settings);
+    let mut delay = settings.retry_delay;
     let mut last = String::new();
-    for attempt in 1..=max {
+    for attempt in 1..=settings.max_attempts {
         if attempt > 1 {
             thread::sleep(delay);
             delay = delay.saturating_mul(2);
         }
-        match try_once(&agent, &req.url, &part) {
-            Ok(outcome) => {
-                resumed |= outcome.resumed;
-                let path = finish(&part, &req.dest_dir, &name)?;
-                return Ok(Downloaded {
-                    path,
-                    bytes: outcome.bytes,
-                    resumed,
-                    attempts: attempt,
-                });
+        if ctx.stopping() {
+            return Err(Error::Stopped);
+        }
+        match try_once(&agent, url, &part, ctx) {
+            Ok(()) => {
+                let path = finish(&part, dir, &name)?;
+                return Ok(Response { path });
             }
             Err(Failure::Fatal(e)) => return Err(e),
-            Err(Failure::Retry { reason, resumed: r }) => {
-                resumed |= r;
-                last = reason;
-            }
+            Err(Failure::Retry(reason)) => last = reason,
         }
     }
-    Err(DownloadError::GaveUp {
-        attempts: max,
+    Err(Error::GaveUp {
+        attempts: settings.max_attempts,
         last,
     })
 }
 
 /// Takes a file name from the last segment of the URL path (percent-decoded).
 /// Falls back to [`FALLBACK_FILE_NAME`] when there is none or it is unsafe.
-pub fn file_name_from_url(url: &str) -> String {
+fn file_name_from_url(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let rest = rest.split(['?', '#']).next().unwrap_or("");
     let path = rest.split_once('/').map_or("", |(_, p)| p);
@@ -238,36 +217,36 @@ fn hex(b: u8) -> Option<u8> {
     (b as char).to_digit(16).map(|d| d as u8)
 }
 
-fn make_agent(policy: &RetryPolicy) -> ureq::Agent {
+fn make_agent(settings: &Settings) -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
-        .timeout_connect(Some(policy.connect_timeout))
-        .timeout_recv_response(Some(policy.read_timeout))
-        .timeout_per_read(Some(policy.read_timeout))
+        .timeout_connect(Some(settings.connect_timeout))
+        .timeout_recv_response(Some(settings.read_timeout))
+        .timeout_per_read(Some(settings.read_timeout))
         .build()
         .new_agent()
 }
 
-struct Outcome {
-    bytes: u64,
-    resumed: bool,
-}
-
 enum Failure {
-    Fatal(DownloadError),
-    Retry { reason: String, resumed: bool },
+    Fatal(Error),
+    Retry(String),
 }
 
 fn io_err(path: &Path) -> impl FnOnce(io::Error) -> Failure + '_ {
     move |source| {
-        Failure::Fatal(DownloadError::Io {
+        Failure::Fatal(Error::Io {
             path: path.to_path_buf(),
             source,
         })
     }
 }
 
-fn try_once(agent: &ureq::Agent, url: &str, part: &Path) -> Result<Outcome, Failure> {
+fn try_once(
+    agent: &ureq::Agent,
+    url: &str,
+    part: &Path,
+    ctx: &mut dyn Ctx<Response>,
+) -> Result<(), Failure> {
     let have = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     let mut request = agent.get(url);
     if have > 0 {
@@ -279,19 +258,15 @@ fn try_once(agent: &ureq::Agent, url: &str, part: &Path) -> Result<Outcome, Fail
     if status == 416 && have > 0 {
         // The part file does not fit what the server has now: start over.
         fs::remove_file(part).map_err(io_err(part))?;
-        return Err(Failure::Retry {
-            reason: "server refused resume range (416), starting over".into(),
-            resumed: false,
-        });
+        return Err(Failure::Retry(
+            "server refused resume range (416), starting over".into(),
+        ));
     }
     if matches!(status, 408 | 429) || status >= 500 {
-        return Err(Failure::Retry {
-            reason: format!("HTTP {status}"),
-            resumed: false,
-        });
+        return Err(Failure::Retry(format!("HTTP {status}")));
     }
     if !(200..300).contains(&status) {
-        return Err(Failure::Fatal(DownloadError::Status(status)));
+        return Err(Failure::Fatal(Error::Status(status)));
     }
 
     let resuming = have > 0
@@ -309,12 +284,15 @@ fn try_once(agent: &ureq::Agent, url: &str, part: &Path) -> Result<Outcome, Fail
         File::create(part)
     }
     .map_err(io_err(part))?;
-    let start = if resuming { have } else { 0 };
 
     let mut reader = response.into_body().into_reader();
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut written = start;
+    let mut buf = vec![0u8; CHUNK];
+    let mut written: u64 = if resuming { have } else { 0 };
     loop {
+        if ctx.stopping() {
+            let _ = file.flush();
+            return Err(Failure::Fatal(Error::Stopped));
+        }
         let n = match reader.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => n,
@@ -322,29 +300,23 @@ fn try_once(agent: &ureq::Agent, url: &str, part: &Path) -> Result<Outcome, Fail
             Err(e) => {
                 // Keep what arrived; the next try resumes from here.
                 let _ = file.flush();
-                return Err(Failure::Retry {
-                    reason: format!("connection broke after {written} bytes: {e}"),
-                    resumed: resuming,
-                });
+                return Err(Failure::Retry(format!(
+                    "connection broke after {written} bytes: {e}"
+                )));
             }
         };
         file.write_all(&buf[..n]).map_err(io_err(part))?;
         written += n as u64;
+        ctx.progress();
     }
     file.sync_all().map_err(io_err(part))?;
-    Ok(Outcome {
-        bytes: written,
-        resumed: resuming,
-    })
+    Ok(())
 }
 
 fn retry_or_fatal(e: ureq::Error) -> Failure {
     match e {
-        ureq::Error::BadUri(u) => Failure::Fatal(DownloadError::InvalidUrl(u)),
-        other => Failure::Retry {
-            reason: other.to_string(),
-            resumed: false,
-        },
+        ureq::Error::BadUri(u) => Failure::Fatal(Error::InvalidUrl(u)),
+        other => Failure::Retry(other.to_string()),
     }
 }
 
@@ -356,9 +328,9 @@ fn content_range_start(v: &str) -> Option<u64> {
 }
 
 /// Renames the complete part file to the first free name in the folder.
-fn finish(part: &Path, dir: &Path, name: &str) -> Result<PathBuf, DownloadError> {
+fn finish(part: &Path, dir: &Path, name: &str) -> Result<PathBuf, Error> {
     let target = free_name(dir, name);
-    fs::rename(part, &target).map_err(|source| DownloadError::Io {
+    fs::rename(part, &target).map_err(|source| Error::Io {
         path: target.clone(),
         source,
     })?;
@@ -374,7 +346,7 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
         Some(i) if i > 0 => (&name[..i], &name[i..]),
         _ => (name, ""),
     };
-    let mut n = 1u32;
+    let mut n: u64 = 1;
     loop {
         let candidate = dir.join(format!("{stem} ({n}){ext}"));
         if !candidate.exists() {
