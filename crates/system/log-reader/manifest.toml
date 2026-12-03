@@ -1,0 +1,26 @@
+name = "log-reader"
+description = "nothing → system log lines"
+uses = []
+takes = ["optional time range", "optional program", "optional priority"]
+gives = ["system log lines", "read issues"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "read"
+help = "Read system logs: read [--from <epoch-ms>] [--to <epoch-ms>] [--program <name>] [--priority <0-7>]"
+
+[[settings]]
+name = "log_dir"
+default = "/var/log"
+help = "Absolute path to the folder containing system text logs"
+
+[[settings]]
+name = "dmesg_path"
+default = "/usr/bin/dmesg"
+help = "Absolute path to dmesg, used to read the kernel log"
+
+[[settings]]
+name = "journalctl_path"
+default = "/usr/bin/journalctl"
+help = "Absolute path to journalctl, used if installed"
