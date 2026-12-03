@@ -486,6 +486,112 @@ mod tests {
         ));
     }
 
+    /// Puts an item in a trash folder, with an info file if `info` is given.
+    fn trash_item(trash: &Path, name: &str, info: Option<&str>) {
+        fs::create_dir_all(trash.join("files")).expect("mkdir");
+        fs::create_dir_all(trash.join("info")).expect("mkdir");
+        fs::write(trash.join("files").join(name), b"x").expect("write");
+        if let Some(info) = info {
+            let info_path = trash.join("info").join(format!("{name}.trashinfo"));
+            fs::write(info_path, info).expect("write");
+        }
+    }
+
+    #[test]
+    fn lists_items_oldest_first_with_origin_and_date() {
+        let dir = TempDir::new();
+        let home = dir.mkdir("home-trash");
+        let drive = dir.mkdir("drive");
+        let drive_trash = drive.join(".Trash-1000");
+        trash_item(
+            &home,
+            "new.txt",
+            Some("[Trash Info]\nPath=/home/me/new.txt\nDeletionDate=2024-05-01T10:00:00\n"),
+        );
+        trash_item(
+            &drive_trash,
+            "old.txt",
+            Some("[Trash Info]\nPath=docs/old.txt\nDeletionDate=2023-01-01T09:30:00\n"),
+        );
+        fs::create_dir_all(home.join("files/a-folder")).expect("mkdir");
+        fs::write(
+            home.join("info/a-folder.trashinfo"),
+            "[Trash Info]\nPath=/home/me/a-folder\nDeletionDate=2024-06-01T00:00:00\n",
+        )
+        .expect("write");
+
+        let listing = list_trash(&request(Some(home.clone()), vec![drive.clone()]));
+        assert_eq!(listing.problems, vec![]);
+        let items = &listing.items;
+        assert_eq!(items.len(), 3);
+
+        assert_eq!(items[0].trash, drive_trash);
+        assert_eq!(items[0].path, drive_trash.join("files/old.txt"));
+        assert_eq!(items[0].original_path, Some(drive.join("docs/old.txt")));
+        assert_eq!(items[0].deleted_at, Some(date(2023, 1, 1, 9, 30, 0)));
+        assert!(!items[0].is_dir);
+
+        assert_eq!(
+            items[1].original_path,
+            Some(PathBuf::from("/home/me/new.txt"))
+        );
+        assert_eq!(items[2].path, home.join("files/a-folder"));
+        assert!(items[2].is_dir);
+    }
+
+    #[test]
+    fn odd_entries_are_reported_and_listing_goes_on() {
+        let dir = TempDir::new();
+        let home = dir.mkdir("home-trash");
+        trash_item(&home, "no-info.txt", None);
+        trash_item(&home, "bad-info.txt", Some("garbage"));
+        trash_item(
+            &home,
+            "fine.txt",
+            Some("[Trash Info]\nPath=/x/fine.txt\nDeletionDate=2024-01-01T00:00:00\n"),
+        );
+        fs::write(
+            home.join("info/gone.txt.trashinfo"),
+            "[Trash Info]\nPath=/x/gone.txt\n",
+        )
+        .expect("write");
+
+        let listing = list_trash(&request(Some(home.clone()), vec![]));
+        let names: Vec<_> = listing
+            .items
+            .iter()
+            .map(|i| i.path.file_name().map(|n| n.to_owned()))
+            .collect();
+        // Dated first, then undated by path.
+        assert_eq!(
+            names,
+            vec![
+                Some("fine.txt".into()),
+                Some("bad-info.txt".into()),
+                Some("no-info.txt".into())
+            ]
+        );
+        assert_eq!(listing.items[1].original_path, None);
+
+        let mut kinds: Vec<_> = listing
+            .problems
+            .iter()
+            .map(|p| (p.path.file_name().map(|n| n.to_owned()), p.kind.clone()))
+            .collect();
+        kinds.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(kinds.len(), 3);
+        assert!(matches!(kinds[0].1, ProblemKind::BadInfo(_)));
+        assert_eq!(kinds[1].1, ProblemKind::InfoWithoutItem);
+        assert_eq!(kinds[2].1, ProblemKind::MissingInfo);
+    }
+
+    #[test]
+    fn nothing_to_list_is_an_empty_listing() {
+        let dir = TempDir::new();
+        let listing = list_trash(&request(Some(dir.0.join("no-trash")), vec![dir.0.clone()]));
+        assert_eq!(listing, Listing::default());
+    }
+
     #[test]
     fn the_same_folder_is_given_once() {
         let dir = TempDir::new();
