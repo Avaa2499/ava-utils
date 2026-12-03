@@ -7,6 +7,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug)]
 pub enum Request {
     Find { folder: PathBuf, filters: Filters },
