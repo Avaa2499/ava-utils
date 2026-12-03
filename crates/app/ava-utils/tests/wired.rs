@@ -438,3 +438,19 @@ fn weather_fetcher_forecast_from_local_server() {
     assert_eq!(forecast["hourly"][0]["temperature_c"], 9.25);
     assert!(forecast["hourly"][1]["temperature_c"].is_null());
 }
+
+#[test]
+fn web_searcher_search_from_local_server() {
+    let (url, server) = serve_json(
+        r#"{"results":[{"title":"Example","url":"https://example.org/","content":"A snippet"}]}"#,
+    );
+    let home = Home::new(
+        "web-searcher",
+        &format!("[web-searcher]\nsearch_url = \"{url}search\"\n"),
+    );
+    let found = home.ok(&["web-searcher", "search", "example", "domain"]);
+    server.join().unwrap();
+    assert_eq!(found["results"][0]["title"], "Example", "{found}");
+    assert_eq!(found["results"][0]["link"], "https://example.org/");
+    assert_eq!(found["results"][0]["snippet"], "A snippet");
+}

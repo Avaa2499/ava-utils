@@ -58,6 +58,7 @@ dependencies = [
  "todo-list",
  "trash-lister",
  "weather-fetcher",
+ "web-searcher",
 ]
 
 [[package]]
@@ -2207,6 +2208,7 @@ name = "web-searcher"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "serde",
  "serde_json",
  "ureq",
 ]
