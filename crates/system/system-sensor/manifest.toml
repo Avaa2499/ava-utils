@@ -4,7 +4,7 @@ description = "nothing → cpu, memory, temperature"
 uses = []
 
 takes = ["read now"]
-gives = ["cpu use", "memory use", "temperatures", "fan speeds"]
+gives = ["cpu use", "per-core cpu use", "memory use", "temperatures", "fan speeds"]
 
 output = "one"
 
@@ -12,14 +12,19 @@ listener = false
 
 [[commands]]
 name = "read"
-help = "One reading now: CPU use since the last reading, memory, temperatures and fan speeds"
+help = "One reading now: total and per-core CPU use, memory, temperatures and fan speeds"
 
 [[settings]]
 name = "proc_root"
 default = "/proc"
-help = "Where the proc filesystem is mounted"
+help = "Proc filesystem path, relative to the data folder unless absolute"
 
 [[settings]]
 name = "sys_root"
 default = "/sys"
-help = "Where the sys filesystem is mounted"
+help = "Sys filesystem path, relative to the data folder unless absolute"
+
+[[settings]]
+name = "cpu_window_ms"
+default = "250"
+help = "Time between CPU samples in milliseconds (positive integer)"
