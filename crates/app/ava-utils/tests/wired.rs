@@ -224,6 +224,54 @@ fn file_finder_find() {
 }
 
 #[test]
+fn reply_over_a_small_size_limit_comes_complete() {
+    let home = Home::new("file-finder", "size_limit = 1024\n");
+    let tree = home.dir.join("tree");
+    fs::create_dir_all(&tree).unwrap();
+    for n in 0..200 {
+        fs::write(tree.join(format!("file-number-{n:04}.txt")), "").unwrap();
+    }
+    let found = home.ok(&[
+        "file-finder",
+        "find",
+        tree.to_str().unwrap(),
+        "name",
+        "*.txt",
+    ]);
+    let paths = found["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 200, "{found}");
+    assert!(found.to_string().len() > 1024 * 4);
+}
+
+#[test]
+fn reply_over_a_tiny_disk_size_goes_through_a_file() {
+    let home = Home::new("file-finder", "size_limit = 1024\ndisk_size = 2048\n");
+    let tree = home.dir.join("tree");
+    fs::create_dir_all(&tree).unwrap();
+    for n in 0..200 {
+        fs::write(tree.join(format!("file-number-{n:04}.txt")), "").unwrap();
+    }
+    let found = home.ok(&[
+        "file-finder",
+        "find",
+        tree.to_str().unwrap(),
+        "name",
+        "*.txt",
+    ]);
+    assert_eq!(found["paths"].as_array().unwrap().len(), 200, "{found}");
+    let crate_dir = home.dir.join("file-finder");
+    let start = Instant::now();
+    while fs::read_dir(&crate_dir)
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+    {
+        assert!(start.elapsed() < Duration::from_secs(5), "temp file stayed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn disk_usage_measure() {
     let home = Home::new("disk-usage", "");
     let tree = home.dir.join("tree");
