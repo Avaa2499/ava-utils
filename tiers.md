@@ -112,3 +112,9 @@ A crate that takes a plain input (a file, a list of files, some text) lists only
 ## Tier 6
 
 - **playlist-maker**: matches → ordered list ← searcher
+
+## Feedback arrows
+
+Declared loops, allowed by the README's circle rules: one-way, never wait for an answer, fire only when something changed. They don't count towards tiers.
+
+- helper library (any crate) ⇢ crash-reporter: "still working" stopped for a message this crate sent
