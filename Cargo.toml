@@ -9,6 +9,7 @@ publish = false
 license-file = "LICENSE"
 
 [workspace.dependencies]
+au-core = { path = "crates/lib/au-core" }
 libc = "0.2"
 notify = "8"
 serde = { version = "1", features = ["derive"] }
