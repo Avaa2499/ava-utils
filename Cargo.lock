@@ -1770,6 +1770,9 @@ version = "0.1.0"
 [[package]]
 name = "trash-lister"
 version = "0.1.0"
+dependencies = [
+ "au-core",
+]
 
 [[package]]
 name = "unicode-bom"

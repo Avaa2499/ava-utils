@@ -1,40 +1,70 @@
 //! Lists what is in the trash and when each item was deleted.
 //!
-//! The core job only: no sockets and no message format yet. See README.md for the rules.
-//!
 //! It reads trash folders laid out as the freedesktop.org trash spec says (as KDE uses):
 //! each trash folder has `files/` (the trashed items) and `info/` (one `.trashinfo` file
-//! per item, with its original path and deletion date). It only reads; nothing is
-//! restored, moved or removed.
+//! per item, with its original path and deletion date). It looks in the home trash and in
+//! the trash folders of every drive. It only reads; nothing is restored, moved or removed.
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
+use std::fmt;
 use std::fs;
 use std::io::{self, Read};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-/// Where to look. Every location comes in from the caller; nothing is guessed.
+use au_core::{Ctx, Level};
+
+/// What to do. The trash folders to read come from the settings `home_trash` and `drives`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Request {
-    /// The home trash folder, normally `$XDG_DATA_HOME/Trash` (`~/.local/share/Trash`).
-    pub home_trash: Option<PathBuf>,
-    /// The top folder of every drive to check, such as `/media/usb` or `/`. Each is
-    /// checked for `.Trash/<uid>` and `.Trash-<uid>`.
-    pub drive_roots: Vec<PathBuf>,
-    /// The user id whose trash to list. Per-drive trash folders are named after it.
-    pub uid: u32,
+pub enum Request {
+    /// List everything in the trash.
+    List,
 }
 
 /// Everything found in the trash.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Listing {
+pub struct Response {
     /// The trashed items, oldest deletion first; items without a date come last.
     pub items: Vec<TrashItem>,
     /// Things that looked wrong. The listing goes on past each of them.
     pub problems: Vec<Problem>,
 }
+
+/// Why nothing could be listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// A setting has a value that can't be used.
+    BadSetting {
+        name: String,
+        value: String,
+        reason: String,
+    },
+    /// `home_trash` is `auto`, but neither `XDG_DATA_HOME` nor `HOME` is set.
+    NoHome,
+    /// `drives` is `auto`, but the list of mounted drives could not be read.
+    Mounts(String),
+    /// The user id, which names the per-drive trash folders, could not be found.
+    Uid(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::BadSetting {
+                name,
+                value,
+                reason,
+            } => write!(f, "setting {name} = {value:?}: {reason}"),
+            Error::NoHome => write!(f, "neither XDG_DATA_HOME nor HOME is set"),
+            Error::Mounts(e) => write!(f, "could not read the mounted drives: {e}"),
+            Error::Uid(e) => write!(f, "could not find the user id: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
 
 /// One item in the trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,31 +118,205 @@ pub enum ProblemKind {
     UnsafeTrashFolder(String),
 }
 
-/// A trash folder to read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TrashFolder {
-    /// The folder holding `files/` and `info/`.
-    pub path: PathBuf,
-    /// The drive's top folder for a per-drive trash; relative original paths are joined
-    /// to it. `None` for the home trash.
-    pub top: Option<PathBuf>,
+/// The one door. Only reads.
+pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    match request {
+        Request::List => list(ctx),
+    }
 }
 
-/// The trash folders that exist for a request: the home trash, then per drive
-/// `.Trash/<uid>` (only if `.Trash` passes the spec's safety checks) and `.Trash-<uid>`.
-/// Folders that do not exist are skipped quietly; the same folder is never given twice.
-pub fn trash_folders(request: &Request) -> (Vec<TrashFolder>, Vec<Problem>) {
+/// Lists everything in every trash folder.
+fn list(ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    let home_trash = home_trash(ctx)?;
+    let drives = drives(ctx)?;
+    let uid = current_uid()?;
+    let (folders, mut problems) = trash_folders(home_trash.as_deref(), &drives, uid);
+    let mut items = Vec::new();
+    for folder in &folders {
+        ctx.progress();
+        list_folder(folder, &mut items, &mut problems, ctx);
+    }
+    // Oldest deletion first, undated last; ties by path so the order is stable.
+    items.sort_by(|a, b| match (a.deleted_at, b.deleted_at) {
+        (Some(x), Some(y)) => x.cmp(&y).then_with(|| a.path.cmp(&b.path)),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => a.path.cmp(&b.path),
+    });
+    for problem in &problems {
+        if let ProblemKind::UnsafeTrashFolder(reason) = &problem.kind {
+            let message = format!("not reading {}: {reason}", problem.path.display());
+            ctx.log(Level::Yellow, &message);
+        }
+    }
+    let message = format!(
+        "listed {} items in {} trash folders, {} problems",
+        items.len(),
+        folders.len(),
+        problems.len()
+    );
+    ctx.log(Level::Info, &message);
+    Ok(Response { items, problems })
+}
+
+/// The user id this process runs as: the owner of `/proc/self`.
+fn current_uid() -> Result<u32, Error> {
+    fs::metadata("/proc/self")
+        .map(|m| m.uid())
+        .map_err(|e| Error::Uid(e.to_string()))
+}
+
+/// A setting's value, or its manifest default.
+fn setting(ctx: &dyn Ctx<Response>, name: &str, default: &str) -> String {
+    ctx.setting(name).unwrap_or_else(|| default.to_string())
+}
+
+/// `part` of setting `name` as an absolute path, or a `BadSetting` error.
+fn absolute(name: &str, value: &str, part: &str) -> Result<PathBuf, Error> {
+    let path = PathBuf::from(part);
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Err(Error::BadSetting {
+            name: name.to_string(),
+            value: value.to_string(),
+            reason: format!("{part:?} is not an absolute path"),
+        })
+    }
+}
+
+/// The home trash folder: `auto` is `$XDG_DATA_HOME/Trash`, else
+/// `$HOME/.local/share/Trash`; empty means none.
+fn home_trash(ctx: &dyn Ctx<Response>) -> Result<Option<PathBuf>, Error> {
+    let value = setting(ctx, "home_trash", "auto");
+    match value.as_str() {
+        "" => Ok(None),
+        "auto" => {
+            let data_home = std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .map(PathBuf::from)
+                        .filter(|p| p.is_absolute())
+                        .map(|home| home.join(".local/share"))
+                })
+                .ok_or(Error::NoHome)?;
+            Ok(Some(data_home.join("Trash")))
+        }
+        _ => absolute("home_trash", &value, &value).map(Some),
+    }
+}
+
+/// The top folders of the drives to check: `auto` is every mounted drive, otherwise a
+/// `:`-separated list; empty means none.
+fn drives(ctx: &dyn Ctx<Response>) -> Result<Vec<PathBuf>, Error> {
+    let value = setting(ctx, "drives", "auto");
+    match value.as_str() {
+        "" => Ok(Vec::new()),
+        "auto" => fs::read_to_string("/proc/self/mounts")
+            .map(|text| mount_points(&text))
+            .map_err(|e| Error::Mounts(e.to_string())),
+        _ => value
+            .split(':')
+            .filter(|part| !part.is_empty())
+            .map(|part| absolute("drives", &value, part))
+            .collect(),
+    }
+}
+
+/// Kernel file systems that never hold a trash folder.
+const PSEUDO_FS: &[&str] = &[
+    "proc",
+    "sysfs",
+    "devtmpfs",
+    "devpts",
+    "cgroup",
+    "cgroup2",
+    "securityfs",
+    "pstore",
+    "bpf",
+    "debugfs",
+    "tracefs",
+    "configfs",
+    "fusectl",
+    "mqueue",
+    "hugetlbfs",
+    "autofs",
+    "binfmt_misc",
+    "efivarfs",
+    "nsfs",
+    "rpc_pipefs",
+];
+
+/// The mount points in `/proc/self/mounts` text, skipping kernel file systems. Bytes the
+/// kernel writes as `\ooo` (such as spaces) are decoded.
+fn mount_points(text: &str) -> Vec<PathBuf> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.split(' ');
+            let point = fields.nth(1)?;
+            let fs_type = fields.next()?;
+            if PSEUDO_FS.contains(&fs_type) {
+                return None;
+            }
+            Some(PathBuf::from(OsString::from_vec(octal_decode(point))))
+        })
+        .collect()
+}
+
+/// Undoes the `\ooo` escapes the kernel writes in mount points.
+fn octal_decode(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let code = bytes.get(i + 1..i + 4).filter(|d| {
+            bytes[i] == b'\\' && d[0] <= b'3' && d.iter().all(|c| (b'0'..=b'7').contains(c))
+        });
+        match code {
+            Some(d) => {
+                out.push(d.iter().fold(0, |n, c| n * 8 + (c - b'0')));
+                i += 4;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// A trash folder to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TrashFolder {
+    /// The folder holding `files/` and `info/`.
+    path: PathBuf,
+    /// The drive's top folder for a per-drive trash; relative original paths are joined
+    /// to it. `None` for the home trash.
+    top: Option<PathBuf>,
+}
+
+/// The trash folders that exist: the home trash, then per drive `.Trash/<uid>` (only if
+/// `.Trash` passes the spec's safety checks) and `.Trash-<uid>`. Folders that do not exist
+/// are skipped quietly; the same folder is never given twice.
+fn trash_folders(
+    home_trash: Option<&Path>,
+    drive_roots: &[PathBuf],
+    uid: u32,
+) -> (Vec<TrashFolder>, Vec<Problem>) {
     let mut folders = Vec::new();
     let mut problems = Vec::new();
-    if let Some(home) = &request.home_trash
+    if let Some(home) = home_trash
         && is_real_dir(home)
     {
         folders.push(TrashFolder {
-            path: home.clone(),
+            path: home.to_path_buf(),
             top: None,
         });
     }
-    for root in &request.drive_roots {
+    for root in drive_roots {
         let shared = root.join(".Trash");
         match fs::symlink_metadata(&shared) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -137,7 +341,7 @@ pub fn trash_folders(request: &Request) -> (Vec<TrashFolder>, Vec<Problem>) {
                         kind: ProblemKind::UnsafeTrashFolder(reason.to_string()),
                     }),
                     None => {
-                        let own = shared.join(request.uid.to_string());
+                        let own = shared.join(uid.to_string());
                         if is_real_dir(&own) {
                             folders.push(TrashFolder {
                                 path: own,
@@ -148,7 +352,7 @@ pub fn trash_folders(request: &Request) -> (Vec<TrashFolder>, Vec<Problem>) {
                 }
             }
         }
-        let own = root.join(format!(".Trash-{}", request.uid));
+        let own = root.join(format!(".Trash-{uid}"));
         if is_real_dir(&own) {
             folders.push(TrashFolder {
                 path: own,
@@ -163,28 +367,16 @@ pub fn trash_folders(request: &Request) -> (Vec<TrashFolder>, Vec<Problem>) {
     (folders, problems)
 }
 
-/// Lists everything in every trash folder the request points to. Only reads.
-pub fn list_trash(request: &Request) -> Listing {
-    let (folders, mut problems) = trash_folders(request);
-    let mut items = Vec::new();
-    for folder in &folders {
-        list_folder(folder, &mut items, &mut problems);
-    }
-    // Oldest deletion first, undated last; ties by path so the order is stable.
-    items.sort_by(|a, b| match (a.deleted_at, b.deleted_at) {
-        (Some(x), Some(y)) => x.cmp(&y).then_with(|| a.path.cmp(&b.path)),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => a.path.cmp(&b.path),
-    });
-    Listing { items, problems }
-}
-
 /// Info files bigger than this are not read; real ones are a few hundred bytes.
 const MAX_INFO_BYTES: u64 = 64 * 1024;
 
 /// Lists one trash folder into `items`, noting anything odd in `problems`.
-pub fn list_folder(folder: &TrashFolder, items: &mut Vec<TrashItem>, problems: &mut Vec<Problem>) {
+fn list_folder(
+    folder: &TrashFolder,
+    items: &mut Vec<TrashItem>,
+    problems: &mut Vec<Problem>,
+    ctx: &mut dyn Ctx<Response>,
+) {
     let files_dir = folder.path.join("files");
     let info_dir = folder.path.join("info");
     let mut names = HashSet::new();
@@ -196,6 +388,7 @@ pub fn list_folder(folder: &TrashFolder, items: &mut Vec<TrashItem>, problems: &
         }),
         Ok(entries) => {
             for entry in entries {
+                ctx.progress();
                 let entry = match entry {
                     Ok(entry) => entry,
                     Err(e) => {
@@ -280,16 +473,16 @@ fn is_real_dir(path: &Path) -> bool {
 
 /// What one `.trashinfo` file says.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TrashInfo {
+struct TrashInfo {
     /// The original path, decoded, exactly as written (absolute or relative).
-    pub path: PathBuf,
+    path: PathBuf,
     /// The deletion date, if the file has one.
-    pub deleted_at: Option<DeletionDate>,
+    deleted_at: Option<DeletionDate>,
 }
 
 /// Reads the text of a `.trashinfo` file. A missing `Path` key, or a `DeletionDate` that
 /// is not `YYYY-MM-DDThh:mm:ss`, is an error, given as a short reason.
-pub fn parse_trash_info(text: &str) -> Result<TrashInfo, String> {
+fn parse_trash_info(text: &str) -> Result<TrashInfo, String> {
     let mut in_group = false;
     let mut path = None;
     let mut date = None;
@@ -382,6 +575,7 @@ fn parse_date(text: &str) -> Result<DeletionDate, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use au_core::{LogLine, TestCtx};
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// A temporary folder that is removed when dropped.
@@ -404,6 +598,14 @@ mod tests {
             fs::create_dir_all(&path).expect("mkdir");
             path
         }
+        /// A test context whose data folder is inside this temp folder, reading only
+        /// the given home trash and drives.
+        fn ctx(&self, home: Option<&Path>, drives: &[&Path]) -> TestCtx<Response> {
+            let drives: Vec<_> = drives.iter().map(|d| d.to_str().expect("utf8")).collect();
+            TestCtx::new(self.0.join("data"))
+                .with_setting("home_trash", home.map_or("", |h| h.to_str().expect("utf8")))
+                .with_setting("drives", &drives.join(":"))
+        }
     }
 
     impl Drop for TempDir {
@@ -412,30 +614,46 @@ mod tests {
         }
     }
 
-    fn request(home: Option<PathBuf>, roots: Vec<PathBuf>) -> Request {
-        Request {
-            home_trash: home,
-            drive_roots: roots,
-            uid: 1000,
+    fn uid() -> u32 {
+        current_uid().expect("uid")
+    }
+
+    /// Puts an item in a trash folder, with an info file if `info` is given.
+    fn trash_item(trash: &Path, name: &str, info: Option<&str>) {
+        fs::create_dir_all(trash.join("files")).expect("mkdir");
+        fs::create_dir_all(trash.join("info")).expect("mkdir");
+        fs::write(trash.join("files").join(name), b"x").expect("write");
+        if let Some(info) = info {
+            let info_path = trash.join("info").join(format!("{name}.trashinfo"));
+            fs::write(info_path, info).expect("write");
+        }
+    }
+
+    fn date(y: i32, mo: u8, d: u8, h: u8, mi: u8, s: u8) -> DeletionDate {
+        DeletionDate {
+            year: y,
+            month: mo,
+            day: d,
+            hour: h,
+            minute: mi,
+            second: s,
         }
     }
 
     #[test]
     fn finds_home_and_per_drive_trash_folders() {
         let dir = TempDir::new();
+        let uid = uid();
         let home = dir.mkdir("home/.local/share/Trash");
         let drive = dir.mkdir("drive");
         let shared = dir.mkdir("drive/.Trash");
         fs::set_permissions(&shared, fs::Permissions::from_mode(0o1777)).expect("chmod");
-        let shared_own = dir.mkdir("drive/.Trash/1000");
-        dir.mkdir("drive/.Trash/1001");
-        let own = dir.mkdir("drive/.Trash-1000");
+        let shared_own = dir.mkdir(&format!("drive/.Trash/{uid}"));
+        dir.mkdir(&format!("drive/.Trash/{}", uid + 1));
+        let own = dir.mkdir(&format!("drive/.Trash-{uid}"));
         let empty_drive = dir.mkdir("empty-drive");
 
-        let (folders, problems) = trash_folders(&request(
-            Some(home.clone()),
-            vec![drive.clone(), empty_drive],
-        ));
+        let (folders, problems) = trash_folders(Some(&home), &[drive.clone(), empty_drive], uid);
         assert_eq!(problems, vec![]);
         let top = Some(drive);
         assert_eq!(
@@ -455,19 +673,22 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_trash_without_the_sticky_bit_is_refused() {
+    fn a_shared_trash_without_the_sticky_bit_is_refused_and_logged() {
         let dir = TempDir::new();
         let drive = dir.mkdir("drive");
         let shared = dir.mkdir("drive/.Trash");
         fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).expect("chmod");
-        dir.mkdir("drive/.Trash/1000");
-        let (folders, problems) = trash_folders(&request(None, vec![drive]));
-        assert!(folders.is_empty());
-        assert_eq!(problems.len(), 1);
+        trash_item(&shared.join(uid().to_string()), "a.txt", None);
+        let mut ctx = dir.ctx(None, &[&drive]);
+        let response = run(Request::List, &mut ctx).expect("lists");
+        assert!(response.items.is_empty());
+        assert_eq!(response.problems.len(), 1);
         assert!(matches!(
-            problems[0].kind,
+            response.problems[0].kind,
             ProblemKind::UnsafeTrashFolder(_)
         ));
+        assert_eq!(ctx.logs[0].level, Level::Yellow);
+        assert!(ctx.logs[0].message.contains("sticky bit"));
     }
 
     #[test]
@@ -476,9 +697,9 @@ mod tests {
         let drive = dir.mkdir("drive");
         let elsewhere = dir.mkdir("elsewhere");
         fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o1777)).expect("chmod");
-        dir.mkdir("elsewhere/1000");
+        dir.mkdir(&format!("elsewhere/{}", uid()));
         std::os::unix::fs::symlink(&elsewhere, drive.join(".Trash")).expect("link");
-        let (folders, problems) = trash_folders(&request(None, vec![drive]));
+        let (folders, problems) = trash_folders(None, &[drive], uid());
         assert!(folders.is_empty());
         assert!(matches!(
             problems[0].kind,
@@ -486,23 +707,12 @@ mod tests {
         ));
     }
 
-    /// Puts an item in a trash folder, with an info file if `info` is given.
-    fn trash_item(trash: &Path, name: &str, info: Option<&str>) {
-        fs::create_dir_all(trash.join("files")).expect("mkdir");
-        fs::create_dir_all(trash.join("info")).expect("mkdir");
-        fs::write(trash.join("files").join(name), b"x").expect("write");
-        if let Some(info) = info {
-            let info_path = trash.join("info").join(format!("{name}.trashinfo"));
-            fs::write(info_path, info).expect("write");
-        }
-    }
-
     #[test]
     fn lists_items_oldest_first_with_origin_and_date() {
         let dir = TempDir::new();
         let home = dir.mkdir("home-trash");
         let drive = dir.mkdir("drive");
-        let drive_trash = drive.join(".Trash-1000");
+        let drive_trash = drive.join(format!(".Trash-{}", uid()));
         trash_item(
             &home,
             "new.txt",
@@ -520,9 +730,10 @@ mod tests {
         )
         .expect("write");
 
-        let listing = list_trash(&request(Some(home.clone()), vec![drive.clone()]));
-        assert_eq!(listing.problems, vec![]);
-        let items = &listing.items;
+        let mut ctx = dir.ctx(Some(&home), &[&drive]);
+        let response = run(Request::List, &mut ctx).expect("lists");
+        assert_eq!(response.problems, vec![]);
+        let items = &response.items;
         assert_eq!(items.len(), 3);
 
         assert_eq!(items[0].trash, drive_trash);
@@ -537,6 +748,17 @@ mod tests {
         );
         assert_eq!(items[2].path, home.join("files/a-folder"));
         assert!(items[2].is_dir);
+
+        // One per trash folder and one per item.
+        assert_eq!(ctx.progress_calls, 2 + 3);
+        assert_eq!(
+            ctx.logs,
+            vec![LogLine {
+                level: Level::Info,
+                message: "listed 3 items in 2 trash folders, 0 problems".into()
+            }]
+        );
+        assert!(ctx.emitted.is_empty());
     }
 
     #[test]
@@ -556,8 +778,9 @@ mod tests {
         )
         .expect("write");
 
-        let listing = list_trash(&request(Some(home.clone()), vec![]));
-        let names: Vec<_> = listing
+        let mut ctx = dir.ctx(Some(&home), &[]);
+        let response = run(Request::List, &mut ctx).expect("lists");
+        let names: Vec<_> = response
             .items
             .iter()
             .map(|i| i.path.file_name().map(|n| n.to_owned()))
@@ -571,9 +794,9 @@ mod tests {
                 Some("no-info.txt".into())
             ]
         );
-        assert_eq!(listing.items[1].original_path, None);
+        assert_eq!(response.items[1].original_path, None);
 
-        let mut kinds: Vec<_> = listing
+        let mut kinds: Vec<_> = response
             .problems
             .iter()
             .map(|p| (p.path.file_name().map(|n| n.to_owned()), p.kind.clone()))
@@ -583,34 +806,80 @@ mod tests {
         assert!(matches!(kinds[0].1, ProblemKind::BadInfo(_)));
         assert_eq!(kinds[1].1, ProblemKind::InfoWithoutItem);
         assert_eq!(kinds[2].1, ProblemKind::MissingInfo);
+        assert_eq!(
+            ctx.logs.last().map(|l| l.message.as_str()),
+            Some("listed 3 items in 1 trash folders, 3 problems")
+        );
     }
 
     #[test]
-    fn nothing_to_list_is_an_empty_listing() {
+    fn nothing_to_list_is_an_empty_response() {
         let dir = TempDir::new();
-        let listing = list_trash(&request(Some(dir.0.join("no-trash")), vec![dir.0.clone()]));
-        assert_eq!(listing, Listing::default());
+        let no_trash = dir.0.join("no-trash");
+        let mut ctx = dir.ctx(Some(&no_trash), &[&dir.0]);
+        let response = run(Request::List, &mut ctx).expect("lists");
+        assert_eq!(response, Response::default());
+        assert_eq!(ctx.progress_calls, 0);
+    }
+
+    #[test]
+    fn empty_settings_mean_no_trash_folders() {
+        let dir = TempDir::new();
+        let mut ctx = dir.ctx(None, &[]);
+        let response = run(Request::List, &mut ctx).expect("lists");
+        assert_eq!(response, Response::default());
     }
 
     #[test]
     fn the_same_folder_is_given_once() {
         let dir = TempDir::new();
         let drive = dir.mkdir("drive");
-        let own = dir.mkdir("drive/.Trash-1000");
-        let (folders, _) = trash_folders(&request(Some(own), vec![drive.clone(), drive]));
+        let own = dir.mkdir(&format!("drive/.Trash-{}", uid()));
+        let (folders, _) = trash_folders(Some(&own), &[drive.clone(), drive], uid());
         assert_eq!(folders.len(), 1);
         assert_eq!(folders[0].top, None);
     }
 
-    fn date(y: i32, mo: u8, d: u8, h: u8, mi: u8, s: u8) -> DeletionDate {
-        DeletionDate {
-            year: y,
-            month: mo,
-            day: d,
-            hour: h,
-            minute: mi,
-            second: s,
-        }
+    #[test]
+    fn relative_paths_in_settings_are_errors() {
+        let dir = TempDir::new();
+        let mut ctx = TestCtx::new(dir.0.join("data"))
+            .with_setting("home_trash", "")
+            .with_setting("drives", "/media/usb:media/other");
+        let err = run(Request::List, &mut ctx).expect_err("refused");
+        assert_eq!(
+            err,
+            Error::BadSetting {
+                name: "drives".into(),
+                value: "/media/usb:media/other".into(),
+                reason: "\"media/other\" is not an absolute path".into(),
+            }
+        );
+        assert!(err.to_string().starts_with("setting drives = "));
+
+        let mut ctx = TestCtx::new(dir.0.join("data")).with_setting("home_trash", "Trash");
+        assert!(matches!(
+            run(Request::List, &mut ctx),
+            Err(Error::BadSetting { .. })
+        ));
+    }
+
+    #[test]
+    fn reads_mount_points() {
+        let text = "proc /proc proc rw 0 0\n\
+                    /dev/sda1 / ext4 rw 0 0\n\
+                    /dev/sdb1 /run/media/me/My\\040Drive vfat rw 0 0\n\
+                    tmpfs /tmp tmpfs rw 0 0\n\
+                    sysfs /sys sysfs rw 0 0\n";
+        assert_eq!(
+            mount_points(text),
+            vec![
+                PathBuf::from("/"),
+                PathBuf::from("/run/media/me/My Drive"),
+                PathBuf::from("/tmp"),
+            ]
+        );
+        assert_eq!(octal_decode("a\\134b\\9"), b"a\\b\\9");
     }
 
     #[test]
@@ -631,7 +900,6 @@ mod tests {
 
     #[test]
     fn decodes_bytes_that_are_not_utf8() {
-        use std::os::unix::ffi::OsStrExt;
         let info = parse_trash_info("[Trash Info]\nPath=/a%FFb\n").expect("parses");
         assert_eq!(info.path.as_os_str().as_bytes(), b"/a\xffb");
     }
