@@ -18,6 +18,7 @@ members = [
     "crates/planning/todo-list",
     "crates/system/clipboard",
     "crates/system/clock",
+    "crates/system/drive-health-reader",
     "crates/system/process-lister",
     "crates/system/system-sensor",
 ]
