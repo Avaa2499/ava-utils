@@ -1,0 +1,32 @@
+name = "notes"
+description = "text you write → stored notes"
+
+uses = []
+
+takes = ["note to save or change", "title to find", "title to delete"]
+gives = ["stored notes"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "create"
+help = "Save a new note: create <title> <body>"
+
+[[commands]]
+name = "change"
+help = "Change a note's body, title, or both: change <title> [--title <new title>] [--body <new body>]"
+
+[[commands]]
+name = "find-by-title"
+help = "Notes whose title contains the text, ignoring case (empty finds all): find-by-title <text>"
+
+[[commands]]
+name = "delete"
+help = "Delete one note by its exact title: delete <title>"
+
+[[settings]]
+name = "folder"
+default = "notes"
+help = "The folder of Markdown notes, relative to the data folder unless absolute"

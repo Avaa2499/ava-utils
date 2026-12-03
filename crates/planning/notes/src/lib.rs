@@ -1,8 +1,9 @@
 //! Saves, changes and finds notes.
 //!
-//! The core job only: no sockets and no message format yet. See README.md for the rules.
+//! See README.md for the rules.
 //!
-//! Each note is one plain Markdown file, `<title>.md`, in a folder the caller gives.
+//! Each note is one plain Markdown file, `<title>.md`, in the notes folder (setting `folder`,
+//! relative to the crate's data folder unless absolute).
 //! The title is the file name without `.md`; the body is the file's text, untouched.
 
 use std::fmt;
@@ -10,6 +11,11 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use au_core::{Ctx, Level};
+
+/// Default for the `folder` setting, as in manifest.toml.
+const DEFAULT_FOLDER: &str = "notes";
 
 /// One stored note.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,25 +103,60 @@ fn io_err(path: &Path) -> impl FnOnce(io::Error) -> Error + '_ {
     }
 }
 
-/// Runs one request against the notes folder `dir`. The folder is created if missing.
-pub fn run(dir: &Path, request: Request) -> Result<Response, Error> {
+/// Runs one request against the notes folder. The folder is created if missing.
+pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    let dir = notes_dir(ctx);
     match request {
-        Request::Create { title, body } => create(dir, &title, &body).map(Response::Saved),
+        Request::Create { title, body } => {
+            let note = create(&dir, &title, &body)?;
+            ctx.log(Level::Info, &format!("created note {title:?}"));
+            Ok(Response::Saved(note))
+        }
         Request::Change {
             title,
             new_title,
             new_body,
-        } => change(dir, &title, new_title.as_deref(), new_body.as_deref()).map(Response::Saved),
+        } => {
+            let note = change(&dir, &title, new_title.as_deref(), new_body.as_deref())?;
+            if note.title != title {
+                ctx.log(
+                    Level::Info,
+                    &format!("renamed note {title:?} to {:?}", note.title),
+                );
+            } else {
+                ctx.log(Level::Info, &format!("changed note {title:?}"));
+            }
+            Ok(Response::Saved(note))
+        }
         Request::FindByTitle { query } => {
-            let (notes, unreadable) = find_by_title(dir, &query)?;
+            let (notes, unreadable) = find_by_title(&dir, &query, ctx)?;
+            for (path, reason) in &unreadable {
+                ctx.log(
+                    Level::Yellow,
+                    &format!("cannot read {}: {reason}", path.display()),
+                );
+            }
             Ok(Response::Found { notes, unreadable })
         }
-        Request::Delete { title } => delete(dir, &title).map(|()| Response::Deleted { title }),
+        Request::Delete { title } => {
+            delete(&dir, &title)?;
+            ctx.log(Level::Info, &format!("deleted note {title:?}"));
+            Ok(Response::Deleted { title })
+        }
     }
 }
 
+/// The notes folder: the `folder` setting, relative to the data folder unless absolute.
+fn notes_dir(ctx: &dyn Ctx<Response>) -> PathBuf {
+    let folder = ctx
+        .setting("folder")
+        .filter(|f| !f.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_FOLDER.to_string());
+    ctx.data_dir().join(folder)
+}
+
 /// Checks that a title maps to exactly one plain file name in the folder.
-pub fn check_title(title: &str) -> Result<(), Error> {
+fn check_title(title: &str) -> Result<(), Error> {
     let bad = |reason| {
         Err(Error::BadTitle {
             title: title.to_string(),
@@ -146,7 +187,7 @@ fn note_path(dir: &Path, title: &str) -> Result<PathBuf, Error> {
 }
 
 /// Saves a new note. Never overwrites an existing one.
-pub fn create(dir: &Path, title: &str, body: &str) -> Result<Note, Error> {
+fn create(dir: &Path, title: &str, body: &str) -> Result<Note, Error> {
     let path = note_path(dir, title)?;
     fs::create_dir_all(dir).map_err(io_err(dir))?;
     if path.exists() {
@@ -162,7 +203,7 @@ pub fn create(dir: &Path, title: &str, body: &str) -> Result<Note, Error> {
 }
 
 /// Changes an existing note's body, title, or both.
-pub fn change(
+fn change(
     dir: &Path,
     title: &str,
     new_title: Option<&str>,
@@ -203,9 +244,10 @@ pub fn change(
 /// Finds notes whose title contains `query`, ignoring case. A missing folder means no notes.
 /// Files that cannot be read are listed separately and do not stop the others.
 #[allow(clippy::type_complexity)]
-pub fn find_by_title(
+fn find_by_title(
     dir: &Path,
     query: &str,
+    ctx: &mut dyn Ctx<Response>,
 ) -> Result<(Vec<Note>, Vec<(PathBuf, String)>), Error> {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
@@ -216,6 +258,7 @@ pub fn find_by_title(
     let mut notes = Vec::new();
     let mut unreadable = Vec::new();
     for entry in entries {
+        ctx.progress();
         let entry = entry.map_err(io_err(dir))?;
         let path = entry.path();
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -243,7 +286,7 @@ pub fn find_by_title(
 }
 
 /// Deletes one note by its exact title.
-pub fn delete(dir: &Path, title: &str) -> Result<(), Error> {
+fn delete(dir: &Path, title: &str) -> Result<(), Error> {
     let path = note_path(dir, title)?;
     match fs::remove_file(&path) {
         Ok(()) => {
@@ -301,6 +344,7 @@ fn sync_dir(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use au_core::TestCtx;
 
     struct TempDir(PathBuf);
     impl TempDir {
@@ -315,6 +359,12 @@ mod tests {
             fs::create_dir_all(&p).unwrap();
             TempDir(p)
         }
+        fn ctx(&self) -> TestCtx<Response> {
+            TestCtx::new(self.0.join("data"))
+        }
+        fn notes(&self) -> PathBuf {
+            self.0.join("data").join(DEFAULT_FOLDER)
+        }
     }
     impl Drop for TempDir {
         fn drop(&mut self) {
@@ -322,151 +372,203 @@ mod tests {
         }
     }
 
+    fn create_req(title: &str, body: &str) -> Request {
+        Request::Create {
+            title: title.into(),
+            body: body.into(),
+        }
+    }
+
+    fn change_req(title: &str, new_title: Option<&str>, new_body: Option<&str>) -> Request {
+        Request::Change {
+            title: title.into(),
+            new_title: new_title.map(Into::into),
+            new_body: new_body.map(Into::into),
+        }
+    }
+
+    fn find(ctx: &mut TestCtx<Response>, query: &str) -> (Vec<Note>, Vec<(PathBuf, String)>) {
+        let request = Request::FindByTitle {
+            query: query.into(),
+        };
+        match run(request, ctx).unwrap() {
+            Response::Found { notes, unreadable } => (notes, unreadable),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
     #[test]
-    fn create_writes_plain_markdown_file() {
+    fn create_writes_plain_markdown_file_in_data_folder() {
         let t = TempDir::new("create");
-        let dir = t.0.join("notes");
-        let n = create(&dir, "Shopping", "# Shopping\n- milk\n").unwrap();
-        assert_eq!(n.title, "Shopping");
+        let mut ctx = t.ctx();
+        let r = run(create_req("Shopping", "# Shopping\n- milk\n"), &mut ctx).unwrap();
         assert_eq!(
-            fs::read_to_string(dir.join("Shopping.md")).unwrap(),
+            r,
+            Response::Saved(Note {
+                title: "Shopping".into(),
+                body: "# Shopping\n- milk\n".into()
+            })
+        );
+        assert_eq!(
+            fs::read_to_string(t.notes().join("Shopping.md")).unwrap(),
             "# Shopping\n- milk\n"
         );
+        assert_eq!(ctx.logs.len(), 1);
+        assert_eq!(ctx.logs[0].level, Level::Info);
+    }
+
+    #[test]
+    fn folder_setting_relative_and_absolute() {
+        let t = TempDir::new("setting");
+        let mut ctx = t.ctx().with_setting("folder", "mine");
+        run(create_req("A", "a"), &mut ctx).unwrap();
+        assert!(t.0.join("data").join("mine").join("A.md").is_file());
+
+        let abs = t.0.join("elsewhere");
+        let mut ctx = t.ctx().with_setting("folder", abs.to_str().unwrap());
+        run(create_req("B", "b"), &mut ctx).unwrap();
+        assert!(abs.join("B.md").is_file());
     }
 
     #[test]
     fn create_never_overwrites() {
         let t = TempDir::new("nooverwrite");
-        create(&t.0, "A", "one").unwrap();
+        let mut ctx = t.ctx();
+        run(create_req("A", "one"), &mut ctx).unwrap();
         assert!(matches!(
-            create(&t.0, "A", "two"),
+            run(create_req("A", "two"), &mut ctx),
             Err(Error::AlreadyExists { .. })
         ));
-        assert_eq!(fs::read_to_string(t.0.join("A.md")).unwrap(), "one");
+        assert_eq!(fs::read_to_string(t.notes().join("A.md")).unwrap(), "one");
     }
 
     #[test]
     fn change_body_and_title() {
         let t = TempDir::new("change");
-        create(&t.0, "Old", "x").unwrap();
-        let n = change(&t.0, "Old", None, Some("y")).unwrap();
-        assert_eq!(n.body, "y");
-        let n = change(&t.0, "Old", Some("New"), None).unwrap();
+        let mut ctx = t.ctx();
+        run(create_req("Old", "x"), &mut ctx).unwrap();
+        let r = run(change_req("Old", None, Some("y")), &mut ctx).unwrap();
         assert_eq!(
-            n,
-            Note {
+            r,
+            Response::Saved(Note {
+                title: "Old".into(),
+                body: "y".into()
+            })
+        );
+        let r = run(change_req("Old", Some("New"), None), &mut ctx).unwrap();
+        assert_eq!(
+            r,
+            Response::Saved(Note {
                 title: "New".into(),
                 body: "y".into()
-            }
+            })
         );
-        assert!(!t.0.join("Old.md").exists());
-        assert_eq!(fs::read_to_string(t.0.join("New.md")).unwrap(), "y");
+        assert!(!t.notes().join("Old.md").exists());
+        assert_eq!(fs::read_to_string(t.notes().join("New.md")).unwrap(), "y");
     }
 
     #[test]
     fn change_missing_or_onto_existing_fails() {
         let t = TempDir::new("changefail");
+        let mut ctx = t.ctx();
         assert!(matches!(
-            change(&t.0, "Nope", None, Some("b")),
+            run(change_req("Nope", None, Some("b")), &mut ctx),
             Err(Error::NotFound { .. })
         ));
-        create(&t.0, "A", "a").unwrap();
-        create(&t.0, "B", "b").unwrap();
+        run(create_req("A", "a"), &mut ctx).unwrap();
+        run(create_req("B", "b"), &mut ctx).unwrap();
         assert!(matches!(
-            change(&t.0, "A", Some("B"), None),
+            run(change_req("A", Some("B"), None), &mut ctx),
             Err(Error::AlreadyExists { .. })
         ));
-        assert_eq!(fs::read_to_string(t.0.join("B.md")).unwrap(), "b");
+        assert_eq!(fs::read_to_string(t.notes().join("B.md")).unwrap(), "b");
+        assert_eq!(fs::read_to_string(t.notes().join("A.md")).unwrap(), "a");
     }
 
     #[test]
     fn find_by_title_ignores_case_and_other_files() {
         let t = TempDir::new("find");
-        create(&t.0, "Work plan", "w").unwrap();
-        create(&t.0, "Holiday PLAN", "h").unwrap();
-        create(&t.0, "Recipes", "r").unwrap();
-        fs::write(t.0.join("readme.txt"), "x").unwrap();
-        fs::write(t.0.join(".hidden.md"), "x").unwrap();
-        let (notes, bad) = find_by_title(&t.0, "plan").unwrap();
+        let mut ctx = t.ctx();
+        run(create_req("Work plan", "w"), &mut ctx).unwrap();
+        run(create_req("Holiday PLAN", "h"), &mut ctx).unwrap();
+        run(create_req("Recipes", "r"), &mut ctx).unwrap();
+        fs::write(t.notes().join("readme.txt"), "x").unwrap();
+        fs::write(t.notes().join(".hidden.md"), "x").unwrap();
+        let (notes, bad) = find(&mut ctx, "plan");
         assert!(bad.is_empty());
         let titles: Vec<_> = notes.iter().map(|n| n.title.as_str()).collect();
         assert_eq!(titles, ["Holiday PLAN", "Work plan"]);
-        let (all, _) = find_by_title(&t.0, "").unwrap();
+        let (all, _) = find(&mut ctx, "");
         assert_eq!(all.len(), 3);
+        assert!(ctx.progress_calls >= 5);
+    }
+
+    #[test]
+    fn find_matches_title_not_body() {
+        let t = TempDir::new("titleonly");
+        let mut ctx = t.ctx();
+        run(create_req("Groceries", "remember the plan"), &mut ctx).unwrap();
+        let (notes, _) = find(&mut ctx, "plan");
+        assert!(notes.is_empty());
     }
 
     #[test]
     fn unreadable_note_does_not_hide_others() {
         let t = TempDir::new("unreadable");
-        create(&t.0, "Good", "fine").unwrap();
-        fs::write(t.0.join("Bad.md"), [0xff, 0xfe, 0x00]).unwrap();
-        let (notes, bad) = find_by_title(&t.0, "").unwrap();
+        let mut ctx = t.ctx();
+        run(create_req("Good", "fine"), &mut ctx).unwrap();
+        fs::write(t.notes().join("Bad.md"), [0xff, 0xfe, 0x00]).unwrap();
+        let (notes, bad) = find(&mut ctx, "");
         assert_eq!(notes.len(), 1);
         assert_eq!(bad.len(), 1);
+        assert!(ctx.logs.iter().any(|l| l.level == Level::Yellow));
     }
 
     #[test]
     fn missing_folder_finds_nothing() {
         let t = TempDir::new("missing");
-        let (notes, _) = find_by_title(&t.0.join("nope"), "").unwrap();
-        assert!(notes.is_empty());
+        let mut ctx = t.ctx();
+        let (notes, bad) = find(&mut ctx, "");
+        assert!(notes.is_empty() && bad.is_empty());
     }
 
     #[test]
     fn delete_only_named_note() {
         let t = TempDir::new("delete");
-        create(&t.0, "A", "a").unwrap();
-        create(&t.0, "B", "b").unwrap();
-        let r = run(&t.0, Request::Delete { title: "A".into() }).unwrap();
+        let mut ctx = t.ctx();
+        run(create_req("A", "a"), &mut ctx).unwrap();
+        run(create_req("B", "b"), &mut ctx).unwrap();
+        let r = run(Request::Delete { title: "A".into() }, &mut ctx).unwrap();
         assert_eq!(r, Response::Deleted { title: "A".into() });
-        assert!(t.0.join("B.md").exists());
-        assert!(matches!(delete(&t.0, "A"), Err(Error::NotFound { .. })));
+        assert!(t.notes().join("B.md").exists());
+        assert!(matches!(
+            run(Request::Delete { title: "A".into() }, &mut ctx),
+            Err(Error::NotFound { .. })
+        ));
     }
 
     #[test]
     fn bad_titles_rejected() {
+        let t = TempDir::new("badtitle");
+        let mut ctx = t.ctx();
         for title in ["", "  ", "../x", "a/b", ".hidden", "a\nb", "a\\b"] {
-            assert!(
-                matches!(check_title(title), Err(Error::BadTitle { .. })),
-                "{title:?}"
-            );
+            let err = run(create_req(title, "x"), &mut ctx).unwrap_err();
+            assert!(matches!(err, Error::BadTitle { .. }), "{title:?}");
+            assert!(!err.to_string().is_empty());
         }
-        check_title("Ideas: 2026 (draft)").unwrap();
+        run(create_req("Ideas: 2026 (draft)", "x"), &mut ctx).unwrap();
     }
 
     #[test]
     fn no_temp_files_left_behind() {
         let t = TempDir::new("tmp");
-        create(&t.0, "A", "a").unwrap();
-        change(&t.0, "A", None, Some("b")).unwrap();
-        let names: Vec<_> = fs::read_dir(&t.0)
+        let mut ctx = t.ctx();
+        run(create_req("A", "a"), &mut ctx).unwrap();
+        run(change_req("A", None, Some("b")), &mut ctx).unwrap();
+        let names: Vec<_> = fs::read_dir(t.notes())
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["A.md"]);
-    }
-
-    #[test]
-    fn run_round_trip() {
-        let t = TempDir::new("run");
-        run(
-            &t.0,
-            Request::Create {
-                title: "T".into(),
-                body: "b".into(),
-            },
-        )
-        .unwrap();
-        let r = run(&t.0, Request::FindByTitle { query: "t".into() }).unwrap();
-        assert_eq!(
-            r,
-            Response::Found {
-                notes: vec![Note {
-                    title: "T".into(),
-                    body: "b".into()
-                }],
-                unreadable: vec![]
-            }
-        );
     }
 }
