@@ -7,5 +7,5 @@ Looks up, adds and changes contacts.
 - **Rules:**
   - Takes: "find this person", or a contact to add or change.
   - Gives: names, emails, phone numbers.
-  - Standard contact cards (vCard), a local file or online (CardDAV).
+  - Standard contact cards (vCard), in a local file.
   - It never deletes unless asked.

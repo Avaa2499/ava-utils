@@ -7,6 +7,6 @@ Reads calendar events, or adds one.
 - **Rules:**
   - Takes: "events between these dates", or a new event (title, time, place).
   - Gives: a list of events, or the new event added.
-  - Reads and writes standard calendar data (iCalendar), a local file or an online calendar (CalDAV).
+  - Reads and writes standard calendar data (iCalendar), in a local file.
   - It never deletes or moves events unless asked.
   - Reminders are not its job; threshold-watcher does them.
