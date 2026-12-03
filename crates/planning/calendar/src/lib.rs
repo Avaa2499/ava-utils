@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime};
 
 mod ical;
 mod jobs;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug)]
 pub enum Request {
