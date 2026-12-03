@@ -71,6 +71,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 ## Trust
 
 - A crate can never pretend to be another crate.
+- For now, every action a crate takes waits for Ava's yes, not only destructive ones. Later, only chosen actions will.
 
 ## Benchmarks
 
