@@ -5,6 +5,7 @@
 //! Tasks are iCalendar to-dos (VTODO) in one local `.ics` file whose path the caller gives.
 //! Changes rewrite only the task being changed; every other byte of the file is kept.
 
+mod atomic;
 pub mod ical;
 
 use std::fmt;
@@ -170,6 +171,62 @@ pub fn due_by(path: &Path, by: &Moment) -> Result<(Vec<Task>, Vec<Problem>), Err
         .filter(|t| !t.done && t.due.as_ref().is_some_and(|d| d.wall_seconds() <= limit))
         .collect();
     Ok((tasks, problems))
+}
+
+fn check_title(title: &str) -> Result<&str, Error> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(Error::BadInput("task has no title".into()));
+    }
+    Ok(title)
+}
+
+fn check_due(due: Option<&Moment>) -> Result<(), Error> {
+    due.map_or(Ok(()), Moment::check).map_err(Error::BadInput)
+}
+
+/// Adds one task, not done. It goes just before the file's last `END:VCALENDAR`;
+/// everything else is kept byte for byte. A missing or empty file becomes a new list.
+pub fn add_task(path: &Path, new: NewTask) -> Result<Task, Error> {
+    let title = check_title(&new.title)?;
+    check_due(new.due.as_ref())?;
+
+    let mut text = read_text(path)?;
+    if text.trim().is_empty() {
+        text = ical::empty_calendar();
+    }
+    let lines = ical::unfold(&text);
+    let Some(insert_at) = ical::calendar_end(&lines) else {
+        return Err(Error::NotACalendar {
+            path: path.to_path_buf(),
+        });
+    };
+
+    let uid = ical::new_uid();
+    let mut block = String::new();
+    block.push_str(&ical::fold("BEGIN:VTODO"));
+    block.push_str(&ical::fold(&format!("UID:{}", ical::escape(&uid))));
+    block.push_str(&ical::fold(&Moment::now_utc().to_line("DTSTAMP")));
+    block.push_str(&ical::fold(&format!("SUMMARY:{}", ical::escape(title))));
+    if let Some(due) = &new.due {
+        block.push_str(&ical::fold(&due.to_line("DUE")));
+    }
+    block.push_str(&ical::fold("STATUS:NEEDS-ACTION"));
+    block.push_str(&ical::fold("END:VTODO"));
+
+    let mut head = text[..insert_at].to_string();
+    if !head.is_empty() && !head.ends_with('\n') {
+        head.push_str("\r\n");
+    }
+    let out = format!("{head}{block}{}", &text[insert_at..]);
+    atomic::write_atomic(path, out.as_bytes()).map_err(io_err(path))?;
+
+    Ok(Task {
+        uid: Some(uid),
+        title: title.to_string(),
+        due: new.due,
+        done: false,
+    })
 }
 
 #[cfg(test)]

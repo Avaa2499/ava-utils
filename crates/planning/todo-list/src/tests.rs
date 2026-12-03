@@ -111,3 +111,54 @@ fn due_by_skips_done_and_undated() {
     assert_eq!(titles(morning), ["Buy milk"]);
     assert_eq!(titles(Moment::date(d(2027, 1, 1))), ["Buy milk", "Taxes"]);
 }
+
+fn task(title: &str, due: Option<Moment>) -> NewTask {
+    NewTask {
+        title: title.into(),
+        due,
+    }
+}
+
+#[test]
+fn add_creates_list_and_reads_back() {
+    let t = TempDir::new("addnew");
+    let p = t.0.join("todo.ics");
+    let a = add_task(&p, task("Call mum, today", Some(Moment::date(d(2026, 12, 4))))).unwrap();
+    let b = add_task(&p, task("Someday", None)).unwrap();
+    assert_ne!(a.uid, b.uid);
+    let (tasks, problems) = all_tasks(&p).unwrap();
+    assert!(problems.is_empty());
+    assert_eq!(tasks, vec![a, b]);
+}
+
+#[test]
+fn add_keeps_every_other_byte() {
+    let t = TempDir::new("addkeep");
+    let p = t.file("todo.ics", SAMPLE);
+    add_task(&p, task("New", None)).unwrap();
+    let after = fs::read_to_string(&p).unwrap();
+    let cut = SAMPLE.rfind("END:VCALENDAR").unwrap();
+    assert!(after.starts_with(&SAMPLE[..cut]));
+    assert!(after.ends_with("END:VTODO\r\nEND:VCALENDAR\r\n"));
+    assert_eq!(all_tasks(&p).unwrap().0.len(), 5);
+    assert_eq!(fs::read_dir(&t.0).unwrap().count(), 1, "no temp files left");
+}
+
+#[test]
+fn add_refuses_bad_input_and_unknown_files() {
+    let t = TempDir::new("addbad");
+    let p = t.0.join("todo.ics");
+    assert!(matches!(add_task(&p, task(" ", None)), Err(Error::BadInput(_))));
+    let bad_zone = Moment::at(d(2026, 1, 1), Time::new(1, 0, 0).unwrap(), Zone::Tzid(String::new()));
+    assert!(matches!(
+        add_task(&p, task("x", Some(bad_zone))),
+        Err(Error::BadInput(_))
+    ));
+    assert!(!p.exists());
+    let junk = t.file("junk.ics", "not a calendar");
+    assert!(matches!(
+        add_task(&junk, task("x", None)),
+        Err(Error::NotACalendar { .. })
+    ));
+    assert_eq!(fs::read_to_string(&junk).unwrap(), "not a calendar");
+}
