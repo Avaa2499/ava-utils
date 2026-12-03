@@ -1439,6 +1439,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "network-sensor"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "ring",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "nonempty"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
