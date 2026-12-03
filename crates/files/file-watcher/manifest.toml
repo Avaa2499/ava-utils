@@ -23,3 +23,8 @@ help = "A burst of edits ends once nothing has changed for this many millisecond
 name = "max_delay_ms"
 default = "5000"
 help = "A burst that never goes quiet is still sent after this many milliseconds"
+
+[[settings]]
+name = "install_dir"
+default = "."
+help = "Folder to exclude, absolute or relative to the parent of the crate data folder"
