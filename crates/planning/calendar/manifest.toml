@@ -12,13 +12,18 @@ listener = false
 
 [[commands]]
 name = "between"
-help = "Events overlapping a time range, sorted by start: between <from> <to>"
+help = "Events overlapping a time range, sorted by start: between <from-ms> <to-ms>"
 
 [[commands]]
 name = "add"
-help = "Add an event: add <title> <start> [<end>] [--place <place>]"
+help = "Add an event at whole-second precision: add <title> <start-ms> [<end-ms>] [--place <place>]"
 
 [[settings]]
 name = "file"
 default = "calendar.ics"
 help = "The .ics file, relative to the data folder unless absolute"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep completed job replies"
