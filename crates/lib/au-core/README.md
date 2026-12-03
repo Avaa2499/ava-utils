@@ -21,6 +21,6 @@ The rules themselves live in the [main README](../../../README.md). This file on
 
 ## Rules
 
-- A crate never talks to sockets, locks, files outside its data folder, or other crates directly; only through `ctx` and `run`.
+- A crate never touches sockets, locks or other crates directly; only through `ctx` and `run`.
 - au-core works the same on Linux and Windows, and with or without systemd.
 - A change here is tested against every crate and every chain of crates.
