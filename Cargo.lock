@@ -149,6 +149,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link",
 ]
 
 [[package]]
@@ -394,6 +395,15 @@ name = "system-sensor"
 version = "0.1.0"
 dependencies = [
  "au-core",
+]
+
+[[package]]
+name = "trash-lister"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "jiff",
+ "rustix",
 ]
 
 [[package]]
