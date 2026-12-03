@@ -4,6 +4,7 @@ members = [
     "crates/files/file-finder",
     "crates/lib/au-core",
     "crates/lib/cards",
+    "crates/planning/contacts",
     "crates/planning/notes",
 ]
 

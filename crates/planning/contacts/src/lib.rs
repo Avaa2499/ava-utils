@@ -1,0 +1,1 @@
+//! Local vCard address book.

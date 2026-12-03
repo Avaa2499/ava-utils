@@ -11,6 +11,14 @@ name = "cards"
 version = "0.1.0"
 
 [[package]]
+name = "contacts"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "cards",
+]
+
+[[package]]
 name = "file-finder"
 version = "0.1.0"
 dependencies = [
