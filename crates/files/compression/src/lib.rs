@@ -11,6 +11,8 @@ use std::time::Duration;
 
 mod formats;
 mod jobs;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
