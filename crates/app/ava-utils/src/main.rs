@@ -43,17 +43,17 @@ mod todo_list_adapter;
 mod trash_lister_adapter;
 mod update_checker_adapter;
 mod usb_watcher_adapter;
+mod visitor;
 mod weather_fetcher_adapter;
 mod web_searcher_adapter;
 
-use std::fs::File;
-use std::io::{self, IsTerminal, Read, Write};
-use std::os::unix::process::CommandExt;
-use std::process::{Command, ExitCode, Stdio};
+use std::io::{self, IsTerminal, Write};
+use std::process::ExitCode;
 
-use au_core::locks::{CratePaths, ensure_running, install_dir};
-use au_core::serve::{Reply, send_job_restarting, serve};
-use au_core::{CrateAdapter, command_help, manifest_listener};
+use au_core::CrateAdapter;
+use au_core::locks::install_dir;
+use au_core::serve::{Reply, serve};
+use visitor::{Outcome, PrepareError};
 
 static AUDIO_CONTROL: audio_control_adapter::AudioControl = audio_control_adapter::AudioControl;
 static BARCODE_READER: barcode_reader_adapter::BarcodeReader =
@@ -207,50 +207,58 @@ fn run_serve(name: &str) -> ExitCode {
 }
 
 fn visit(name: &str, rest: &[String]) -> ExitCode {
-    let Some(adapter) = find(name) else {
-        eprintln!("unknown crate {name:?}; crates: {}", names());
-        return ExitCode::from(2);
-    };
-    let request = match adapter.parse_args(rest) {
-        Ok(request) => request,
-        Err(error) => {
+    let job = match visitor::prepare(find(name), rest) {
+        Ok(job) => job,
+        Err(PrepareError::UnknownCrate) => {
+            eprintln!("unknown crate {name:?}; crates: {}", names());
+            return ExitCode::from(2);
+        }
+        Err(PrepareError::BadArguments { error, help }) => {
             eprintln!("{error}");
-            eprintln!(
-                "{}",
-                command_help(adapter.manifest(), rest.first().map(String::as_str))
-            );
+            eprintln!("{help}");
             return ExitCode::from(2);
         }
     };
 
-    if name == "file-mover"
-        && rest.first().is_some_and(|command| command == "delete")
-        && !io::stdin().is_terminal()
-    {
+    if name == "file-mover" && job.command == "delete" && !io::stdin().is_terminal() {
         eprintln!("file-mover delete requires approval at a terminal");
         return ExitCode::FAILURE;
     }
 
-    println!("crate:     {name}");
-    println!("command:   {}", rest.first().map_or("", String::as_str));
-    println!("arguments: {:?}", rest.get(1..).unwrap_or_default());
-    print!("Run? [y/N] ");
-    let _ = io::stdout().flush();
-    let mut answer = String::new();
-    let _ = io::stdin().read_line(&mut answer);
-    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
-        println!("Not sent.");
-        return ExitCode::from(1);
-    }
-
-    let command = rest.first().map_or("", String::as_str);
-    let silent = manifest_listener(adapter.manifest()) && adapter.over_time(command);
-    match send(adapter, request, silent) {
-        Ok(Reply::Ok(value)) => {
+    let install = match install_dir() {
+        Ok(install) => install,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let outcome = visitor::run(
+        &install,
+        "au",
+        &job,
+        &mut |job| {
+            println!("crate:     {name}");
+            println!("command:   {}", job.command);
+            println!("arguments: {:?}", job.arguments);
+            print!("Run? [y/N] ");
+            let _ = io::stdout().flush();
+            let mut answer = String::new();
+            let _ = io::stdin().read_line(&mut answer);
+            matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
+        },
+        &mut |result| println!("{result}"),
+        &mut |warning| eprintln!("{warning}"),
+    );
+    match outcome {
+        Ok(Outcome::NotApproved) => {
+            println!("Not sent.");
+            ExitCode::from(1)
+        }
+        Ok(Outcome::Replied(Reply::Ok(value))) => {
             println!("{}", serde_json::to_string_pretty(&value).expect("json"));
             ExitCode::SUCCESS
         }
-        Ok(Reply::Error(message)) => {
+        Ok(Outcome::Replied(Reply::Error(message))) => {
             eprintln!("{name}: {message}");
             ExitCode::FAILURE
         }
@@ -259,43 +267,4 @@ fn visit(name: &str, rest: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-fn send(
-    adapter: &dyn CrateAdapter,
-    request: serde_json::Value,
-    silent: bool,
-) -> Result<Reply, String> {
-    let install = install_dir().map_err(|e| e.to_string())?;
-    let paths = CratePaths::new(&install, adapter.name())?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let name = adapter.name();
-    let spawn = || {
-        Command::new(&exe)
-            .args(["__serve", name])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-    };
-    ensure_running(&paths, &spawn)?;
-    send_job_restarting(
-        &paths,
-        "au",
-        &job_id()?,
-        request,
-        silent,
-        &spawn,
-        &mut |result| println!("{result}"),
-        &mut |warning| eprintln!("{warning}"),
-    )
-}
-
-fn job_id() -> Result<String, String> {
-    let mut bytes = [0u8; 16];
-    File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| format!("job id: {e}"))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }

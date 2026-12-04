@@ -169,6 +169,52 @@ pub fn ensure_running_within(
     spawn_and_wait(paths, &restart, spawn, timeout)
 }
 
+/// Whether a crate is running, as its two locks tell it.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Status {
+    /// Its alive lock is held.
+    Running,
+    /// Someone holds its restart lock and is starting it.
+    Starting,
+    /// Neither lock is held.
+    Stopped,
+}
+
+/// Read a crate's status without starting it or creating anything in its folder.
+///
+/// Follows the start procedure's order: the restart lock first, then the alive lock, so a
+/// probe never gets in the way of a start.
+pub fn status(paths: &CratePaths) -> Result<Status, String> {
+    let open = |path: &Path| match OpenOptions::new().read(true).write(true).open(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    };
+    let Some(alive) = open(&paths.alive_lock)? else {
+        return Ok(Status::Stopped);
+    };
+    let restart = open(&paths.restart_lock)?;
+    if let Some(restart) = &restart {
+        match restart.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(Status::Starting),
+            Err(TryLockError::Error(e)) => return Err(format!("restart lock: {e}")),
+        }
+    }
+    let state = match alive.try_lock() {
+        Ok(()) => {
+            let _ = alive.unlock();
+            Status::Stopped
+        }
+        Err(TryLockError::WouldBlock) => Status::Running,
+        Err(TryLockError::Error(e)) => return Err(format!("alive lock: {e}")),
+    };
+    if let Some(restart) = &restart {
+        let _ = restart.unlock();
+    }
+    Ok(state)
+}
+
 /// Steps 3 and 4 of the start procedure: with the restart lock held and the crate dead,
 /// start it, wait until it holds its alive lock, then let go of the restart lock.
 fn spawn_and_wait(
@@ -392,6 +438,32 @@ mod tests {
         let error = CratePaths::new(&install, "notes").unwrap_err();
         assert!(error.contains("byte limit"));
         assert!(CratePaths::new(Path::new("/tmp/x"), "notes").is_ok());
+    }
+
+    #[test]
+    fn status_of_a_crate_never_started_is_stopped_and_creates_nothing() {
+        let dir = scratch("status-none");
+        let paths = CratePaths::new(&dir, "notes").unwrap();
+        assert_eq!(status(&paths).unwrap(), Status::Stopped);
+        assert!(!paths.crate_dir.exists());
+    }
+
+    #[test]
+    fn status_follows_the_locks() {
+        let dir = scratch("status");
+        let paths = CratePaths::new(&dir, "notes").unwrap();
+        let alive = take_alive_lock(&paths).unwrap();
+        assert_eq!(status(&paths).unwrap(), Status::Running);
+        drop(alive);
+        assert_eq!(status(&paths).unwrap(), Status::Stopped);
+
+        let restart = open_lock_file(&paths.restart_lock).unwrap();
+        restart.try_lock().unwrap();
+        assert_eq!(status(&paths).unwrap(), Status::Starting);
+        restart.unlock().unwrap();
+        assert_eq!(status(&paths).unwrap(), Status::Stopped);
+        // The probe let go of both locks.
+        assert!(take_alive_lock(&paths).is_ok());
     }
 
     #[test]
