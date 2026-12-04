@@ -31,6 +31,7 @@ mod player_adapter;
 mod process_lister_adapter;
 mod process_watchdog_adapter;
 mod recent_files_adapter;
+mod scene_splitter_adapter;
 mod syncer_adapter;
 mod system_sensor_adapter;
 mod text_extractor_adapter;
@@ -91,6 +92,8 @@ static NETWORK_SENSOR: network_sensor_adapter::NetworkSensor =
 static MAIL_PARSER: mail_parser_adapter::MailParser = mail_parser_adapter::MailParser;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 static PLAYER: player_adapter::Player = player_adapter::Player;
+static SCENE_SPLITTER: scene_splitter_adapter::SceneSplitter =
+    scene_splitter_adapter::SceneSplitter;
 static SYNCER: syncer_adapter::Syncer = syncer_adapter::Syncer;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
@@ -128,6 +131,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &PROCESS_WATCHDOG,
     &SYSTEM_SENSOR,
     &RECENT_FILES,
+    &SCENE_SPLITTER,
     &SYNCER,
     &TEXT_EXTRACTOR,
     &TODO_LIST,

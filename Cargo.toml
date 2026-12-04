@@ -20,6 +20,7 @@ members = [
     "crates/media/audio-control",
     "crates/media/player",
     "crates/media/media-converter",
+    "crates/media/scene-splitter",
     "crates/network/downloader",
     "crates/network/network-sensor",
     "crates/network/weather-fetcher",
