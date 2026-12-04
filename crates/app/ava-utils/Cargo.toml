@@ -20,6 +20,7 @@ clipboard = { path = "../../system/clipboard" }
 clock = { path = "../../system/clock" }
 compression = { path = "../../files/compression" }
 contacts = { path = "../../planning/contacts" }
+crash-reporter = { path = "../../system/crash-reporter" }
 disk-usage = { path = "../../files/disk-usage" }
 document-converter = { path = "../../text/document-converter" }
 downloader = { path = "../../network/downloader" }

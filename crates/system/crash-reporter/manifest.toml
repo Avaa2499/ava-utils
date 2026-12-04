@@ -1,0 +1,41 @@
+name = "crash-reporter"
+description = "crashes → one report per crash"
+uses = ["process-watchdog", "log-reader"]
+takes = ["watchdog crash signal", "helper library error report"]
+gives = ["crash report"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "report"
+help = "Record a watchdog crash or helper library error: report <signal-json>"
+
+[[settings]]
+name = "log_dir"
+default = "/var/log"
+help = "Absolute folder of system logs to read around the crash"
+
+[[settings]]
+name = "dmesg_path"
+default = "/usr/bin/dmesg"
+help = "Absolute path to the tool that reads kernel messages"
+
+[[settings]]
+name = "journalctl_path"
+default = "/usr/bin/journalctl"
+help = "Absolute path to the optional tool that reads the journal and systemd-coredump messages"
+
+[[settings]]
+name = "coredump_dir"
+default = "/var/lib/systemd/coredump"
+help = "Absolute folder of saved cores. Use core.<program>.<pid>.<epoch seconds> or the systemd-coredump file name format"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep completed job replies"
+
+[[settings]]
+name = "crate_logs_dir"
+default = ""
+help = "Absolute root of the crate folders with their logs, or empty for the install folder"
