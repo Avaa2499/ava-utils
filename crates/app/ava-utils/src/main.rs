@@ -172,6 +172,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [hidden, name] if hidden == "__serve" => run_serve(name),
+        [command] if command == "gui" => run_gui(),
         [name, rest @ ..] => visit(name, rest),
         [] => {
             eprintln!("usage: ava-utils <crate> <command> [arguments...]");
@@ -187,6 +188,38 @@ fn names() -> String {
         .map(|c| c.name())
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+struct GuiBackend {
+    install: std::path::PathBuf,
+}
+
+impl gui::Backend for GuiBackend {
+    fn manifests(&self) -> Vec<&'static str> {
+        CRATES.iter().map(|c| c.manifest()).collect()
+    }
+
+    fn status(&self, name: &str) -> Result<au_core::locks::Status, String> {
+        au_core::locks::status(&au_core::locks::CratePaths::new(&self.install, name)?)
+    }
+
+    fn start(&self, name: &str) -> Result<(), String> {
+        let adapter = find(name).ok_or_else(|| format!("unknown crate {name:?}"))?;
+        visitor::start(&self.install, adapter)
+    }
+}
+
+fn run_gui() -> ExitCode {
+    let result = install_dir()
+        .map_err(|e| e.to_string())
+        .and_then(|install| gui::run(std::sync::Arc::new(GuiBackend { install })));
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("gui: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn run_serve(name: &str) -> ExitCode {

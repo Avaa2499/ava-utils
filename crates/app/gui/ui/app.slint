@@ -1,0 +1,608 @@
+import "../fonts/AtkinsonHyperlegibleNext-Regular.ttf";
+import "../fonts/AtkinsonHyperlegibleNext-Bold.ttf";
+import { ListView, AboutSlint, Palette } from "std-widgets.slint";
+
+export struct CrateItem {
+    name: string,
+    desc: string,
+    initial: string,
+    state: int,
+    fav: bool,
+}
+
+export struct SideItem {
+    label: string,
+    count: int,
+    key: string,
+}
+
+export struct Cmd {
+    line: string,
+    help: string,
+}
+
+export struct Swatch {
+    name: string,
+    bg: color,
+    border: color,
+    accent: color,
+    orb: color,
+}
+
+export struct Tokens {
+    bg: color,
+    surface: color,
+    text: color,
+    muted: color,
+    accent: color,
+    on-accent: color,
+    link: color,
+    border: color,
+    border-strong: color,
+    orb1: color,
+    orb2: color,
+    orb3: color,
+    orb-alpha: float,
+}
+
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <Tokens> t;
+    callback clicked;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: t.border;
+    background: ta.has-hover ? t.accent.with-alpha(0.1) : t.surface;
+    animate background { duration: 150ms; }
+    Text {
+        text: icon;
+        font-size: 16px;
+        color: t.text;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <Tokens> t;
+    height: 28px;
+    width: txt.preferred-width + 24px;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: t.border;
+    background: t.surface.with-alpha(0.7);
+    txt := Text {
+        text: label;
+        font-size: 13px;
+        color: t.muted;
+    }
+}
+
+component Dot inherits Rectangle {
+    in property <int> state;
+    in property <Tokens> t;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: state == 0 ? #2fb46e : state == 2 ? #d9a13a : t.border-strong;
+}
+
+component Tile inherits Rectangle {
+    in property <string> letter;
+    in property <length> size;
+    in property <Tokens> t;
+    width: size;
+    height: size;
+    border-radius: size * 0.28;
+    background: @linear-gradient(135deg, t.accent.with-alpha(0.22) 0%, t.orb2.with-alpha(0.35) 100%);
+    Text {
+        text: letter;
+        font-size: size * 0.42;
+        font-weight: 700;
+        color: t.accent;
+    }
+}
+
+component Segmented inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> active;
+    in property <Tokens> t;
+    in property <length> seg-width: 92px;
+    callback picked(int);
+    width: seg-width * labels.length + 8px;
+    height: 36px;
+    border-radius: 10px;
+    background: t.surface.with-alpha(0.6);
+    thumb := Rectangle {
+        x: 4px + active * seg-width;
+        y: 4px;
+        width: seg-width;
+        height: parent.height - 8px;
+        border-radius: 7px;
+        background: t.bg;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: #00000030;
+        animate x { duration: 220ms; easing: ease-out-back; }
+    }
+    for l[i] in labels: Rectangle {
+        x: 4px + i * seg-width;
+        y: 4px;
+        width: seg-width;
+        height: parent.height - 8px;
+        Text {
+            text: l;
+            font-size: 14px;
+            color: i == active ? t.text : t.muted;
+            font-weight: i == active ? 700 : 400;
+        }
+        TouchArea {
+            clicked => { root.picked(i); }
+        }
+    }
+}
+
+component LinkRow inherits Rectangle {
+    in property <string> label;
+    in property <string> url;
+    in property <Tokens> t;
+    height: 34px;
+    border-radius: 8px;
+    background: lta.has-hover ? t.accent.with-alpha(0.08) : transparent;
+    animate background { duration: 150ms; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text { text: label; font-size: 14px; color: t.link; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        Text { text: "↗"; font-size: 14px; color: t.muted; vertical-alignment: center; }
+    }
+    lta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Platform.open-url(url); }
+    }
+}
+
+component SideRow inherits Rectangle {
+    in property <string> label;
+    in property <int> count: -1;
+    in property <bool> active;
+    in property <Tokens> t;
+    callback clicked;
+    height: 34px;
+    border-radius: 9px;
+    background: active ? t.accent.with-alpha(0.14) : ta.has-hover ? t.accent.with-alpha(0.08) : transparent;
+    animate background { duration: 150ms; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text {
+            text: label;
+            vertical-alignment: center;
+            font-size: 14px;
+            font-weight: active ? 700 : 400;
+            color: active ? t.link : t.text;
+        }
+        Rectangle { }
+        if count >= 0: Text {
+            text: count;
+            vertical-alignment: center;
+            font-size: 12px;
+            color: t.muted;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "ava-utils";
+    preferred-width: 1320px;
+    preferred-height: 820px;
+    default-font-family: "Atkinson Hyperlegible Next";
+
+    in property <Tokens> t;
+    in property <[CrateItem]> crates;
+    in property <[SideItem]> categories;
+    in property <[Swatch]> swatches;
+    in property <string> title-text: "Crates";
+    in property <string> cat;
+    in property <int> tab;
+    in property <int> total;
+    in property <int> running;
+    in property <int> stopped;
+    in property <int> palette;
+    in property <bool> dark;
+    in property <bool> sidebar-open: true;
+    in property <bool> settings-open;
+
+    in property <string> sel-name;
+    in property <string> sel-desc;
+    in property <string> sel-initial;
+    in property <string> sel-group;
+    in property <bool> sel-listener;
+    in property <int> sel-state;
+    in property <string> sel-takes;
+    in property <string> sel-gives;
+    in property <string> sel-uses;
+    in property <[Cmd]> sel-cmds;
+
+    callback toggle-sidebar();
+    callback toggle-settings();
+    callback pick-cat(string);
+    callback pick-tab(int);
+    callback query-changed(string);
+    callback select(string);
+    callback fav(string);
+    callback pick-palette(int);
+    callback set-dark(bool);
+
+    background: t.bg;
+    init => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+
+    // soft background glow
+    Rectangle {
+        x: -220px;
+        y: -260px;
+        width: 760px;
+        height: 760px;
+        background: @radial-gradient(circle, t.orb1.with-alpha(t.orb-alpha * 2.2) 0%, t.orb1.with-alpha(0) 72%);
+    }
+    Rectangle {
+        x: 760px;
+        y: -200px;
+        width: 700px;
+        height: 700px;
+        background: @radial-gradient(circle, t.orb2.with-alpha(t.orb-alpha * 2.2) 0%, t.orb2.with-alpha(0) 72%);
+    }
+    Rectangle {
+        x: 300px;
+        y: 420px;
+        width: 760px;
+        height: 760px;
+        background: @radial-gradient(circle, t.orb3.with-alpha(t.orb-alpha * 2.2) 0%, t.orb3.with-alpha(0) 72%);
+    }
+
+    // sidebar
+    sidebar := Rectangle {
+        x: sidebar-open ? 0px : -self.width - 1px;
+        animate x { duration: 240ms; easing: ease-out; }
+        y: 0;
+        width: 248px;
+        height: root.height;
+        background: t.surface.with-alpha(0.78);
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: t.border;
+        }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 2px;
+            HorizontalLayout {
+                padding-bottom: 12px;
+                Text {
+                    text: "ava-utils";
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: t.text;
+                    vertical-alignment: center;
+                }
+                Rectangle { }
+                IconButton {
+                    icon: "☰";
+                    t: t;
+                    clicked => { root.toggle-sidebar(); }
+                }
+            }
+            SideRow { label: "Crates"; active: true; t: t; clicked => { root.pick-cat("all"); } }
+            Text {
+                text: "CRATES";
+                font-size: 12px;
+                font-weight: 700;
+                color: t.muted;
+                height: 40px;
+                vertical-alignment: bottom;
+                x: 12px;
+            }
+            Rectangle { height: 4px; }
+            for c in categories: SideRow {
+                label: c.label;
+                count: c.count;
+                active: c.key == cat;
+                t: t;
+                clicked => { root.pick-cat(c.key); }
+            }
+            Rectangle { vertical-stretch: 1; }
+            Rectangle { height: 1px; background: t.border; }
+            HorizontalLayout {
+                padding-top: 12px;
+                spacing: 8px;
+                alignment: stretch;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 30px;
+                        height: 30px;
+                        border-radius: 15px;
+                        background: t.accent;
+                        Text { text: "A"; font-size: 14px; font-weight: 700; color: t.on-accent; }
+                    }
+                }
+                Text { text: "Ava"; font-size: 14px; color: t.text; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                IconButton { icon: "⚙"; t: t; clicked => { root.toggle-settings(); } }
+            }
+        }
+    }
+
+    if !sidebar-open: IconButton {
+        x: 12px;
+        y: 12px;
+        icon: "☰";
+        t: t;
+        clicked => { root.toggle-sidebar(); }
+    }
+
+    // crate list
+    list := Rectangle {
+        x: sidebar.x + sidebar.width;
+        width: root.width - self.x - detail.width;
+        height: root.height;
+        VerticalLayout {
+            padding-top: 24px;
+            padding-left: sidebar-open ? 24px : 60px;
+            padding-right: 24px;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: title-text;
+                    font-size: 30px;
+                    font-weight: 700;
+                    color: t.text;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Chip { label: total + " crates"; t: t; y: 4px; }
+                Chip { label: running + " running"; t: t; y: 4px; }
+                Chip { label: stopped + " stopped"; t: t; y: 4px; }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Segmented {
+                    labels: ["All", "Running", "Stopped"];
+                    active: tab;
+                    t: t;
+                    picked(i) => { root.pick-tab(i); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: 240px;
+                    height: 36px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: search.has-focus ? t.accent : t.border;
+                    background: t.surface.with-alpha(0.7);
+                    animate border-color { duration: 150ms; }
+                    Text {
+                        x: 12px;
+                        text: "Search crates";
+                        color: t.muted;
+                        font-size: 14px;
+                        visible: search.text == "";
+                    }
+                    search := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        font-size: 14px;
+                        color: t.text;
+                        vertical-alignment: center;
+                        selection-background-color: t.accent.with-alpha(0.3);
+                        edited => { root.query-changed(self.text); }
+                    }
+                }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for c in crates: Rectangle {
+                    height: 67px;
+                    row := Rectangle {
+                        y: 2px;
+                        height: 63px;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: c.name == sel-name ? t.accent.with-alpha(0.45) : transparent;
+                        background: c.name == sel-name ? t.surface : rta.has-hover ? t.surface.with-alpha(0.85) : transparent;
+                        drop-shadow-blur: c.name == sel-name ? 6px : 0px;
+                        drop-shadow-color: #00000024;
+                        animate background, border-color { duration: 150ms; }
+                        rta := TouchArea {
+                            clicked => { root.select(c.name); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            alignment: stretch;
+                            Tile { letter: c.initial; size: 38px; t: t; y: (63px - 38px) / 2; }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Text { text: c.name; font-size: 16px; font-weight: 700; color: t.text; }
+                                    Dot { state: c.state; t: t; y: 7px; }
+                                }
+                                Text { text: c.desc; font-size: 14px; color: t.muted; overflow: elide; }
+                            }
+                            Text {
+                                text: c.state == 0 ? "Running" : c.state == 2 ? "Starting" : "Stopped";
+                                font-size: 12px;
+                                color: t.muted;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                width: 28px;
+                                Text {
+                                    text: c.fav ? "★" : "☆";
+                                    font-size: 18px;
+                                    color: c.fav ? t.accent : t.border-strong;
+                                }
+                                TouchArea {
+                                    clicked => { root.fav(c.name); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // details
+    detail := Rectangle {
+        x: root.width - self.width;
+        width: 400px;
+        height: root.height;
+        background: t.surface.with-alpha(0.55);
+        Rectangle { x: 0; width: 1px; background: t.border; }
+        Flickable {
+            viewport-height: dl.preferred-height;
+            dl := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 16px;
+                    alignment: start;
+                    Tile { letter: sel-initial; size: 64px; t: t; }
+                    VerticalLayout {
+                        spacing: 4px;
+                        alignment: center;
+                        Text { text: sel-name; font-size: 22px; font-weight: 700; color: t.text; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Chip { label: sel-group; t: t; }
+                            Chip { label: sel-listener ? "listener" : "on request"; t: t; }
+                        }
+                    }
+                }
+                Rectangle {
+                    border-radius: 14px;
+                    border-width: 1px;
+                    border-color: t.border;
+                    background: t.surface.with-alpha(0.9);
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 8px;
+                        Dot { state: sel-state; t: t; y: (parent.height - self.height) / 2; }
+                        Text {
+                            text: sel-state == 0 ? "Running: waiting for jobs" : sel-state == 2 ? "Starting" : "Stopped: starts when a job needs it";
+                            font-size: 14px;
+                            color: t.text;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if sel-takes != "": Text { text: "Takes"; font-size: 14px; font-weight: 700; color: t.text; }
+                if sel-takes != "": Text { text: sel-takes; font-size: 14px; color: t.muted; wrap: word-wrap; }
+                if sel-gives != "": Text { text: "Gives"; font-size: 14px; font-weight: 700; color: t.text; }
+                if sel-gives != "": Text { text: sel-gives; font-size: 14px; color: t.muted; wrap: word-wrap; }
+                if sel-uses != "": Text { text: "Uses"; font-size: 14px; font-weight: 700; color: t.text; }
+                if sel-uses != "": Text { text: sel-uses; font-size: 14px; color: t.muted; wrap: word-wrap; }
+                if sel-cmds.length > 0: Text { text: "Commands"; font-size: 14px; font-weight: 700; color: t.text; }
+                VerticalLayout {
+                    for cmd in sel-cmds: VerticalLayout {
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 2px;
+                        Text { text: cmd.line; font-family: "monospace"; font-size: 14px; color: t.link; }
+                        Text { text: cmd.help; font-size: 12px; color: t.muted; wrap: word-wrap; }
+                        Rectangle { height: 1px; background: t.border; }
+                    }
+                }
+            }
+        }
+    }
+
+    // settings
+    if settings-open: Rectangle {
+        background: #00000040;
+        TouchArea { clicked => { root.toggle-settings(); } }
+    }
+    settings := Rectangle {
+        x: settings-open ? root.width - self.width : root.width + 20px;
+        animate x { duration: 260ms; easing: ease-out; }
+        width: 340px;
+        height: root.height;
+        background: t.surface;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000040;
+        Rectangle { x: 0; width: 1px; background: t.border; }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            alignment: start;
+            HorizontalLayout {
+                Text { text: "Settings"; font-size: 22px; font-weight: 700; color: t.text; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                IconButton { icon: "✕"; t: t; clicked => { root.toggle-settings(); } }
+            }
+            Text { text: "Theme"; font-size: 14px; font-weight: 700; color: t.muted; }
+            for s[i] in swatches: Rectangle {
+                height: 44px;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: i == palette ? t.accent : t.border;
+                background: sta.has-hover ? t.accent.with-alpha(0.08) : transparent;
+                animate background, border-color { duration: 150ms; }
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 3px;
+                        Rectangle { width: 16px; border-radius: 5px; background: s.bg; border-width: 1px; border-color: s.border; }
+                        Rectangle { width: 16px; border-radius: 5px; background: s.accent; }
+                        Rectangle { width: 16px; border-radius: 5px; background: s.orb; }
+                    }
+                    Text { text: s.name; font-size: 14px; color: t.text; vertical-alignment: center; }
+                }
+                sta := TouchArea { clicked => { root.pick-palette(i); } }
+            }
+            Text { text: "Mode"; font-size: 14px; font-weight: 700; color: t.muted; }
+            Segmented {
+                labels: ["Light", "Dark"];
+                active: dark ? 1 : 0;
+                t: t;
+                seg-width: 70px;
+                picked(i) => { root.set-dark(i == 1); }
+            }
+            Text { text: "About"; font-size: 14px; font-weight: 700; color: t.muted; }
+            Rectangle {
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: t.border;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 4px;
+                    Text { text: "ava-utils"; font-size: 16px; font-weight: 700; color: t.text; x: 10px; }
+                    Text { text: "Made in Rust"; font-size: 13px; color: t.muted; x: 10px; }
+                    Rectangle { height: 4px; }
+                    LinkRow { label: "github.com/Avaa2499/ava-utils"; url: "https://github.com/Avaa2499/ava-utils"; t: t; }
+                    LinkRow { label: "butterflytech.uk"; url: "https://butterflytech.uk"; t: t; }
+                    AboutSlint { height: 96px; }
+                }
+            }
+        }
+    }
+}

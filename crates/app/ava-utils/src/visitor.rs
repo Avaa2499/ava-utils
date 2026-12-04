@@ -71,15 +71,7 @@ pub fn run(
     let name = job.adapter.name();
     let paths = CratePaths::new(install, name)?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let spawn = || {
-        Command::new(&exe)
-            .args(["__serve", name])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-    };
+    let spawn = || spawn_crate(&exe, name);
     let silent = manifest_listener(job.adapter.manifest()) && job.adapter.over_time(&job.command);
     ensure_running(&paths, &spawn)?;
     send_job_restarting(
@@ -93,6 +85,24 @@ pub fn run(
         on_warning,
     )
     .map(Outcome::Replied)
+}
+
+/// Start the crate if it isn't running, with the two locks. Sends no job.
+pub fn start(install: &Path, adapter: &dyn CrateAdapter) -> Result<(), String> {
+    let name = adapter.name();
+    let paths = CratePaths::new(install, name)?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    ensure_running(&paths, &|| spawn_crate(&exe, name)).map(|_| ())
+}
+
+fn spawn_crate(exe: &Path, name: &str) -> std::io::Result<std::process::Child> {
+    Command::new(exe)
+        .args(["__serve", name])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
 }
 
 fn job_id() -> Result<String, String> {

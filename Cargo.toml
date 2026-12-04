@@ -4,6 +4,7 @@ members = [
     "crates/lib/au-core",
     "crates/lib/cards",
     "crates/app/ava-utils",
+    "crates/app/gui",
     "crates/files/compression",
     "crates/files/bulk-renamer",
     "crates/files/disk-usage",
@@ -57,3 +58,4 @@ license-file = "LICENSE"
 [workspace.dependencies]
 au-core = { path = "crates/lib/au-core" }
 cards = { path = "crates/lib/cards" }
+gui = { path = "crates/app/gui" }
