@@ -16,6 +16,7 @@ mod file_watcher_adapter;
 mod firmware_lister_adapter;
 mod git_reader_adapter;
 mod log_reader_adapter;
+mod mail_parser_adapter;
 mod network_sensor_adapter;
 mod notes_adapter;
 mod package_lister_adapter;
@@ -64,6 +65,7 @@ static WEATHER_FETCHER: weather_fetcher_adapter::WeatherFetcher =
 static WEB_SEARCHER: web_searcher_adapter::WebSearcher = web_searcher_adapter::WebSearcher;
 static NETWORK_SENSOR: network_sensor_adapter::NetworkSensor =
     network_sensor_adapter::NetworkSensor;
+static MAIL_PARSER: mail_parser_adapter::MailParser = mail_parser_adapter::MailParser;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
 static SYNCER: syncer_adapter::Syncer = syncer_adapter::Syncer;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
@@ -86,6 +88,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &DRIVE_HEALTH_READER,
     &FIRMWARE_LISTER,
     &LOG_READER,
+    &MAIL_PARSER,
     &PACKAGE_LISTER,
     &PROCESS_LISTER,
     &SYSTEM_SENSOR,

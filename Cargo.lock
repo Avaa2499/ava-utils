@@ -61,6 +61,7 @@ dependencies = [
  "git-reader",
  "jiff",
  "log-reader",
+ "mail-parser",
  "network-sensor",
  "notes",
  "package-lister",
@@ -1641,6 +1642,7 @@ dependencies = [
  "html2text",
  "jiff",
  "mailparse",
+ "serde",
 ]
 
 [[package]]

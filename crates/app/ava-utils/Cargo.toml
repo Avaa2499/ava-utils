@@ -25,6 +25,7 @@ firmware-lister = { path = "../../system/firmware-lister" }
 git-reader = { path = "../../files/git-reader" }
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 log-reader = { path = "../../system/log-reader" }
+mail-parser = { path = "../../mail/mail-parser" }
 network-sensor = { path = "../../network/network-sensor" }
 notes = { path = "../../planning/notes" }
 package-lister = { path = "../../system/package-lister" }

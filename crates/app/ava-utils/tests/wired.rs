@@ -156,7 +156,7 @@ impl Drop for Home {
     fn drop(&mut self) {
         let pid = fs::read_to_string(self.dir.join(self.krate).join("run/pid"));
         if let Ok(pid) = pid {
-            let _ = Command::new("kill").arg(pid.trim()).status();
+            let _ = Command::new("kill").args(["-9", pid.trim()]).status();
         }
         let _ = fs::remove_dir_all(&self.dir);
     }
@@ -839,4 +839,20 @@ fn syncer_add_folder_against_a_fake_syncthing() {
     assert!(home.dir.join("syncer/jobs").is_dir());
     let log = fs::read_to_string(home.dir.join("syncer/logs/syncer.log")).unwrap_or_default();
     assert!(!log.contains("wired-test-key"));
+}
+
+#[test]
+fn mail_parser_parse() {
+    let home = Home::new("mail-parser", "[mail-parser]\n");
+    let path = home.dir.join("message.eml");
+    let message = b"From: Ava <ava@example.test>\r\nTo: Reader <reader@example.test>\r\n\
+Subject: Sample\r\nContent-Type: text/html\r\n\r\n<p>Hello &amp; goodbye.</p>";
+    fs::write(&path, message).unwrap();
+
+    let reply = home.ok(&["mail-parser", "parse", path.to_str().unwrap()]);
+    assert_eq!(reply["sender"][0]["address"], "ava@example.test");
+    assert_eq!(reply["recipients"][0]["address"], "reader@example.test");
+    assert_eq!(reply["subject"], "Sample");
+    assert_eq!(reply["body"].as_str().unwrap().trim(), "Hello & goodbye.");
+    assert_eq!(fs::read(path).unwrap(), message);
 }

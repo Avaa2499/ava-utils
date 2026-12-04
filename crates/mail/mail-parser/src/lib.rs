@@ -6,16 +6,17 @@ use std::time::{Duration, SystemTime};
 
 use au_core::{Ctx, Level};
 use mailparse::{DispositionType, MailAddr, MailHeaderMap, ParsedMail};
+use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     Parse { source: Source },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Source {
     Bytes(Vec<u8>),
     File(PathBuf),
@@ -23,7 +24,7 @@ pub enum Source {
 
 /// All fields derived from the message, including names and warnings, are data.
 /// A filename is only a label. It must not be used directly as a path.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub sender: Vec<Address>,
     pub recipients: Vec<Address>,
@@ -36,13 +37,13 @@ pub struct Response {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Address {
     pub name: Option<String>,
     pub address: String,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {
     pub filename: Option<String>,
     pub media_type: String,

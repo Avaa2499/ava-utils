@@ -48,7 +48,7 @@ impl Drop for Home {
         let pid = self.file("run/pid");
         if !pid.trim().is_empty() {
             let _ = Command::new("kill")
-                .arg(pid.trim())
+                .args(["-9", pid.trim()])
                 .stderr(Stdio::null())
                 .status();
         }

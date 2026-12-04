@@ -10,3 +10,4 @@ au-core.workspace = true
 html2text = "0.17"
 jiff = { version = "1.1", default-features = false, features = ["std"] }
 mailparse = "0.19"
+serde = { version = "1", features = ["derive"] }
