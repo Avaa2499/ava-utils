@@ -517,6 +517,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "document-converter"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "downloader"
 version = "0.1.0"
 dependencies = [
