@@ -1,0 +1,16 @@
+name = "metadata-probe"
+description = "file → real type (from its first bytes), technical facts (length, codec, resolution), photo info (date taken, camera, gps), embedded tags (title, artist, album)"
+uses = ["file-finder", "file-watcher", "downloader", "camera-capture"]
+takes = ["file"]
+gives = ["file type", "technical facts", "photo info", "embedded tags", "problems"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "probe"
+help = "Read file headers: probe [--only-problems] <file>... (use -- before a path that starts with -)"
+
+[[settings]]
+name = "exiftool_path"
+default = "exiftool"
+help = "Path or command name of ExifTool, used to read local file headers"
