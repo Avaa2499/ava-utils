@@ -6,6 +6,7 @@ mod audio_control_adapter;
 mod barcode_reader_adapter;
 mod bulk_renamer_adapter;
 mod calendar_adapter;
+mod camera_capture_adapter;
 mod clipboard_adapter;
 mod clock_adapter;
 mod compression_adapter;
@@ -60,6 +61,8 @@ static BARCODE_READER: barcode_reader_adapter::BarcodeReader =
     barcode_reader_adapter::BarcodeReader;
 static BULK_RENAMER: bulk_renamer_adapter::BulkRenamer = bulk_renamer_adapter::BulkRenamer;
 static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
+static CAMERA_CAPTURE: camera_capture_adapter::CameraCapture =
+    camera_capture_adapter::CameraCapture;
 static COMPRESSION: compression_adapter::Compression = compression_adapter::Compression;
 static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
@@ -116,6 +119,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &BARCODE_READER,
     &BULK_RENAMER,
     &CALENDAR,
+    &CAMERA_CAPTURE,
     &COMPRESSION,
     &CONTACTS,
     &DISK_USAGE,

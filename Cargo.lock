@@ -534,6 +534,7 @@ dependencies = [
  "barcode-reader",
  "bulk-renamer",
  "calendar",
+ "camera-capture",
  "clipboard",
  "clock",
  "compression",
