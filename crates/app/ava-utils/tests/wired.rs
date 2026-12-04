@@ -1036,3 +1036,31 @@ fn compression_packs_lists_and_unpacks_local_files() {
     assert_eq!(fs::read(folder.join("input.txt")).unwrap(), b"hello");
     assert_eq!(fs::read(file).unwrap(), b"hello");
 }
+
+#[test]
+fn file_mover_trashes_a_file() {
+    let home = Home::new("file-mover", "");
+    let trash = home.dir.join("trash");
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[file-mover]\ntrash_folder = {:?}\njob_memory_days = \"7\"\n",
+            trash.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let input = home.dir.join("input.txt");
+    fs::write(&input, b"selected file").unwrap();
+
+    let reply = home.ok(&["file-mover", "trash", input.to_str().unwrap()]);
+    let trashed = trash.join("files/input.txt");
+    assert_eq!(reply["operations"][0]["action"], "Trash");
+    assert_eq!(
+        reply["operations"][0]["destination"],
+        trashed.to_str().unwrap()
+    );
+    assert!(reply["skipped"].as_array().unwrap().is_empty());
+    assert_eq!(fs::read(trashed).unwrap(), b"selected file");
+    assert!(trash.join("info/input.txt.trashinfo").is_file());
+    assert!(!input.exists());
+}

@@ -13,6 +13,7 @@ mod disk_usage_adapter;
 mod downloader_adapter;
 mod drive_health_reader_adapter;
 mod file_finder_adapter;
+mod file_mover_adapter;
 mod file_watcher_adapter;
 mod firmware_lister_adapter;
 mod git_reader_adapter;
@@ -36,7 +37,7 @@ mod weather_fetcher_adapter;
 mod web_searcher_adapter;
 
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 
@@ -50,6 +51,7 @@ static COMPRESSION: compression_adapter::Compression = compression_adapter::Comp
 static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
+static FILE_MOVER: file_mover_adapter::FileMover = file_mover_adapter::FileMover;
 static GIT_READER: git_reader_adapter::GitReader = git_reader_adapter::GitReader;
 static HASHER: hasher_adapter::Hasher = hasher_adapter::Hasher;
 static METADATA_PROBE: metadata_probe_adapter::MetadataProbe =
@@ -92,6 +94,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &CONTACTS,
     &DISK_USAGE,
     &FILE_FINDER,
+    &FILE_MOVER,
     &GIT_READER,
     &HASHER,
     &METADATA_PROBE,
@@ -182,6 +185,14 @@ fn visit(name: &str, rest: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+
+    if name == "file-mover"
+        && rest.first().is_some_and(|command| command == "delete")
+        && !io::stdin().is_terminal()
+    {
+        eprintln!("file-mover delete requires approval at a terminal");
+        return ExitCode::FAILURE;
+    }
 
     println!("crate:     {name}");
     println!("command:   {}", rest.first().map_or("", String::as_str));

@@ -1,0 +1,33 @@
+name = "file-mover"
+description = "files + action (copy, move, trash, delete) + destination → done; covers backups, importing from a new drive, emptying old trash"
+uses = ["file-finder", "usb-watcher", "trash-lister"]
+takes = ["files", "action", "destination"]
+gives = ["done", "file operations", "skipped files"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "copy"
+help = "Copy files into a directory: copy [--keep-both] <directory> <file>..."
+
+[[commands]]
+name = "move"
+help = "Move files into a directory: move [--keep-both] <directory> <file>..."
+
+[[commands]]
+name = "trash"
+help = "Send files to the trash: trash <file>..."
+
+[[commands]]
+name = "delete"
+help = "Permanently delete selected trash files after user approval: delete --confirm <file>..."
+
+[[settings]]
+name = "trash_folder"
+default = "auto"
+help = "Home trash root (auto uses XDG_DATA_HOME or HOME), or an absolute path to a trash root with files and info folders"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep completed job replies"
