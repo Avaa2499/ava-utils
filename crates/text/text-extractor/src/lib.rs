@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime};
 
 mod archive;
 mod markup;
+#[cfg(test)]
+mod tests;
 mod tools;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
