@@ -7,6 +7,9 @@ use std::time::{Duration, SystemTime};
 use au_core::{Ctx, Level};
 use mailparse::{DispositionType, MailAddr, MailHeaderMap, ParsedMail};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
     Parse { source: Source },
