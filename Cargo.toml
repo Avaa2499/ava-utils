@@ -23,6 +23,7 @@ members = [
     "crates/media/loudness-meter",
     "crates/media/player",
     "crates/media/media-converter",
+    "crates/media/scene-splitter",
     "crates/network/downloader",
     "crates/network/network-sensor",
     "crates/network/weather-fetcher",

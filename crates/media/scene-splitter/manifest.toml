@@ -1,0 +1,21 @@
+name = "scene-splitter"
+description = "video → scene start times"
+uses = ["file-finder"]
+takes = ["video"]
+gives = ["scene start times"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "detect"
+help = "Find scene starts in milliseconds from the first video frame: detect <video>"
+
+[[settings]]
+name = "ffmpeg"
+default = "ffmpeg"
+help = "FFmpeg executable name on PATH or executable path"
+
+[[settings]]
+name = "threshold"
+default = "0.3"
+help = "A frame starts a new scene when its scene score exceeds this number, from 0 to 1"

@@ -44,6 +44,7 @@ process-lister = { path = "../../system/process-lister" }
 process-watchdog = { path = "../../system/process-watchdog" }
 recent-files = { path = "../../files/recent-files" }
 rpassword = "7"
+scene-splitter = { path = "../../media/scene-splitter" }
 serde_json = "1"
 syncer = { path = "../../files/syncer" }
 system-sensor = { path = "../../system/system-sensor" }

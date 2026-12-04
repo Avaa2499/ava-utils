@@ -1381,3 +1381,37 @@ fn barcode_reader_returns_qr_contents_through_the_registered_command() {
     );
     assert_eq!(fs::read(image).unwrap(), bytes);
 }
+
+#[test]
+fn scene_splitter_reports_cuts_from_local_video() {
+    let home = Home::new("scene-splitter", "");
+    let tool = home.dir.join("ffmpeg");
+    write_script(
+        &tool,
+        r#"#!/bin/sh
+set -eu
+test "${9##*/}" = "clip.mkv"
+test -f "$9"
+printf '%s\n' 'frame:0 pts:0 pts_time:0' 'lavfi.scene_score=0' \
+    'frame:1 pts:500 pts_time:0.5' 'lavfi.scene_score=0.4' \
+    'frame:2 pts:1234 pts_time:1.234' 'lavfi.scene_score=0.8'
+"#,
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[scene-splitter]\nffmpeg = {:?}\nthreshold = \"0.5\"\n",
+            tool.to_str().unwrap(),
+        ),
+    )
+    .unwrap();
+    let video = home.dir.join("clip.mkv");
+    fs::write(&video, "original video").unwrap();
+
+    let reply = home.ok(&["scene-splitter", "detect", video.to_str().unwrap()]);
+    assert_eq!(
+        reply,
+        serde_json::json!({"scene_starts_ms": [0, 1234], "warnings": [], "stopped": false}),
+    );
+    assert_eq!(fs::read_to_string(video).unwrap(), "original video");
+}
