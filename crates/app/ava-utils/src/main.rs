@@ -25,6 +25,7 @@ mod metadata_probe_adapter;
 mod network_sensor_adapter;
 mod notes_adapter;
 mod package_lister_adapter;
+mod player_adapter;
 mod process_lister_adapter;
 mod process_watchdog_adapter;
 mod recent_files_adapter;
@@ -83,6 +84,7 @@ static NETWORK_SENSOR: network_sensor_adapter::NetworkSensor =
     network_sensor_adapter::NetworkSensor;
 static MAIL_PARSER: mail_parser_adapter::MailParser = mail_parser_adapter::MailParser;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
+static PLAYER: player_adapter::Player = player_adapter::Player;
 static SYNCER: syncer_adapter::Syncer = syncer_adapter::Syncer;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
@@ -103,6 +105,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &HASHER,
     &METADATA_PROBE,
     &NOTES,
+    &PLAYER,
     &NETWORK_SENSOR,
     &WEB_SEARCHER,
     &WEATHER_FETCHER,

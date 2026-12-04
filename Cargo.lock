@@ -76,6 +76,7 @@ dependencies = [
  "network-sensor",
  "notes",
  "package-lister",
+ "player",
  "process-lister",
  "process-watchdog",
  "recent-files",

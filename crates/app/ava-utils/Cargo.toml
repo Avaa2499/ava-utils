@@ -34,6 +34,7 @@ mail-parser = { path = "../../mail/mail-parser" }
 network-sensor = { path = "../../network/network-sensor" }
 notes = { path = "../../planning/notes" }
 package-lister = { path = "../../system/package-lister" }
+player = { path = "../../media/player" }
 process-lister = { path = "../../system/process-lister" }
 process-watchdog = { path = "../../system/process-watchdog" }
 recent-files = { path = "../../files/recent-files" }
