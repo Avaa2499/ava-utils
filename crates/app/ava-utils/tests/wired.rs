@@ -1290,3 +1290,21 @@ printf 'new image' > "$arg"
     assert_eq!(fs::read(output).unwrap(), b"new image");
     assert_eq!(fs::read(input).unwrap(), b"original image");
 }
+
+#[test]
+fn barcode_reader_returns_qr_contents_through_the_registered_command() {
+    let home = Home::new("barcode-reader", "[barcode-reader]\n");
+    let image = home.dir.join("qr.png");
+    let bytes = include_bytes!("../../../images/barcode-reader/src/fixtures/qr.png");
+    fs::write(&image, bytes).unwrap();
+
+    let reply = home.ok(&["barcode-reader", "read", image.to_str().unwrap()]);
+    assert_eq!(
+        reply,
+        serde_json::json!({
+            "codes": [{"format": "qrcode", "text": "https://example.invalid/"}],
+            "stopped": false
+        }),
+    );
+    assert_eq!(fs::read(image).unwrap(), bytes);
+}
