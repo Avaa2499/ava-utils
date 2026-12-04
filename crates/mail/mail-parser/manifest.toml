@@ -1,0 +1,11 @@
+name = "mail-parser"
+description = "raw message → sender, subject, body, attachments"
+uses = ["mail-fetcher"]
+takes = ["raw message"]
+gives = ["sender", "recipients", "cc", "bcc", "subject", "date_ms", "body", "attachments", "warnings"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "parse"
+help = "Split a raw email into its parts: parse <message-file>"
