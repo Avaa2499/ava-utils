@@ -196,3 +196,29 @@ fn finish(jobs: &Path, record: Pending, ctx: &mut dyn Ctx<Response>) -> Result<R
     created(target, ctx);
     Ok(record.response)
 }
+
+#[cfg(test)]
+pub(super) fn simulate_crash(data: &Path, published: bool) -> Response {
+    let jobs = data.join("jobs");
+    let output = data.join("output");
+    fs::create_dir_all(&jobs).unwrap();
+    fs::create_dir_all(&output).unwrap();
+    let staged = output.join(".recovered.pdf.tmp-crash");
+    fs::write(&staged, b"converted").unwrap();
+    let identity = Identity::at(&staged).unwrap().unwrap();
+    let destination = output.join("recovered.pdf");
+    if published {
+        fs::rename(&staged, &destination).unwrap();
+    }
+    let record = Pending {
+        key: key("job-1").unwrap(),
+        staged,
+        identity,
+        response: Response {
+            path: destination,
+            bytes: 9,
+        },
+    };
+    fs::write(jobs.join(".pending"), serde_json::to_vec(&record).unwrap()).unwrap();
+    record.response
+}
