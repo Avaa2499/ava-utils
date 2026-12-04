@@ -23,6 +23,7 @@ mod network_sensor_adapter;
 mod notes_adapter;
 mod package_lister_adapter;
 mod process_lister_adapter;
+mod process_watchdog_adapter;
 mod recent_files_adapter;
 mod syncer_adapter;
 mod system_sensor_adapter;
@@ -53,6 +54,8 @@ static METADATA_PROBE: metadata_probe_adapter::MetadataProbe =
 static SYSTEM_SENSOR: system_sensor_adapter::SystemSensor = system_sensor_adapter::SystemSensor;
 static PROCESS_LISTER: process_lister_adapter::ProcessLister =
     process_lister_adapter::ProcessLister;
+static PROCESS_WATCHDOG: process_watchdog_adapter::ProcessWatchdog =
+    process_watchdog_adapter::ProcessWatchdog;
 static PACKAGE_LISTER: package_lister_adapter::PackageLister =
     package_lister_adapter::PackageLister;
 static LOG_READER: log_reader_adapter::LogReader = log_reader_adapter::LogReader;
@@ -98,6 +101,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &MAIL_PARSER,
     &PACKAGE_LISTER,
     &PROCESS_LISTER,
+    &PROCESS_WATCHDOG,
     &SYSTEM_SENSOR,
     &RECENT_FILES,
     &SYNCER,

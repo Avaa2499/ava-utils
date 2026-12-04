@@ -74,6 +74,7 @@ dependencies = [
  "notes",
  "package-lister",
  "process-lister",
+ "process-watchdog",
  "recent-files",
  "serde_json",
  "syncer",
