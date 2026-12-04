@@ -43,6 +43,7 @@ system-sensor = { path = "../../system/system-sensor" }
 text-extractor = { path = "../../text/text-extractor" }
 todo-list = { path = "../../planning/todo-list" }
 trash-lister = { path = "../../files/trash-lister" }
+update-checker = { path = "../../system/update-checker" }
 usb-watcher = { path = "../../system/usb-watcher" }
 weather-fetcher = { path = "../../network/weather-fetcher" }
 web-searcher = { path = "../../network/web-searcher" }

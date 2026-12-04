@@ -176,9 +176,9 @@ fn two_visitors_at_once_start_one_crate() {
 #[test]
 fn unknown_crate_and_bad_args_exit_2_with_help() {
     let home = Home::new("bad");
-    let output = home.run("y\n", &["nope", "x"]);
+    let output = home.run("", &["nope", "x"]);
     assert_eq!(output.status.code(), Some(2));
-    let output = home.run("y\n", &["notes", "create", "only-title"]);
+    let output = home.run("", &["notes", "create", "only-title"]);
     assert_eq!(output.status.code(), Some(2));
     let err = text(&output.stderr);
     assert!(err.contains("create: Save a new note"), "{err}");

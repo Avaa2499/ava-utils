@@ -35,6 +35,7 @@ members = [
     "crates/system/process-lister",
     "crates/system/process-watchdog",
     "crates/system/system-sensor",
+    "crates/system/update-checker",
     "crates/system/usb-watcher",
     "crates/text/text-extractor",
 ]

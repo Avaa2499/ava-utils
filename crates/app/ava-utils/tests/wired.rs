@@ -1095,3 +1095,46 @@ fn bulk_renamer_previews_applies_and_undoes_a_local_rename() {
     assert_eq!(fs::read_to_string(old).unwrap(), "keep me");
     assert!(!new.exists());
 }
+
+#[test]
+fn update_checker_check_with_fake_tools() {
+    let home = Home::new("update-checker", "");
+    write_script(
+        &home.dir.join("dnf"),
+        r#"#!/bin/sh
+case "$3" in
+repoquery) printf '%s\n' 'editor x86_64 2-1' ;;
+advisory) printf '%s\n' '[{"nevra":"editor-0:2-1.x86_64"}]' ;;
+*) exit 99 ;;
+esac
+"#,
+    );
+    write_script(
+        &home.dir.join("flatpak"),
+        r#"#!/bin/sh
+test "$1" = remote-ls && test "$3" = --updates || exit 99
+case "$2" in
+--user) printf 'app/org.example.Editor/x86_64/stable\t123456789abc\n' ;;
+--system) exit 0 ;;
+*) exit 99 ;;
+esac
+"#,
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[update-checker]\ndnf_path = \"{0}/dnf\"\nflatpak_path = \"{0}/flatpak\"\n",
+            home.dir.display()
+        ),
+    )
+    .unwrap();
+    let reply = home.ok(&["update-checker", "check"]);
+    assert_eq!(reply["rpms"][0]["name"], "editor", "{reply}");
+    assert_eq!(reply["rpms"][0]["evr"], "2-1");
+    assert_eq!(reply["rpms"][0]["security"], true);
+    assert_eq!(reply["flatpaks"][0]["installation"], "User");
+    assert_eq!(reply["flatpaks"][0]["commit"], "123456789abc");
+    assert_eq!(reply["flatpaks"][0]["security"], Value::Null);
+    assert_eq!(reply["unreadable"], serde_json::json!([]), "{reply}");
+    assert_eq!(reply["stopped"], false);
+}
