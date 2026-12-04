@@ -1,0 +1,76 @@
+name = "process-watchdog"
+description = "programs + readings → \"X crashed\" or \"X is using too much\""
+
+uses = ["process-lister", "system-sensor"]
+
+takes = ["running programs", "crash window", "expected programs"]
+gives = ["crashes", "usage per program", "programs using too much"]
+
+output = "one"
+
+listener = false
+
+[[commands]]
+name = "record"
+help = "Hand it one reading of running programs (as process-lister gives them) taken at a time: record <time> <file>"
+
+[[commands]]
+name = "usage"
+help = "Score each program over the rolling window and flag the ones over the threshold: usage [<time>]"
+
+[[commands]]
+name = "crashes"
+help = "Crashes seen by the system (kernel messages, core dumps, crate crash records, failed systemd units) since a time: crashes <since>"
+
+[[commands]]
+name = "expect"
+help = "Mark a program as expected to use a lot, so it is never flagged: expect <program>"
+
+[[commands]]
+name = "unexpect"
+help = "Remove the expected mark from a program: unexpect <program>"
+
+[[settings]]
+name = "window_hours"
+default = "24"
+help = "Length of the rolling usage window, in whole hours"
+
+[[settings]]
+name = "cpu_hours_threshold"
+default = "2"
+help = "A program is flagged when its CPU-hours over the window are above this"
+
+[[settings]]
+name = "memory_gb_hours_threshold"
+default = "48"
+help = "A program is flagged when its memory GB-hours (1 GB = 1,000,000,000 bytes) over the window are above this"
+
+[[settings]]
+name = "kernel_log"
+default = "/dev/kmsg"
+help = "The kernel's message buffer; read for segfaults, traps and out-of-memory kills"
+
+[[settings]]
+name = "boot_time_file"
+default = "/proc/stat"
+help = "File with the boot time (a btime line), to turn times since boot into Unix time"
+
+[[settings]]
+name = "coredump_dir"
+default = "/var/lib/systemd/coredump"
+help = "Folder where core dumps are kept, named core.<program>.<uid>.<boot id>.<pid>.<microseconds>"
+
+[[settings]]
+name = "crates_dir"
+default = ""
+help = "Folder with the crates' folders, read for their run/crashes files; empty means the install folder"
+
+[[settings]]
+name = "systemctl"
+default = "systemctl"
+help = "The systemctl program, a second source of failures; skipped when it is not found"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "How long a finished job is remembered, so a repeated job ID gets the same reply"
