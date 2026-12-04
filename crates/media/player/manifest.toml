@@ -1,0 +1,22 @@
+name = "player"
+description = "file + start time (+ subtitles or lyrics if handed) → sound and picture"
+uses = ["file-finder"]
+
+takes = ["file", "start time", "subtitles or synced lyrics"]
+gives = ["sound", "picture", "playback events"]
+output = "over-time"
+listener = false
+
+[[commands]]
+name = "play"
+help = "Play a local file: play <file> <start_ms> [--subtitles <file> | --lyrics <file>]"
+
+[[settings]]
+name = "libmpv_path"
+default = "libmpv.so.2"
+help = "The libmpv client library, as a system library name or absolute path"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep playback job replies"

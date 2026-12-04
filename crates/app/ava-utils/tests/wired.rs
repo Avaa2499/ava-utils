@@ -1172,3 +1172,75 @@ fn document_converter_splits_a_pdf_into_a_new_file() {
     assert_eq!(fs::read_to_string(output).unwrap(), "selected");
     assert_eq!(fs::read_to_string(input).unwrap(), "original");
 }
+
+#[test]
+fn player_reports_playback_activity_through_the_registered_command() {
+    let home = Home::new("player", "");
+    let library = home.dir.join("fake-mpv.so");
+    let source = home.dir.join("fake-mpv.c");
+    {
+        let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+        fs::write(
+            &source,
+            include_str!("../../../media/player/src/fake_mpv.c"),
+        )
+        .unwrap();
+        let result = Command::new("cc")
+            .env("CCACHE_DISABLE", "1")
+            .args(["-shared", "-fPIC", "-o"])
+            .arg(&library)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[player]\nlibmpv_path = {:?}\njob_memory_days = 1\n",
+            library.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let media = home.dir.join("media.mkv");
+    fs::write(&media, "timeline").unwrap();
+    let lyrics = home.dir.join("lyrics.lrc");
+    fs::write(&lyrics, "[00:01.00] words").unwrap();
+
+    let mut stream = home.stream(&[
+        "player",
+        "play",
+        media.to_str().unwrap(),
+        "1234",
+        "--lyrics",
+        lyrics.to_str().unwrap(),
+    ]);
+    for (action, position) in [
+        (serde_json::json!("Played"), 1234),
+        (serde_json::json!("Paused"), 1734),
+        (serde_json::json!("Played"), 1734),
+        (serde_json::json!({"Skipped": {"from_ms": 1734}}), 10125),
+    ] {
+        let event = stream.next_result(Duration::from_secs(10), || {});
+        assert_eq!(event["result"]["action"], action, "{event}");
+        assert_eq!(event["result"]["position_ms"], position);
+        assert_eq!(event["result"]["file"], media.to_str().unwrap());
+    }
+    let mut final_reply = String::new();
+    loop {
+        match stream.lines.recv_timeout(Duration::from_secs(10)) {
+            Ok(line) => final_reply.push_str(&line),
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(error) => panic!("player reply: {error}"),
+        }
+    }
+    assert!(stream.child.wait().unwrap().success());
+    let final_reply: Value = serde_json::from_str(&final_reply).unwrap();
+    assert_eq!(final_reply["action"], "Stopped");
+    assert_eq!(final_reply["position_ms"], 45125);
+    assert_eq!(final_reply["warnings"], serde_json::json!([]));
+}
