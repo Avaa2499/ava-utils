@@ -57,6 +57,7 @@ dependencies = [
  "calendar",
  "clipboard",
  "clock",
+ "compression",
  "contacts",
  "disk-usage",
  "downloader",

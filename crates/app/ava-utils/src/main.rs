@@ -6,6 +6,7 @@ mod audio_control_adapter;
 mod calendar_adapter;
 mod clipboard_adapter;
 mod clock_adapter;
+mod compression_adapter;
 mod contacts_adapter;
 mod crashtest_adapter;
 mod disk_usage_adapter;
@@ -43,6 +44,7 @@ use au_core::{CrateAdapter, command_help, manifest_listener};
 
 static AUDIO_CONTROL: audio_control_adapter::AudioControl = audio_control_adapter::AudioControl;
 static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
+static COMPRESSION: compression_adapter::Compression = compression_adapter::Compression;
 static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
@@ -80,6 +82,7 @@ static TODO_LIST: todo_list_adapter::TodoList = todo_list_adapter::TodoList;
 const CRATES: &[&dyn CrateAdapter] = &[
     &AUDIO_CONTROL,
     &CALENDAR,
+    &COMPRESSION,
     &CONTACTS,
     &DISK_USAGE,
     &FILE_FINDER,
