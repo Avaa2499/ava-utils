@@ -9,7 +9,7 @@
 ## Next
 
 - Runtime: flows, auto-eject, goodbye and stop commands, systemd as a second source, `au help` and tab completion, `au log`.
-- The GUI.
+- The GUI: [plan](gui.md).
 
 ## Open questions
 

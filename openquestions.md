@@ -65,3 +65,10 @@ Every question still waiting on Ava. Answer in any order; "(Recommended)" marks 
 1. Delete the 8 test core dumps from `ava-utils` that the system saved (`coredumpctl list ava-utils`)?
 2. Delete the 15 old worktrees from earlier agent runs (`.claude/worktrees/agent-*`) and their branches?
 3. Fix the flaky test `the_fifth_crash_in_ten_minutes_is_not_restarted` (`crates/app/ava-utils/tests/crash.rs:121`, failed once in 3 runs)? (Recommended: yes; no decision needed, just a go.)
+
+## 7. GUI (see [docs/gui.md](docs/gui.md); the plan assumes the Recommended answer for each)
+
+1. **How it's built:** into the one program as `au gui` (Recommended: architecture.md says every crate is built into one program file), or as its own program file (keeps `au` smaller)?
+2. **What it is:** a visitor like `au`, outside the tiers (Recommended: it uses every crate, so as a tiered crate it would sit above all of them), or a crate with a manifest and a tier, as "The GUI is its own crate" in architecture.md reads?
+3. **Where theme choices are saved:** a `[gui]` section in `config.toml`, written only by the GUI (Recommended: all settings live in `config.toml`), or a file in the GUI's own folder?
+4. **Command arguments, first version:** one text box with the usage as a hint (Recommended: works with today's manifests), or a field per argument (every manifest first has to describe its arguments)?
