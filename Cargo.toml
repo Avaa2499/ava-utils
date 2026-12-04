@@ -5,6 +5,7 @@ members = [
     "crates/lib/cards",
     "crates/app/ava-utils",
     "crates/files/compression",
+    "crates/files/bulk-renamer",
     "crates/files/disk-usage",
     "crates/files/file-finder",
     "crates/files/file-mover",

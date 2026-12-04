@@ -1,0 +1,25 @@
+name = "bulk-renamer"
+description = "files + pattern or new names → renamed files"
+
+uses = ["file-finder"]
+takes = ["files", "pattern", "new names", "batch ID"]
+gives = ["before and after names", "renamed files", "batch ID"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "preview"
+help = "Show before and after names: preview --pattern <pattern> <file>... or preview <file> <new name>... . Pattern fields: {name}, {stem}, {ext} (without the dot), {n} (starting at 1)"
+
+[[commands]]
+name = "apply"
+help = "Apply the reviewed before and after list: apply <file> <new name>..."
+
+[[commands]]
+name = "undo"
+help = "Reverse a batch: undo <batch ID>"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep completed job replies"

@@ -54,6 +54,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "audio-control",
+ "bulk-renamer",
  "calendar",
  "clipboard",
  "clock",
@@ -153,6 +154,16 @@ dependencies = [
  "memchr",
  "regex-automata",
  "serde_core",
+]
+
+[[package]]
+name = "bulk-renamer"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "rustix",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
