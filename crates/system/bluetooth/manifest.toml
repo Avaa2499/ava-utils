@@ -1,0 +1,22 @@
+name = "bluetooth"
+description = "nothing → paired and nearby devices, connected or not, battery level"
+
+uses = []
+takes = []
+gives = ["paired and nearby devices", "connection state", "battery level"]
+
+output = "over-time"
+listener = true
+
+[[commands]]
+name = "list"
+help = "List paired devices and nearby devices known to BlueZ"
+
+[[commands]]
+name = "watch"
+help = "Report Bluetooth connect and disconnect events until stopped"
+
+[[settings]]
+name = "bus_address"
+default = "unix:path=/run/dbus/system_bus_socket"
+help = "D-Bus address of the system bus that hosts BlueZ"
