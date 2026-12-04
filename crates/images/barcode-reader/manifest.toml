@@ -1,0 +1,12 @@
+name = "barcode-reader"
+description = "image → barcode or QR contents"
+uses = ["camera-capture", "screen-capturer"]
+takes = ["image"]
+gives = ["barcode or QR contents"]
+output = "one"
+listener = false
+max_job_time = 60
+
+[[commands]]
+name = "read"
+help = "Read barcodes and QR codes in an image: read <image>"
