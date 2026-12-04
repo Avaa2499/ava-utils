@@ -20,6 +20,7 @@ disk-usage = { path = "../../files/disk-usage" }
 downloader = { path = "../../network/downloader" }
 drive-health-reader = { path = "../../system/drive-health-reader" }
 file-finder = { path = "../../files/file-finder" }
+file-mover = { path = "../../files/file-mover" }
 file-watcher = { path = "../../files/file-watcher" }
 firmware-lister = { path = "../../system/firmware-lister" }
 git-reader = { path = "../../files/git-reader" }

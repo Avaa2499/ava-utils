@@ -62,6 +62,7 @@ dependencies = [
  "downloader",
  "drive-health-reader",
  "file-finder",
+ "file-mover",
  "file-watcher",
  "firmware-lister",
  "git-reader",
@@ -524,6 +525,19 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "serde",
+]
+
+[[package]]
+name = "file-mover"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "blake3",
+ "jiff",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

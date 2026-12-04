@@ -6,6 +6,7 @@ members = [
     "crates/app/ava-utils",
     "crates/files/disk-usage",
     "crates/files/file-finder",
+    "crates/files/file-mover",
     "crates/files/file-watcher",
     "crates/files/git-reader",
     "crates/files/hasher",
