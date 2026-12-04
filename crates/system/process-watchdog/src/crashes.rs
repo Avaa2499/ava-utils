@@ -228,6 +228,7 @@ fn crate_records(warn: &mut Warn, dir: Option<&Path>, out: &mut Vec<Crash>) {
     };
     let mut names: Vec<_> = entries
         .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
