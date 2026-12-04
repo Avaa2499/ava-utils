@@ -532,6 +532,7 @@ dependencies = [
  "au-core",
  "audio-control",
  "barcode-reader",
+ "bluetooth",
  "bulk-renamer",
  "calendar",
  "clipboard",
@@ -576,6 +577,7 @@ dependencies = [
  "usb-watcher",
  "weather-fetcher",
  "web-searcher",
+ "zbus",
 ]
 
 [[package]]

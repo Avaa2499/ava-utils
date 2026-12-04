@@ -14,6 +14,7 @@ au-core.workspace = true
 gui.workspace = true
 audio-control = { path = "../../media/audio-control" }
 barcode-reader = { path = "../../images/barcode-reader" }
+bluetooth = { path = "../../system/bluetooth" }
 bulk-renamer = { path = "../../files/bulk-renamer" }
 calendar = { path = "../../planning/calendar" }
 clipboard = { path = "../../system/clipboard" }
@@ -57,3 +58,6 @@ update-checker = { path = "../../system/update-checker" }
 usb-watcher = { path = "../../system/usb-watcher" }
 weather-fetcher = { path = "../../network/weather-fetcher" }
 web-searcher = { path = "../../network/web-searcher" }
+
+[dev-dependencies]
+zbus = "5"

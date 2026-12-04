@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+#[path = "../../../system/bluetooth/src/fake_bluez.rs"]
+mod fake_bluez;
+
 const BIN: &str = env!("CARGO_BIN_EXE_ava-utils");
 
 /// Held while a fake tool script is written and while any program is started, so no fork
@@ -164,6 +167,59 @@ impl Drop for Home {
         }
         let _ = fs::remove_dir_all(&self.dir);
     }
+}
+
+#[test]
+fn bluetooth_lists_devices_and_streams_connection_changes() {
+    let home = Home::new("bluetooth", "");
+    let fake = fake_bluez::Bluez::new(&home.dir, &SCRIPT_ACCESS);
+    fs::write(
+        home.dir.join("config.toml"),
+        format!("[bluetooth]\nbus_address = {:?}\n", fake.bus.address),
+    )
+    .unwrap();
+
+    let listed = home.ok(&["bluetooth", "list"]);
+    let headset = &listed["Listed"]["devices"][0];
+    assert_eq!(headset["name"], "Headset");
+    assert_eq!(headset["battery_percent"], 73);
+    assert_eq!(headset["connected"], true);
+    assert_eq!(fake.reads.load(Ordering::Relaxed), 1);
+
+    let stream = home.stream(&["bluetooth", "watch"]);
+    let log = home.dir.join("bluetooth/logs/bluetooth.log");
+    let mut sent = false;
+    let message = stream.next_result(Duration::from_secs(10), || {
+        if !sent
+            && fs::read_to_string(&log)
+                .is_ok_and(|text| text.contains("Watching BlueZ connection changes"))
+        {
+            fake.connected.store(false, Ordering::Relaxed);
+            fake.service
+                .emit_signal(
+                    None::<&str>,
+                    fake_bluez::DEVICE_PATH,
+                    "org.freedesktop.DBus.Properties",
+                    "PropertiesChanged",
+                    &(
+                        "org.bluez.Device1",
+                        std::collections::HashMap::from([(
+                            "Connected",
+                            zbus::zvariant::OwnedValue::from(false),
+                        )]),
+                        Vec::<String>::new(),
+                    ),
+                )
+                .unwrap();
+            sent = true;
+        }
+    });
+    home.visitor_goes_away(stream);
+    let device = &message["result"]["ConnectionChanged"];
+    assert_eq!(device["name"], "Headset");
+    assert_eq!(device["connected"], false);
+    assert_eq!(device["battery_percent"], 73);
+    assert_eq!(fake.reads.load(Ordering::Relaxed), 2);
 }
 
 #[test]
