@@ -501,6 +501,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "attachment-saver"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "au-core"
 version = "0.1.0"
 dependencies = [
