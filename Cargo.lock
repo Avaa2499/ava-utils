@@ -74,6 +74,7 @@ dependencies = [
  "notes",
  "package-lister",
  "process-lister",
+ "process-watchdog",
  "recent-files",
  "serde_json",
  "syncer",
@@ -1948,6 +1949,16 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "serde",
+]
+
+[[package]]
+name = "process-watchdog"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

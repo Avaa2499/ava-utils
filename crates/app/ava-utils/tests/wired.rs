@@ -913,3 +913,67 @@ Subject: Sample\r\nContent-Type: text/html\r\n\r\n<p>Hello &amp; goodbye.</p>";
     assert_eq!(reply["body"].as_str().unwrap().trim(), "Hello & goodbye.");
     assert_eq!(fs::read(path).unwrap(), message);
 }
+
+#[test]
+fn process_watchdog_scores_usage_and_reads_crashes_from_fakes() {
+    let home = Home::new("process-watchdog", "");
+    let dir = &home.dir;
+    let fakes = dir.join("fakes");
+    fs::create_dir_all(fakes.join("cores")).unwrap();
+    fs::write(fakes.join("stat"), "btime 1000\n").unwrap();
+    fs::write(
+        fakes.join("kmsg"),
+        "6,1,5000000,-;prog[123]: segfault at 0 ip 0 sp 0 error 4 in prog[1+1]\n",
+    )
+    .unwrap();
+    fs::write(fakes.join("cores/core.dumped.0.boot.9.2000000"), "").unwrap();
+    fs::create_dir_all(dir.join("clock/run")).unwrap();
+    fs::write(dir.join("clock/run/crashes"), "3000000\n").unwrap();
+    let config = format!(
+        "[process-watchdog]\nkernel_log = \"{0}/kmsg\"\nboot_time_file = \"{0}/stat\"\ncoredump_dir = \"{0}/cores\"\ncrates_dir = \"{1}\"\nsystemctl = \"{0}/no-systemctl\"\n",
+        fakes.display(),
+        dir.display()
+    );
+    fs::write(dir.join("config.toml"), config).unwrap();
+
+    let t0: u64 = 10 * 24 * 3_600_000;
+    let reading = |cpu: u64| {
+        format!(
+            r#"{{"processes":[{{"pid":1,"name":"hog","cpu_time_ms":{cpu},"resident_memory_bytes":0,"start_time_ms":{t0},"uid":0,"owner":null}}],"warnings":[]}}"#
+        )
+    };
+    let first = dir.join("first.json");
+    let second = dir.join("second.json");
+    fs::write(&first, reading(0)).unwrap();
+    fs::write(&second, reading(8_640_000)).unwrap();
+    let t1 = (t0 + 24 * 3_600_000).to_string();
+
+    let recorded = home.ok(&[
+        "process-watchdog",
+        "record",
+        &t0.to_string(),
+        first.to_str().unwrap(),
+    ]);
+    assert_eq!(recorded["Recorded"]["processes"], 1, "{recorded}");
+    home.ok(&["process-watchdog", "record", &t1, second.to_str().unwrap()]);
+    let usage = home.ok(&["process-watchdog", "usage", &t1]);
+    let hog = &usage["Usage"]["programs"][0];
+    assert_eq!(hog["name"], "hog", "{usage}");
+    assert_eq!(hog["flagged"], true);
+    assert!((hog["cpu_hours"].as_f64().unwrap() - 2.4).abs() < 1e-9);
+
+    let expected = home.ok(&["process-watchdog", "expect", "hog"]);
+    assert_eq!(expected["Expected"]["expected"], true);
+    let usage = home.ok(&["process-watchdog", "usage", &t1]);
+    assert_eq!(usage["Usage"]["programs"][0]["flagged"], false);
+
+    let found = home.ok(&["process-watchdog", "crashes", "0"]);
+    let names: Vec<_> = found["Crashes"]["crashes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["program"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["dumped", "prog", "clock"], "{found}");
+    assert!(found["Crashes"]["warnings"].as_array().unwrap().is_empty());
+}
