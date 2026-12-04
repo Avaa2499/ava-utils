@@ -10,6 +10,8 @@ use std::process::ExitStatus;
 use std::time::{Duration, SystemTime};
 
 mod engine;
+#[cfg(test)]
+mod tests;
 mod tsv;
 
 #[derive(Debug, Serialize, Deserialize)]
