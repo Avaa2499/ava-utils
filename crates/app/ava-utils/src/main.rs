@@ -26,6 +26,7 @@ mod process_lister_adapter;
 mod recent_files_adapter;
 mod syncer_adapter;
 mod system_sensor_adapter;
+mod text_extractor_adapter;
 mod todo_list_adapter;
 mod trash_lister_adapter;
 mod usb_watcher_adapter;
@@ -76,6 +77,8 @@ static SYNCER: syncer_adapter::Syncer = syncer_adapter::Syncer;
 static TRASH_LISTER: trash_lister_adapter::TrashLister = trash_lister_adapter::TrashLister;
 static RECENT_FILES: recent_files_adapter::RecentFiles = recent_files_adapter::RecentFiles;
 static TODO_LIST: todo_list_adapter::TodoList = todo_list_adapter::TodoList;
+static TEXT_EXTRACTOR: text_extractor_adapter::TextExtractor =
+    text_extractor_adapter::TextExtractor;
 
 const CRATES: &[&dyn CrateAdapter] = &[
     &AUDIO_CONTROL,
@@ -101,6 +104,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &SYSTEM_SENSOR,
     &RECENT_FILES,
     &SYNCER,
+    &TEXT_EXTRACTOR,
     &TODO_LIST,
     &TRASH_LISTER,
     &CLOCK,

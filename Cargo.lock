@@ -78,6 +78,7 @@ dependencies = [
  "serde_json",
  "syncer",
  "system-sensor",
+ "text-extractor",
  "todo-list",
  "trash-lister",
  "usb-watcher",
