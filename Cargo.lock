@@ -532,6 +532,7 @@ dependencies = [
  "au-core",
  "audio-control",
  "barcode-reader",
+ "bluetooth",
  "bulk-renamer",
  "calendar",
  "clipboard",
@@ -578,6 +579,7 @@ dependencies = [
  "usb-watcher",
  "weather-fetcher",
  "web-searcher",
+ "zbus",
 ]
 
 [[package]]
@@ -747,6 +749,18 @@ dependencies = [
  "futures-io",
  "futures-lite",
  "piper",
+]
+
+[[package]]
+name = "bluetooth"
+version = "0.1.0"
+dependencies = [
+ "async-io",
+ "au-core",
+ "futures-lite",
+ "serde",
+ "tempfile",
+ "zbus",
 ]
 
 [[package]]

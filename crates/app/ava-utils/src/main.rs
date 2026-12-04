@@ -4,6 +4,7 @@
 mod args;
 mod audio_control_adapter;
 mod barcode_reader_adapter;
+mod bluetooth_adapter;
 mod bulk_renamer_adapter;
 mod calendar_adapter;
 mod clipboard_adapter;
@@ -60,6 +61,7 @@ use visitor::{Outcome, PrepareError};
 static AUDIO_CONTROL: audio_control_adapter::AudioControl = audio_control_adapter::AudioControl;
 static BARCODE_READER: barcode_reader_adapter::BarcodeReader =
     barcode_reader_adapter::BarcodeReader;
+static BLUETOOTH: bluetooth_adapter::Bluetooth = bluetooth_adapter::Bluetooth;
 static BULK_RENAMER: bulk_renamer_adapter::BulkRenamer = bulk_renamer_adapter::BulkRenamer;
 static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
 static COMPRESSION: compression_adapter::Compression = compression_adapter::Compression;
@@ -120,6 +122,7 @@ static TEXT_EXTRACTOR: text_extractor_adapter::TextExtractor =
 const CRATES: &[&dyn CrateAdapter] = &[
     &AUDIO_CONTROL,
     &BARCODE_READER,
+    &BLUETOOTH,
     &BULK_RENAMER,
     &CALENDAR,
     &COMPRESSION,
