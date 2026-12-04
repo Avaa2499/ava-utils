@@ -2,6 +2,7 @@
 //! `__serve <crate>` that runs a crate as its own process.
 
 mod args;
+mod attachment_saver_adapter;
 mod audio_control_adapter;
 mod barcode_reader_adapter;
 mod bluetooth_adapter;
@@ -59,6 +60,8 @@ use au_core::locks::install_dir;
 use au_core::serve::{Reply, serve};
 use visitor::{Outcome, PrepareError};
 
+static ATTACHMENT_SAVER: attachment_saver_adapter::AttachmentSaver =
+    attachment_saver_adapter::AttachmentSaver;
 static AUDIO_CONTROL: audio_control_adapter::AudioControl = audio_control_adapter::AudioControl;
 static BARCODE_READER: barcode_reader_adapter::BarcodeReader =
     barcode_reader_adapter::BarcodeReader;
@@ -122,6 +125,7 @@ static TEXT_EXTRACTOR: text_extractor_adapter::TextExtractor =
     text_extractor_adapter::TextExtractor;
 
 const CRATES: &[&dyn CrateAdapter] = &[
+    &ATTACHMENT_SAVER,
     &AUDIO_CONTROL,
     &BARCODE_READER,
     &BLUETOOTH,
