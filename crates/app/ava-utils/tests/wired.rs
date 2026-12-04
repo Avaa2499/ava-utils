@@ -913,3 +913,34 @@ Subject: Sample\r\nContent-Type: text/html\r\n\r\n<p>Hello &amp; goodbye.</p>";
     assert_eq!(reply["body"].as_str().unwrap().trim(), "Hello & goodbye.");
     assert_eq!(fs::read(path).unwrap(), message);
 }
+
+#[test]
+fn bulk_renamer_previews_applies_and_undoes_a_local_rename() {
+    let home = Home::new("bulk-renamer", "[bulk-renamer]\njob_memory_days = 1\n");
+    let old = home.dir.join("old.txt");
+    let new = home.dir.join("1-old.txt");
+    fs::write(&old, "keep me").unwrap();
+    let old_arg = old.to_str().unwrap();
+    let preview = home.ok(&[
+        "bulk-renamer",
+        "preview",
+        "--pattern",
+        "{n}-{name}",
+        old_arg,
+    ]);
+    assert_eq!(preview["changes"][0]["from"], old_arg);
+    assert_eq!(preview["changes"][0]["to"], new.to_str().unwrap());
+    assert!(old.exists());
+    assert!(!new.exists());
+
+    let applied = home.ok(&["bulk-renamer", "apply", old_arg, "1-old.txt"]);
+    assert_eq!(applied["changes"], preview["changes"]);
+    assert!(!old.exists());
+    assert_eq!(fs::read_to_string(&new).unwrap(), "keep me");
+
+    let batch = applied["batch_id"].as_str().unwrap();
+    let undone = home.ok(&["bulk-renamer", "undo", batch]);
+    assert_eq!(undone["batch_id"], batch);
+    assert_eq!(fs::read_to_string(old).unwrap(), "keep me");
+    assert!(!new.exists());
+}

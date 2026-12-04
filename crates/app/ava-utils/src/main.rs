@@ -3,6 +3,7 @@
 
 mod args;
 mod audio_control_adapter;
+mod bulk_renamer_adapter;
 mod calendar_adapter;
 mod clipboard_adapter;
 mod clock_adapter;
@@ -42,6 +43,7 @@ use au_core::serve::{Reply, send_job_restarting, serve};
 use au_core::{CrateAdapter, command_help, manifest_listener};
 
 static AUDIO_CONTROL: audio_control_adapter::AudioControl = audio_control_adapter::AudioControl;
+static BULK_RENAMER: bulk_renamer_adapter::BulkRenamer = bulk_renamer_adapter::BulkRenamer;
 static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
 static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
@@ -79,6 +81,7 @@ static TODO_LIST: todo_list_adapter::TodoList = todo_list_adapter::TodoList;
 
 const CRATES: &[&dyn CrateAdapter] = &[
     &AUDIO_CONTROL,
+    &BULK_RENAMER,
     &CALENDAR,
     &CONTACTS,
     &DISK_USAGE,
