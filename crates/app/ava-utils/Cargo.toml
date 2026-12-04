@@ -20,6 +20,7 @@ compression = { path = "../../files/compression" }
 contacts = { path = "../../planning/contacts" }
 disk-usage = { path = "../../files/disk-usage" }
 downloader = { path = "../../network/downloader" }
+encrypter = { path = "../../files/encrypter" }
 drive-health-reader = { path = "../../system/drive-health-reader" }
 file-finder = { path = "../../files/file-finder" }
 file-mover = { path = "../../files/file-mover" }
@@ -37,6 +38,7 @@ package-lister = { path = "../../system/package-lister" }
 process-lister = { path = "../../system/process-lister" }
 process-watchdog = { path = "../../system/process-watchdog" }
 recent-files = { path = "../../files/recent-files" }
+rpassword = "7"
 serde_json = "1"
 syncer = { path = "../../files/syncer" }
 system-sensor = { path = "../../system/system-sensor" }

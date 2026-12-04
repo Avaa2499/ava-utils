@@ -13,6 +13,7 @@ mod crashtest_adapter;
 mod disk_usage_adapter;
 mod downloader_adapter;
 mod drive_health_reader_adapter;
+mod encrypter_adapter;
 mod file_finder_adapter;
 mod file_mover_adapter;
 mod file_watcher_adapter;
@@ -53,6 +54,7 @@ static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
 static COMPRESSION: compression_adapter::Compression = compression_adapter::Compression;
 static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
+static ENCRYPTER: encrypter_adapter::Encrypter = encrypter_adapter::Encrypter;
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
 static FILE_MOVER: file_mover_adapter::FileMover = file_mover_adapter::FileMover;
 static GIT_READER: git_reader_adapter::GitReader = git_reader_adapter::GitReader;
@@ -97,6 +99,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &COMPRESSION,
     &CONTACTS,
     &DISK_USAGE,
+    &ENCRYPTER,
     &FILE_FINDER,
     &FILE_MOVER,
     &GIT_READER,
