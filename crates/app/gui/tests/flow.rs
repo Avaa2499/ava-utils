@@ -19,7 +19,7 @@ impl Platform for Offscreen {
 }
 
 struct Fake {
-    config: std::path::PathBuf,
+    install: std::path::PathBuf,
     sent: Mutex<Vec<Vec<String>>>,
 }
 
@@ -65,8 +65,8 @@ impl gui::Backend for Fake {
         Ok(format!("{{\"saved\": {:?}}}", line[1]))
     }
 
-    fn config_path(&self) -> std::path::PathBuf {
-        self.config.clone()
+    fn install_dir(&self) -> std::path::PathBuf {
+        self.install.clone()
     }
 }
 
@@ -89,7 +89,7 @@ fn yes_flow_and_saved_choices() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let backend = Arc::new(Fake {
-        config: dir.join("config.toml"),
+        install: dir.clone(),
         sent: Mutex::default(),
     });
     let gui = gui::build(backend.clone()).unwrap();
@@ -146,6 +146,38 @@ fn yes_flow_and_saved_choices() {
     ui.invoke_stop_job();
     wait_until("the stop", || ui.get_job_state() == 4);
     assert!(!ui.get_job_running());
+
+    // Logs: every crate's lines merged, newest first, filtered by level and text.
+    let logs = dir.join("notes/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(
+        logs.join("notes.log"),
+        "2026-12-03 09:00:01 info notes: started\n2026-12-03 09:00:05 red notes: disk full\n",
+    )
+    .unwrap();
+    let logs = dir.join("file-watcher/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(
+        logs.join("file-watcher.log"),
+        "2026-12-03 09:00:03 yellow file-watcher: slow\n",
+    )
+    .unwrap();
+    ui.invoke_pick_page("logs".into());
+    assert_eq!(ui.get_page(), "logs");
+    let messages = |ui: &gui::AppWindow| -> Vec<String> {
+        use slint::Model;
+        ui.get_log_lines()
+            .iter()
+            .map(|l| l.message.to_string())
+            .collect()
+    };
+    assert_eq!(messages(ui), ["disk full", "slow", "started"]);
+    ui.invoke_pick_log_level(1);
+    assert_eq!(messages(ui), ["disk full", "slow"]);
+    ui.invoke_log_query_changed("WATCHER".into());
+    assert_eq!(messages(ui), ["slow"]);
+    ui.invoke_pick_cat("all".into());
+    assert_eq!(ui.get_page(), "crates");
 
     // Choices are saved to config.toml.
     ui.invoke_fav("notes".into());

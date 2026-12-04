@@ -53,10 +53,8 @@ impl gui::Backend for Fake {
         Err("not in this test".into())
     }
 
-    fn config_path(&self) -> std::path::PathBuf {
-        std::env::temp_dir()
-            .join(format!("au-gui-render-{}", std::process::id()))
-            .join("config.toml")
+    fn install_dir(&self) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("au-gui-render-{}", std::process::id()))
     }
 }
 

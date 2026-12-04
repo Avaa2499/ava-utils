@@ -4,6 +4,7 @@
 //! them. Closing the window never stops a crate.
 
 mod args;
+mod logs;
 mod palettes;
 mod settings;
 
@@ -43,8 +44,9 @@ pub trait Backend: Send + Sync + 'static {
         stop: &AtomicBool,
         on_line: &mut dyn FnMut(String),
     ) -> Result<String, String>;
-    /// The `config.toml` next to the program file.
-    fn config_path(&self) -> PathBuf;
+    /// The install folder: the folder of the program file, holding `config.toml` and one
+    /// folder per crate.
+    fn install_dir(&self) -> PathBuf;
 }
 
 /// What a job's thread has to tell the window.
@@ -66,6 +68,9 @@ struct Job {
     stop: Arc<AtomicBool>,
     shared: Arc<Mutex<JobShared>>,
 }
+
+/// How many of the newest log lines, across all crates, the Logs page keeps.
+const LOG_LINES_KEPT: usize = 5_000;
 
 /// The most of a job's output the window shows: the end of it.
 const OUTPUT_SHOWN: usize = 20_000;
@@ -214,6 +219,11 @@ struct State {
     run_error: String,
     pending: Option<Vec<String>>,
     job: Option<Job>,
+    page: String,
+    log_level: i32,
+    log_query: String,
+    log_reader: logs::Reader,
+    log_lines: Vec<logs::Line>,
 }
 
 impl State {
@@ -233,6 +243,12 @@ impl State {
             .unwrap_or(Status::Stopped)
     }
 
+    fn read_logs(&mut self) {
+        let names: Vec<String> = self.crates.iter().map(|c| c.name.clone()).collect();
+        let install = self.backend.install_dir();
+        self.log_lines = self.log_reader.newest(&install, &names, LOG_LINES_KEPT);
+    }
+
     fn save(&self) {
         let saved = settings::Saved {
             palette: PALETTES[self.palette].name.to_string(),
@@ -243,7 +259,8 @@ impl State {
                 f
             },
         };
-        if let Err(error) = settings::save(&self.backend.config_path(), &saved) {
+        if let Err(error) = settings::save(&self.backend.install_dir().join("config.toml"), &saved)
+        {
             eprintln!("gui: settings not saved: {error}");
         }
     }
@@ -439,6 +456,36 @@ fn refresh(ui: &AppWindow, s: &State) {
         );
     }
     refresh_job(ui, s);
+    refresh_logs(ui, s);
+}
+
+fn refresh_logs(ui: &AppWindow, s: &State) {
+    ui.set_page(s.page.as_str().into());
+    ui.set_log_level(s.log_level);
+    if s.page != "logs" {
+        return;
+    }
+    let query = s.log_query.to_lowercase();
+    let lines: Vec<LogItem> = s
+        .log_lines
+        .iter()
+        .rev()
+        .filter(|l| l.rank() >= s.log_level)
+        .filter(|l| {
+            query.is_empty() || l.name.contains(&query) || l.message.to_lowercase().contains(&query)
+        })
+        .map(|l| LogItem {
+            time: l.time.as_str().into(),
+            level: l.level.as_str().into(),
+            rank: l.rank(),
+            name: l.name.as_str().into(),
+            message: l.message.as_str().into(),
+        })
+        .collect();
+    ui.set_log_total(s.log_lines.len() as i32);
+    if let Some(m) = changed(ui.get_log_lines(), lines) {
+        ui.set_log_lines(m);
+    }
 }
 
 fn refresh_job(ui: &AppWindow, s: &State) {
@@ -511,7 +558,7 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
 
     let ui = AppWindow::new().map_err(|e| e.to_string())?;
     let selected = crates.first().map(|c| c.name.clone()).unwrap_or_default();
-    let saved = settings::load(&backend.config_path());
+    let saved = settings::load(&backend.install_dir().join("config.toml"));
     let palette = PALETTES
         .iter()
         .position(|p| p.name == saved.palette)
@@ -531,6 +578,11 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
         run_error: String::new(),
         pending: None,
         job: None,
+        page: "crates".into(),
+        log_level: 0,
+        log_query: String::new(),
+        log_reader: logs::Reader::default(),
+        log_lines: Vec::new(),
     }));
     state.borrow_mut().refresh_status();
     refresh(&ui, &state.borrow());
@@ -552,6 +604,7 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
     }
     on!(on_pick_cat, |s, key| {
         s.cat = key.to_string();
+        s.page = "crates".into();
     });
     on!(on_pick_tab, |s, tab| {
         s.tab = tab;
@@ -673,6 +726,18 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
         }
         s.save();
     });
+    on!(on_pick_page, |s, page| {
+        s.page = page.to_string();
+        if s.page == "logs" {
+            s.read_logs();
+        }
+    });
+    on!(on_pick_log_level, |s, level| {
+        s.log_level = level;
+    });
+    on!(on_log_query_changed, |s, query| {
+        s.log_query = query.to_string();
+    });
     on!(on_pick_palette, |s, i| {
         s.palette = (i as usize).min(PALETTES.len() - 1);
         s.save();
@@ -702,7 +767,12 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
         slint::TimerMode::Repeated,
         Duration::from_secs(2),
         move || {
-            ticking.borrow_mut().refresh_status();
+            let mut s = ticking.borrow_mut();
+            s.refresh_status();
+            if s.page == "logs" {
+                s.read_logs();
+            }
+            drop(s);
             if let Some(ui) = weak.upgrade() {
                 refresh(&ui, &ticking.borrow());
             }

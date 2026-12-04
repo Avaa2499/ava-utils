@@ -15,7 +15,7 @@ Each is in [openquestions.md](../openquestions.md) section 7. If Ava picks diffe
 
 ## Steps
 
-### 1. Share the visitor code (about 1 hour)
+### 1. Share the visitor code: done
 
 - Move `visit` and `send` out of `crates/app/ava-utils/src/main.rs` into a module both `au` and the GUI call.
 - The yes becomes a callback: the terminal asks `Run? [y/N]`, the GUI shows its "Run this?" card. Nothing is sent without it, as now.
@@ -23,7 +23,7 @@ Each is in [openquestions.md](../openquestions.md) section 7. If Ava picks diffe
 - Add a status check: running means the crate's alive lock is held. Read only, so it can't start anything.
 - Tests: the existing end-to-end tests still pass; new ones cover a refused yes (nothing sent) and the status check.
 
-### 2. The window (about 2–3 hours)
+### 2. The window: done
 
 - A library crate `crates/app/gui` with the Slint UI, started by `au gui`.
 - From the prototype: sidebar with ☰, categories, Favourites, the crate list, details on the right, Settings sliding in with themes, Light/Dark and About (Slint badge, "Made in Rust", links to the repository and butterflytech.uk).
@@ -31,18 +31,21 @@ Each is in [openquestions.md](../openquestions.md) section 7. If Ava picks diffe
 - On open, it starts every crate that isn't disabled.
 - Fonts: the full Atkinson Hyperlegible Next (OFL), bundled. The prototype used the website's Latin-only subset.
 
-### 3. Running commands (about 2 hours)
+### 3. Running commands: done
 
 - Pick a command in the details, type its arguments, press Run. The "Run this?" card shows crate, command and arguments: Yes sends, No sends nothing.
 - The job card shows "still working" and how long it has been running. The runtime's "still working" carries no percentage, so a progress bar with a real percentage needs a protocol change. That is not part of this plan.
 - Results show as formatted JSON; errors in red. Over-time results (file-watcher, clock) appear as they arrive, until stopped.
 - Theme choices are saved to `config.toml` `[gui]` and read on start.
+- A job can be stopped: the window closes its connection, and the crate logs that nobody was waiting.
+- Favourites are saved there too.
 
-### 4. Logs (about 1–2 hours)
+### 4. Logs: done
 
 - Reads each crate's `logs/` files directly (plain files, anyone may read).
 - All crates merged by time, filters by level (yellow, orange, red) and by crate, following new lines live.
 - Does not wait for `au log`; both read the same files.
+- Shows the newest 5 000 lines, newest first, from the end of each crate's current log piece. Older pieces are not read; `au log` will cover the full history.
 
 ### 5. Waiting on the runtime
 

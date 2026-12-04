@@ -10,6 +10,14 @@ export struct CrateItem {
     fav: bool,
 }
 
+export struct LogItem {
+    time: string,
+    level: string,
+    rank: int,
+    name: string,
+    message: string,
+}
+
 export struct SideItem {
     label: string,
     count: int,
@@ -248,6 +256,10 @@ export component AppWindow inherits Window {
     in property <bool> dark;
     in property <bool> sidebar-open: true;
     in property <bool> settings-open;
+    in property <string> page: "crates";
+    in property <[LogItem]> log-lines;
+    in property <int> log-level;
+    in property <int> log-total;
 
     in property <string> sel-name;
     in property <string> sel-desc;
@@ -291,6 +303,9 @@ export component AppWindow inherits Window {
     callback confirm-yes();
     callback confirm-no();
     callback stop-job();
+    callback pick-page(string);
+    callback pick-log-level(int);
+    callback log-query-changed(string);
 
     background: t.bg;
     init => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
@@ -351,7 +366,8 @@ export component AppWindow inherits Window {
                     clicked => { root.toggle-sidebar(); }
                 }
             }
-            SideRow { label: "Crates"; active: true; t: t; clicked => { root.pick-cat("all"); } }
+            SideRow { label: "Crates"; active: page == "crates"; t: t; clicked => { root.pick-page("crates"); } }
+            SideRow { label: "Logs"; active: page == "logs"; t: t; clicked => { root.pick-page("logs"); } }
             Text {
                 text: "CRATES";
                 font-size: 12px;
@@ -365,7 +381,7 @@ export component AppWindow inherits Window {
             for c in categories: SideRow {
                 label: c.label;
                 count: c.count;
-                active: c.key == cat;
+                active: page == "crates" && c.key == cat;
                 t: t;
                 clicked => { root.pick-cat(c.key); }
             }
@@ -402,6 +418,7 @@ export component AppWindow inherits Window {
 
     // crate list
     list := Rectangle {
+        visible: page == "crates";
         x: sidebar.x + sidebar.width;
         width: root.width - self.x - detail.width;
         height: root.height;
@@ -520,6 +537,7 @@ export component AppWindow inherits Window {
 
     // details
     detail := Rectangle {
+        visible: page == "crates";
         x: root.width - self.width;
         width: 400px;
         height: root.height;
@@ -682,6 +700,94 @@ export component AppWindow inherits Window {
                             color: job-state == 2 ? #d0603a : t.text;
                             selection-background-color: t.accent.with-alpha(0.3);
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // logs
+    Rectangle {
+        visible: page == "logs";
+        x: sidebar.x + sidebar.width;
+        width: root.width - self.x;
+        height: root.height;
+        VerticalLayout {
+            padding-top: 24px;
+            padding-left: sidebar-open ? 24px : 60px;
+            padding-right: 24px;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: "Logs"; font-size: 30px; font-weight: 700; color: t.text; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                Chip { label: log-lines.length + " of " + log-total + " lines"; t: t; y: 4px; }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Segmented {
+                    labels: ["All", "Yellow+", "Orange+", "Red"];
+                    active: log-level;
+                    t: t;
+                    picked(i) => { root.pick-log-level(i); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: 280px;
+                    height: 36px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: lq.has-focus ? t.accent : t.border;
+                    background: t.surface.with-alpha(0.7);
+                    Text {
+                        x: 12px;
+                        text: "Filter by crate or text";
+                        color: t.muted;
+                        font-size: 14px;
+                        visible: lq.text == "";
+                    }
+                    lq := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        font-size: 14px;
+                        color: t.text;
+                        vertical-alignment: center;
+                        single-line: true;
+                        selection-background-color: t.accent.with-alpha(0.3);
+                        edited => { root.log-query-changed(self.text); }
+                    }
+                }
+            }
+            if log-lines.length == 0: Text {
+                text: log-total == 0 ? "No crate has written a log yet." : "No line matches.";
+                color: t.muted;
+                font-size: 14px;
+            }
+            ListView {
+                vertical-stretch: 1;
+                for l in log-lines: Rectangle {
+                    height: 30px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        padding-left: 4px;
+                        padding-right: 8px;
+                        Text { text: l.time; font-family: "monospace"; font-size: 12px; color: t.muted; vertical-alignment: center; width: 150px; }
+                        Rectangle {
+                            width: 62px;
+                            Rectangle {
+                                height: 20px;
+                                border-radius: 10px;
+                                background: l.rank == 3 ? #d0603a.with-alpha(0.2) : l.rank == 2 ? #e08a2e.with-alpha(0.2) : l.rank == 1 ? #d9a13a.with-alpha(0.2) : t.border.with-alpha(0.5);
+                                Text {
+                                    text: l.level;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    color: l.rank == 3 ? #d0603a : l.rank == 2 ? #e08a2e : l.rank == 1 ? #c0901f : t.muted;
+                                }
+                            }
+                        }
+                        Text { text: l.name; font-size: 13px; font-weight: 700; color: t.link; vertical-alignment: center; width: 150px; overflow: elide; }
+                        Text { text: l.message; font-size: 13px; color: t.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     }
                 }
             }

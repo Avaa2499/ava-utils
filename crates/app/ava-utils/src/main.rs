@@ -240,8 +240,8 @@ impl gui::Backend for GuiBackend {
         }
     }
 
-    fn config_path(&self) -> std::path::PathBuf {
-        self.install.join("config.toml")
+    fn install_dir(&self) -> std::path::PathBuf {
+        self.install.clone()
     }
 }
 
