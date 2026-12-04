@@ -2,9 +2,9 @@
 
 ## Now
 
-- 25 crates are written fresh and run for real through the program: `ava-utils <crate> <command> [arguments]` asks `Run? [y/N]`, starts the crate as its own process if needed, sends the job over its socket and prints the reply.
+- 28 crates are written fresh and run for real through the program: `ava-utils <crate> <command> [arguments]` asks `Run? [y/N]`, starts the crate as its own process if needed, sends the job over its socket and prints the reply.
 - The runtime has: messages and hello with build id, the two locks, results over time, "still working" with yellow/orange/red, stopping a job when the visitor leaves, crash restarts (1/2/4/8 s, 5 in 10 minutes), the panic hook, log rotation, and big results in 64 KiB pieces or as a temp file path.
-- Not written yet: hotkey-listener, power-control, mail-fetcher, mail-sender, bluetooth, screen-capturer, mic-recorder, camera-capture and every crate in tier 1 and up.
+- Not written yet: hotkey-listener, power-control, mail-fetcher, mail-sender, bluetooth, screen-capturer, mic-recorder, camera-capture and every crate in tier 1 and up except hasher, metadata-probe and mail-parser.
 
 ## Next
 
