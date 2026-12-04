@@ -12,6 +12,8 @@ use au_core::{Ctx, Level};
 use serde::{Deserialize, Serialize};
 
 mod jobs;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
