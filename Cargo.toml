@@ -17,6 +17,7 @@ members = [
     "crates/files/recent-files",
     "crates/files/syncer",
     "crates/files/trash-lister",
+    "crates/images/barcode-reader",
     "crates/mail/mail-parser",
     "crates/media/audio-control",
     "crates/media/loudness-meter",

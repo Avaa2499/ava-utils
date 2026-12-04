@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 au-core.workspace = true
 audio-control = { path = "../../media/audio-control" }
+barcode-reader = { path = "../../images/barcode-reader" }
 bulk-renamer = { path = "../../files/bulk-renamer" }
 calendar = { path = "../../planning/calendar" }
 clipboard = { path = "../../system/clipboard" }
