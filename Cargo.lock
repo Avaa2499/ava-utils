@@ -72,6 +72,7 @@ dependencies = [
  "jiff",
  "log-reader",
  "mail-parser",
+ "media-converter",
  "metadata-probe",
  "network-sensor",
  "notes",
