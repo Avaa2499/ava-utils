@@ -1,0 +1,24 @@
+name = "compression"
+description = "archive, or files → list of what's inside, unpacked files, or a new archive (zip, tar, 7z, zst)"
+uses = ["file-finder", "downloader"]
+takes = ["archive", "files"]
+gives = ["archive entries", "unpacked folder", "new archive"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "list"
+help = "List archive entries: list <archive>"
+
+[[commands]]
+name = "unpack"
+help = "Unpack into a fresh folder: unpack <archive>"
+
+[[commands]]
+name = "pack"
+help = "Pack files into a new archive: pack <zip|tar|tar.gz|7z|zst> <file>... (zst takes one file)"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to keep completed job replies"

@@ -1015,3 +1015,24 @@ fn text_extractor_extracts_pdf_through_the_registered_command() {
     );
     assert_eq!(fs::read(document).unwrap(), input);
 }
+
+#[test]
+fn compression_packs_lists_and_unpacks_local_files() {
+    let home = Home::new("compression", "[compression]\njob_memory_days = 1\n");
+    let file = home.dir.join("input.txt");
+    fs::write(&file, b"hello").unwrap();
+
+    let packed = home.ok(&["compression", "pack", "zip", file.to_str().unwrap()]);
+    let archive = packed["Packed"]["archive"].as_str().unwrap();
+    assert!(PathBuf::from(archive).starts_with(home.dir.join("compression/output")));
+
+    let listed = home.ok(&["compression", "list", archive]);
+    assert_eq!(listed["Listed"]["entries"][0]["name"], "input.txt");
+    assert_eq!(listed["Listed"]["entries"][0]["size"], 5);
+
+    let unpacked = home.ok(&["compression", "unpack", archive]);
+    let folder = PathBuf::from(unpacked["Unpacked"]["folder"].as_str().unwrap());
+    assert!(folder.starts_with(home.dir.join("compression/output")));
+    assert_eq!(fs::read(folder.join("input.txt")).unwrap(), b"hello");
+    assert_eq!(fs::read(file).unwrap(), b"hello");
+}
