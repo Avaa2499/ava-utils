@@ -28,6 +28,7 @@ mod syncer_adapter;
 mod system_sensor_adapter;
 mod todo_list_adapter;
 mod trash_lister_adapter;
+mod update_checker_adapter;
 mod usb_watcher_adapter;
 mod weather_fetcher_adapter;
 mod web_searcher_adapter;
@@ -103,10 +104,14 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &SYNCER,
     &TODO_LIST,
     &TRASH_LISTER,
+    &UPDATE_CHECKER,
     &CLOCK,
     &FILE_WATCHER,
     &USB_WATCHER,
 ];
+
+static UPDATE_CHECKER: update_checker_adapter::UpdateChecker =
+    update_checker_adapter::UpdateChecker;
 
 static CRASH_TEST: crashtest_adapter::CrashTest = crashtest_adapter::CrashTest;
 

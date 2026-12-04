@@ -1,0 +1,24 @@
+name = "update-checker"
+description = "installed packages → available updates"
+
+uses = ["package-lister"]
+takes = ["installed packages"]
+gives = ["available updates"]
+
+output = "one"
+listener = false
+max_job_time = 600
+
+[[commands]]
+name = "check"
+help = "Check installed RPMs and Flatpaks for available updates"
+
+[[settings]]
+name = "dnf_path"
+default = "/usr/bin/dnf"
+help = "Absolute path to DNF5 with advisory JSON support"
+
+[[settings]]
+name = "flatpak_path"
+default = "/usr/bin/flatpak"
+help = "Absolute path to the Flatpak executable"
