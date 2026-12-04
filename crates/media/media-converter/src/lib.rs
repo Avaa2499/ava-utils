@@ -10,6 +10,8 @@ use std::time::Duration;
 
 mod jobs;
 mod media;
+#[cfg(test)]
+mod tests;
 mod tool;
 
 #[derive(Debug, Serialize, Deserialize)]

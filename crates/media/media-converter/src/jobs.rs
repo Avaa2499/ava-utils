@@ -232,3 +232,57 @@ pub(super) fn recover(jobs: &Path, ctx: &mut dyn Ctx<Response>) -> Result<(), Er
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::Scratch;
+
+    #[test]
+    fn recovers_a_partly_published_job_without_reencoding() {
+        let mut scratch = Scratch::new();
+        let jobs = scratch.0.data_dir.join("jobs");
+        let folder = scratch.0.data_dir.join("output");
+        fs::create_dir(&jobs).unwrap();
+        fs::create_dir(&folder).unwrap();
+
+        let mut files = Vec::new();
+        let mut paths = Vec::new();
+        for name in ["piece-1.mp4", "piece-2.mp4"] {
+            let target = folder.join(name);
+            let mut temp = Temp::new(&target, true).unwrap();
+            fs::write(&temp.path, name).unwrap();
+            files.push(PendingFile {
+                temp: temp.path.clone(),
+                target: target.clone(),
+                staged: identity(&temp.path).unwrap().unwrap(),
+                previous: None,
+            });
+            paths.push(target);
+            temp.remove_on_drop = false;
+        }
+        let pending = Pending {
+            key: key("job-1"),
+            files,
+            response: Response {
+                files: paths,
+                skipped: vec![],
+            },
+        };
+        write_record(&jobs.join(".pending"), &pending).unwrap();
+        fs::rename(&pending.files[0].temp, &pending.files[0].target).unwrap();
+
+        let input = scratch.0.data_dir.join("absent.mkv");
+        let reply = scratch
+            .call(Request::Split {
+                input,
+                output: "piece.mp4".into(),
+                points_ms: vec![2000],
+            })
+            .unwrap();
+        assert_eq!(reply, pending.response);
+        assert_eq!(fs::read(&reply.files[0]).unwrap(), b"piece-1.mp4");
+        assert_eq!(fs::read(&reply.files[1]).unwrap(), b"piece-2.mp4");
+        assert!(!jobs.join(".pending").exists());
+        assert!(!scratch.0.data_dir.join("calls").exists());
+    }
+}
