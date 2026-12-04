@@ -10,6 +10,8 @@ use au_core::{Ctx, Level};
 use serde::{Deserialize, Serialize};
 
 mod jobs;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Name {
