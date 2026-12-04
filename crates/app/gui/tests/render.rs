@@ -38,6 +38,26 @@ impl gui::Backend for Fake {
     fn start(&self, _name: &str) -> Result<(), String> {
         Ok(())
     }
+
+    fn check(&self, _name: &str, _line: &[String]) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn run(
+        &self,
+        _name: &str,
+        _line: &[String],
+        _stop: &std::sync::atomic::AtomicBool,
+        _on_line: &mut dyn FnMut(String),
+    ) -> Result<String, String> {
+        Err("not in this test".into())
+    }
+
+    fn config_path(&self) -> std::path::PathBuf {
+        std::env::temp_dir()
+            .join(format!("au-gui-render-{}", std::process::id()))
+            .join("config.toml")
+    }
 }
 
 #[test]

@@ -7,6 +7,7 @@ use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::AtomicBool;
 
 use au_core::locks::{CratePaths, ensure_running};
 use au_core::serve::{Reply, send_job_restarting};
@@ -61,6 +62,7 @@ pub fn run(
     install: &Path,
     visitor: &str,
     job: &Job,
+    stop: &AtomicBool,
     approve: &mut dyn FnMut(&Job) -> bool,
     on_result: &mut dyn FnMut(&Value),
     on_warning: &mut dyn FnMut(&str),
@@ -80,6 +82,7 @@ pub fn run(
         &job_id()?,
         job.request.clone(),
         silent,
+        stop,
         &spawn,
         on_result,
         on_warning,
@@ -137,6 +140,7 @@ mod tests {
             &install,
             "test",
             &job,
+            &AtomicBool::new(false),
             &mut |job| {
                 asked += 1;
                 assert_eq!(job.command, "create");

@@ -7,6 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::Child;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -320,6 +321,7 @@ pub fn send_job(
         request,
         true,
         paths_limits(paths),
+        &NEVER,
         &mut |_| {},
         &mut |_| {},
     )
@@ -350,6 +352,7 @@ pub fn send_job_as_build(
         request,
         true,
         Limits::default(),
+        &NEVER,
         &mut |_| {},
         &mut |_| {},
     )
@@ -377,6 +380,7 @@ pub fn send_job_streaming(
         request,
         silent,
         paths_limits(paths),
+        &NEVER,
         on_result,
         on_warning,
     )
@@ -387,6 +391,9 @@ pub fn send_job_streaming(
 /// drops while waiting for the reply, [`recover_crashed`] brings the crate back (or says why
 /// not: the 5th crash in 10 minutes is not restarted), and the same job, with the same job ID,
 /// is sent again. Each crash costs at most one resend.
+///
+/// Setting `stop` closes the connection within a quarter of a second, which tells the crate
+/// that nobody is waiting any more; the call then returns the error "stopped".
 #[allow(clippy::too_many_arguments)]
 pub fn send_job_restarting(
     paths: &CratePaths,
@@ -394,6 +401,7 @@ pub fn send_job_restarting(
     job_id: &str,
     request: Value,
     silent: bool,
+    stop: &AtomicBool,
     spawn: &dyn Fn() -> io::Result<Child>,
     on_result: &mut dyn FnMut(&Value),
     on_warning: &mut dyn FnMut(&str),
@@ -411,6 +419,7 @@ pub fn send_job_restarting(
             request.clone(),
             silent,
             paths_limits(paths),
+            stop,
             on_result,
             on_warning,
         ) {
@@ -455,6 +464,9 @@ fn dropped(error: &FrameError) -> bool {
 
 const WARNINGS: [(u64, &str); 3] = [(11, "yellow"), (21, "orange"), (31, "red")];
 
+/// The stop switch of senders that can't be stopped.
+static NEVER: AtomicBool = AtomicBool::new(false);
+
 #[allow(clippy::too_many_arguments)]
 fn visit_job(
     socket: &Path,
@@ -464,6 +476,7 @@ fn visit_job(
     request: Value,
     silent: bool,
     limits: Limits,
+    stop: &AtomicBool,
     on_result: &mut dyn FnMut(&Value),
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<Reply, VisitError> {
@@ -512,6 +525,10 @@ fn visit_job(
     let mut last_frame = Instant::now();
     let mut warned = 0;
     loop {
+        if stop.load(Ordering::Relaxed) {
+            let _ = writer.shutdown(std::net::Shutdown::Both);
+            return Err(VisitError::Failed("stopped".into()));
+        }
         let frame = match arrived.recv_timeout(Duration::from_millis(250)) {
             Ok(Ok(frame)) => frame,
             Ok(Err(error)) if dropped(&error) => return Err(VisitError::Dropped),
@@ -645,6 +662,13 @@ mod tests {
                     WAIT_STOPPED.store(true, Ordering::SeqCst);
                     Ok(json!("stopped"))
                 }
+                Some("wait_for_stop_switch") => {
+                    while !crate::Ctx::<Value>::stopping(ctx) {
+                        sleep(Duration::from_millis(20));
+                    }
+                    SWITCH_STOPPED.store(true, Ordering::SeqCst);
+                    Ok(json!("stopped"))
+                }
                 _ => Ok(json!({"job": crate::Ctx::<()>::job_id(ctx), "request": request})),
             }
         }
@@ -652,6 +676,8 @@ mod tests {
 
     static ECHO: Echo = Echo;
     static WAIT_STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static SWITCH_STOPPED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
 
     fn start() -> (PathBuf, PathBuf) {
         start_with("")
@@ -931,6 +957,41 @@ mod tests {
         ));
         let log = fs::read_to_string(dir.join("echo/logs/echo.log")).unwrap();
         assert_eq!(log.matches("nobody was waiting").count(), 1, "{log}");
+    }
+
+    #[test]
+    fn stop_switch_ends_the_visit_and_the_crate_sees_nobody_waiting() {
+        let (dir, _socket) = start();
+        let paths = CratePaths::new(&dir, "echo").unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let flip = stop.clone();
+        std::thread::spawn(move || {
+            sleep(Duration::from_millis(300));
+            flip.store(true, Ordering::SeqCst);
+        });
+        let begun = Instant::now();
+        let result = send_job_restarting(
+            &paths,
+            "test",
+            "job-1",
+            json!({"do": "wait_for_stop_switch"}),
+            true,
+            &stop,
+            &|| panic!("must not restart"),
+            &mut |_| {},
+            &mut |_| {},
+        );
+        assert_eq!(result.unwrap_err(), "stopped");
+        assert!(
+            begun.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            begun.elapsed()
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !SWITCH_STOPPED.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "the job never saw stopping()");
+            sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

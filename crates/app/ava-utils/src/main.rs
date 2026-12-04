@@ -207,6 +207,49 @@ impl gui::Backend for GuiBackend {
         let adapter = find(name).ok_or_else(|| format!("unknown crate {name:?}"))?;
         visitor::start(&self.install, adapter)
     }
+
+    fn check(&self, name: &str, line: &[String]) -> Result<(), String> {
+        gui_job(name, line).map(|_| ())
+    }
+
+    fn run(
+        &self,
+        name: &str,
+        line: &[String],
+        stop: &std::sync::atomic::AtomicBool,
+        on_line: &mut dyn FnMut(String),
+    ) -> Result<String, String> {
+        let job = gui_job(name, line)?;
+        let on_line = std::cell::RefCell::new(on_line);
+        let outcome = visitor::run(
+            &self.install,
+            "gui",
+            &job,
+            stop,
+            // The window asked for the yes before calling this.
+            &mut |_| true,
+            &mut |result| (on_line.borrow_mut())(result.to_string()),
+            &mut |warning| (on_line.borrow_mut())(warning.to_string()),
+        );
+        match outcome? {
+            Outcome::Replied(Reply::Ok(value)) => {
+                Ok(serde_json::to_string_pretty(&value).expect("json"))
+            }
+            Outcome::Replied(Reply::Error(message)) => Err(message),
+            Outcome::NotApproved => Err("not sent".into()),
+        }
+    }
+
+    fn config_path(&self) -> std::path::PathBuf {
+        self.install.join("config.toml")
+    }
+}
+
+fn gui_job(name: &str, line: &[String]) -> Result<visitor::Job, String> {
+    visitor::prepare(find(name), line).map_err(|error| match error {
+        PrepareError::UnknownCrate => format!("unknown crate {name:?}"),
+        PrepareError::BadArguments { error, help } => format!("{error}\n{help}"),
+    })
 }
 
 fn run_gui() -> ExitCode {
@@ -269,6 +312,7 @@ fn visit(name: &str, rest: &[String]) -> ExitCode {
         &install,
         "au",
         &job,
+        &std::sync::atomic::AtomicBool::new(false),
         &mut |job| {
             println!("crate:     {name}");
             println!("command:   {}", job.command);

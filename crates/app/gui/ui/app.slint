@@ -17,6 +17,7 @@ export struct SideItem {
 }
 
 export struct Cmd {
+    name: string,
     line: string,
     help: string,
 }
@@ -166,6 +167,33 @@ component LinkRow inherits Rectangle {
     }
 }
 
+component Button inherits Rectangle {
+    in property <string> label;
+    in property <Tokens> t;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 36px;
+    width: bl.preferred-width + 32px;
+    border-radius: 9px;
+    border-width: primary ? 0px : 1px;
+    border-color: t.border;
+    opacity: enabled ? 1 : 0.45;
+    background: primary ? (ba.has-hover && enabled ? t.accent.darker(0.1) : t.accent) : (ba.has-hover && enabled ? t.accent.with-alpha(0.08) : t.surface);
+    animate background { duration: 150ms; }
+    bl := Text {
+        text: label;
+        font-size: 14px;
+        font-weight: 700;
+        color: primary ? t.on-accent : t.text;
+    }
+    ba := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component SideRow inherits Rectangle {
     in property <string> label;
     in property <int> count: -1;
@@ -231,6 +259,23 @@ export component AppWindow inherits Window {
     in property <string> sel-gives;
     in property <string> sel-uses;
     in property <[Cmd]> sel-cmds;
+    in property <string> sel-cmd;
+    in property <string> args-hint;
+    in-out property <string> args-text;
+    in property <string> run-error;
+
+    in property <bool> confirm-open;
+    in property <string> confirm-crate;
+    in property <string> confirm-command;
+    in property <string> confirm-args;
+
+    in property <bool> job-shown;
+    in property <string> job-title;
+    // 0 still working, 1 done, 2 failed, 3 not sent, 4 stopped
+    in property <int> job-state;
+    in property <string> job-elapsed;
+    in property <string> job-output;
+    in property <bool> job-running;
 
     callback toggle-sidebar();
     callback toggle-settings();
@@ -241,6 +286,11 @@ export component AppWindow inherits Window {
     callback fav(string);
     callback pick-palette(int);
     callback set-dark(bool);
+    callback pick-cmd(string);
+    callback run-clicked();
+    callback confirm-yes();
+    callback confirm-no();
+    callback stop-job();
 
     background: t.bg;
     init => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
@@ -522,14 +572,159 @@ export component AppWindow inherits Window {
                 if sel-uses != "": Text { text: sel-uses; font-size: 14px; color: t.muted; wrap: word-wrap; }
                 if sel-cmds.length > 0: Text { text: "Commands"; font-size: 14px; font-weight: 700; color: t.text; }
                 VerticalLayout {
-                    for cmd in sel-cmds: VerticalLayout {
-                        padding-top: 8px;
-                        padding-bottom: 8px;
-                        spacing: 2px;
-                        Text { text: cmd.line; font-family: "monospace"; font-size: 14px; color: t.link; }
-                        Text { text: cmd.help; font-size: 12px; color: t.muted; wrap: word-wrap; }
-                        Rectangle { height: 1px; background: t.border; }
+                    spacing: 4px;
+                    for cmd in sel-cmds: Rectangle {
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: cmd.name == sel-cmd ? t.accent.with-alpha(0.5) : transparent;
+                        background: cmd.name == sel-cmd ? t.accent.with-alpha(0.1) : cta.has-hover ? t.accent.with-alpha(0.05) : transparent;
+                        animate background, border-color { duration: 150ms; }
+                        cta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.pick-cmd(cmd.name); }
+                        }
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 2px;
+                            Text { text: cmd.line; font-family: "monospace"; font-size: 14px; color: t.link; }
+                            Text { text: cmd.help; font-size: 12px; color: t.muted; wrap: word-wrap; }
+                        }
                     }
+                }
+                if sel-cmd != "": VerticalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        height: 38px;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: args.has-focus ? t.accent : t.border;
+                        background: t.surface.with-alpha(0.7);
+                        animate border-color { duration: 150ms; }
+                        Text {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            text: args-hint;
+                            color: t.muted;
+                            font-family: "monospace";
+                            font-size: 13px;
+                            overflow: elide;
+                            visible: args.text == "";
+                        }
+                        args := TextInput {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            text <=> root.args-text;
+                            font-family: "monospace";
+                            font-size: 13px;
+                            color: t.text;
+                            vertical-alignment: center;
+                            single-line: true;
+                            selection-background-color: t.accent.with-alpha(0.3);
+                            accepted => { root.run-clicked(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            label: "Run " + sel-cmd;
+                            primary: true;
+                            enabled: !job-running;
+                            t: t;
+                            clicked => { root.run-clicked(); }
+                        }
+                    }
+                    if run-error != "": Text { text: run-error; font-size: 13px; color: #d0603a; wrap: word-wrap; }
+                }
+                if job-shown: Rectangle {
+                    border-radius: 14px;
+                    border-width: 1px;
+                    border-color: job-state == 2 ? #d0603a : t.border;
+                    background: t.surface.with-alpha(0.9);
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Dot {
+                                state: job-state == 0 ? 0 : job-state == 2 ? 2 : 1;
+                                t: t;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: job-title;
+                                font-family: "monospace";
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: t.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: job-state == 0 ? "still working · " + job-elapsed : job-state == 1 ? "done · " + job-elapsed : job-state == 2 ? "failed" : job-state == 3 ? "not sent" : "stopped";
+                                font-size: 12px;
+                                color: job-state == 2 ? #d0603a : t.muted;
+                                vertical-alignment: center;
+                            }
+                            if job-running: Button {
+                                label: "Stop";
+                                t: t;
+                                height: 28px;
+                                clicked => { root.stop-job(); }
+                            }
+                        }
+                        if job-output != "": TextInput {
+                            text: job-output;
+                            read-only: true;
+                            wrap: word-wrap;
+                            font-family: "monospace";
+                            font-size: 12px;
+                            color: job-state == 2 ? #d0603a : t.text;
+                            selection-background-color: t.accent.with-alpha(0.3);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // the yes
+    if confirm-open: Rectangle {
+        background: #00000060;
+        TouchArea { }
+        Rectangle {
+            width: 440px;
+            height: cl.preferred-height;
+            border-radius: 16px;
+            background: t.surface;
+            border-width: 1px;
+            border-color: t.border;
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #00000050;
+            cl := VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Text { text: "Run this?"; font-size: 22px; font-weight: 700; color: t.text; }
+                GridLayout {
+                    spacing: 8px;
+                    Row {
+                        Text { text: "crate"; font-size: 13px; color: t.muted; }
+                        Text { text: confirm-crate; font-family: "monospace"; font-size: 14px; color: t.text; }
+                    }
+                    Row {
+                        Text { text: "command"; font-size: 13px; color: t.muted; }
+                        Text { text: confirm-command; font-family: "monospace"; font-size: 14px; color: t.text; }
+                    }
+                    Row {
+                        Text { text: "arguments"; font-size: 13px; color: t.muted; }
+                        Text { text: confirm-args; font-family: "monospace"; font-size: 14px; color: t.text; wrap: word-wrap; }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Button { label: "No"; t: t; clicked => { root.confirm-no(); } }
+                    Button { label: "Yes, run it"; primary: true; t: t; clicked => { root.confirm-yes(); } }
                 }
             }
         }

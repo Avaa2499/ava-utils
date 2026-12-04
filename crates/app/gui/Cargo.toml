@@ -11,6 +11,7 @@ slint = "1.19.1"
 # Load fontconfig when the program starts instead of linking it, so building needs no fontconfig-devel.
 fontique = { version = "0.12", features = ["fontconfig-dlopen"] }
 toml = "1"
+toml_edit = "0.25"
 
 [build-dependencies]
 slint-build = "1.19.1"

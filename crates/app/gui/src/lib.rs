@@ -3,13 +3,17 @@
 //! The program hands it a [`Backend`]: the crates' manifests, their status and a way to start
 //! them. Closing the window never stops a crate.
 
+mod args;
 mod palettes;
+mod settings;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use au_core::locks::Status;
 use slint::{Color, ModelRc, SharedString, VecModel};
@@ -28,6 +32,72 @@ pub trait Backend: Send + Sync + 'static {
     fn status(&self, name: &str) -> Result<Status, String>;
     /// Start the crate if it isn't running, with the two locks.
     fn start(&self, name: &str) -> Result<(), String>;
+    /// Check a command line (the command first) for the crate. Sends nothing.
+    fn check(&self, name: &str, line: &[String]) -> Result<(), String>;
+    /// Send the job. Called only after the yes. Blocks until the reply; each result given over
+    /// time and each warning goes to `on_line`; setting `stop` ends the job.
+    fn run(
+        &self,
+        name: &str,
+        line: &[String],
+        stop: &AtomicBool,
+        on_line: &mut dyn FnMut(String),
+    ) -> Result<String, String>;
+    /// The `config.toml` next to the program file.
+    fn config_path(&self) -> PathBuf;
+}
+
+/// What a job's thread has to tell the window.
+#[derive(Default)]
+struct JobShared {
+    lines: Vec<String>,
+    outcome: Option<Result<String, String>>,
+    took: Option<Duration>,
+}
+
+/// The last job sent from the window (or refused at the yes).
+struct Job {
+    crate_name: String,
+    title: String,
+    started: Instant,
+    not_sent: bool,
+    /// The window has shown the job's end.
+    end_shown: bool,
+    stop: Arc<AtomicBool>,
+    shared: Arc<Mutex<JobShared>>,
+}
+
+/// The most of a job's output the window shows: the end of it.
+const OUTPUT_SHOWN: usize = 20_000;
+
+impl Job {
+    fn running(&self) -> bool {
+        !self.not_sent && self.shared.lock().expect("job lock").outcome.is_none()
+    }
+}
+
+/// `notes create shopping "eggs, milk"`: an argument with spaces or quotes is shown quoted.
+fn title(name: &str, line: &[String]) -> String {
+    let shown: Vec<String> = line
+        .iter()
+        .map(|a| {
+            if a.is_empty() || a.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'') {
+                format!("{a:?}")
+            } else {
+                a.clone()
+            }
+        })
+        .collect();
+    format!("{name} {}", shown.join(" "))
+}
+
+fn elapsed(d: Duration) -> String {
+    let s = d.as_secs();
+    if s < 60 {
+        format!("{s} s")
+    } else {
+        format!("{} m {} s", s / 60, s % 60)
+    }
 }
 
 /// One crate, as its manifest describes it.
@@ -140,6 +210,10 @@ struct State {
     query: String,
     selected: String,
     favs: HashSet<String>,
+    command: String,
+    run_error: String,
+    pending: Option<Vec<String>>,
+    job: Option<Job>,
 }
 
 impl State {
@@ -157,6 +231,21 @@ impl State {
             .position(|c| c.name == name)
             .and_then(|i| self.status.get(i).copied())
             .unwrap_or(Status::Stopped)
+    }
+
+    fn save(&self) {
+        let saved = settings::Saved {
+            palette: PALETTES[self.palette].name.to_string(),
+            dark: self.dark,
+            favourites: {
+                let mut f: Vec<String> = self.favs.iter().cloned().collect();
+                f.sort();
+                f
+            },
+        };
+        if let Err(error) = settings::save(&self.backend.config_path(), &saved) {
+            eprintln!("gui: settings not saved: {error}");
+        }
     }
 
     fn groups(&self) -> Vec<String> {
@@ -189,6 +278,18 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items))
 }
 
+/// The model to set, or `None` if `current` already holds exactly `items` (so a list keeps
+/// its scroll position when nothing changed).
+fn changed<T: Clone + PartialEq + 'static>(
+    current: ModelRc<T>,
+    items: Vec<T>,
+) -> Option<ModelRc<T>> {
+    use slint::Model;
+    let same =
+        current.row_count() == items.len() && current.iter().zip(&items).all(|(a, b)| a == *b);
+    (!same).then(|| model(items))
+}
+
 fn refresh(ui: &AppWindow, s: &State) {
     let palette = &PALETTES[s.palette];
     ui.set_t(tokens(if s.dark {
@@ -198,21 +299,22 @@ fn refresh(ui: &AppWindow, s: &State) {
     }));
     ui.set_palette(s.palette as i32);
     ui.set_dark(s.dark);
-    ui.set_swatches(model(
-        PALETTES
-            .iter()
-            .map(|p| {
-                let pt = if s.dark { &p.dark } else { &p.light };
-                Swatch {
-                    name: p.name.into(),
-                    bg: hex(pt.bg),
-                    border: hex(pt.border),
-                    accent: hex(pt.accent),
-                    orb: hex(pt.orb1),
-                }
-            })
-            .collect(),
-    ));
+    let swatches = PALETTES
+        .iter()
+        .map(|p| {
+            let pt = if s.dark { &p.dark } else { &p.light };
+            Swatch {
+                name: p.name.into(),
+                bg: hex(pt.bg),
+                border: hex(pt.border),
+                accent: hex(pt.accent),
+                orb: hex(pt.orb1),
+            }
+        })
+        .collect();
+    if let Some(m) = changed(ui.get_swatches(), swatches) {
+        ui.set_swatches(m);
+    }
 
     let mut cats = vec![
         SideItem {
@@ -234,7 +336,9 @@ fn refresh(ui: &AppWindow, s: &State) {
             key: group.into(),
         });
     }
-    ui.set_categories(model(cats));
+    if let Some(m) = changed(ui.get_categories(), cats) {
+        ui.set_categories(m);
+    }
     ui.set_cat(s.cat.as_str().into());
     ui.set_title_text(match s.cat.as_str() {
         "fav" => "Favourites".into(),
@@ -279,7 +383,9 @@ fn refresh(ui: &AppWindow, s: &State) {
             fav: s.favs.contains(&c.name),
         })
         .collect();
-    ui.set_crates(model(rows));
+    if let Some(m) = changed(ui.get_crates(), rows) {
+        ui.set_crates(m);
+    }
 
     if let Some(c) = s.crates.iter().find(|c| c.name == s.selected) {
         ui.set_sel_name(c.name.as_str().into());
@@ -298,16 +404,84 @@ fn refresh(ui: &AppWindow, s: &State) {
         ui.set_sel_takes(c.takes.join(", ").into());
         ui.set_sel_gives(c.gives.join(", ").into());
         ui.set_sel_uses(c.uses.join(", ").into());
-        ui.set_sel_cmds(model(
-            c.commands
-                .iter()
-                .map(|(n, h)| Cmd {
-                    line: SharedString::from(format!("au {} {n}", c.name)),
-                    help: h.as_str().into(),
-                })
-                .collect(),
-        ));
+        let cmds = c
+            .commands
+            .iter()
+            .map(|(n, h)| Cmd {
+                name: n.as_str().into(),
+                line: SharedString::from(format!("au {} {n}", c.name)),
+                help: h.as_str().into(),
+            })
+            .collect();
+        if let Some(m) = changed(ui.get_sel_cmds(), cmds) {
+            ui.set_sel_cmds(m);
+        }
+        let help = c
+            .commands
+            .iter()
+            .find(|(n, _)| *n == s.command)
+            .map_or("", |(_, h)| h.as_str());
+        ui.set_args_hint(args::hint(&s.command, help).into());
     }
+    ui.set_sel_cmd(s.command.as_str().into());
+    ui.set_run_error(s.run_error.as_str().into());
+    ui.set_confirm_open(s.pending.is_some());
+    if let Some(line) = &s.pending {
+        ui.set_confirm_crate(s.selected.as_str().into());
+        ui.set_confirm_command(line.first().map_or("", String::as_str).into());
+        ui.set_confirm_args(
+            if line.len() > 1 {
+                format!("{:?}", &line[1..])
+            } else {
+                "none".into()
+            }
+            .into(),
+        );
+    }
+    refresh_job(ui, s);
+}
+
+fn refresh_job(ui: &AppWindow, s: &State) {
+    let Some(job) = s.job.as_ref().filter(|j| j.crate_name == s.selected) else {
+        ui.set_job_shown(false);
+        ui.set_job_running(s.job.as_ref().is_some_and(Job::running));
+        return;
+    };
+    let shared = job.shared.lock().expect("job lock");
+    let state = match (&shared.outcome, job.not_sent) {
+        (_, true) => 3,
+        (None, _) => 0,
+        (Some(Ok(_)), _) => 1,
+        (Some(Err(e)), _) if e == "stopped" => 4,
+        (Some(Err(_)), _) => 2,
+    };
+    let mut output = shared.lines.join("\n");
+    if let Some(outcome) = &shared.outcome {
+        if !output.is_empty() {
+            output.push('\n');
+        }
+        output.push_str(match outcome {
+            Ok(text) | Err(text) => text,
+        });
+    }
+    if output.len() > OUTPUT_SHOWN {
+        let mut cut = output.len() - OUTPUT_SHOWN;
+        while !output.is_char_boundary(cut) {
+            cut += 1;
+        }
+        output = format!("…{}", &output[cut..]);
+    }
+    ui.set_job_shown(true);
+    ui.set_job_title(job.title.as_str().into());
+    ui.set_job_state(state);
+    let took = if job.not_sent {
+        Some(Duration::ZERO)
+    } else {
+        shared.took
+    };
+    ui.set_job_elapsed(elapsed(took.unwrap_or_else(|| job.started.elapsed())).into());
+    ui.set_job_output(output.into());
+    ui.set_job_running(state == 0);
 }
 
 /// Open the window and run until it is closed. Every crate is started in the background first.
@@ -337,17 +511,26 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
 
     let ui = AppWindow::new().map_err(|e| e.to_string())?;
     let selected = crates.first().map(|c| c.name.clone()).unwrap_or_default();
+    let saved = settings::load(&backend.config_path());
+    let palette = PALETTES
+        .iter()
+        .position(|p| p.name == saved.palette)
+        .unwrap_or(0);
     let state = Rc::new(RefCell::new(State {
         backend,
         crates,
         status: Vec::new(),
-        palette: 0,
-        dark: true,
+        palette,
+        dark: saved.dark,
         cat: "all".into(),
         tab: 0,
         query: String::new(),
         selected,
-        favs: HashSet::new(),
+        favs: saved.favourites.into_iter().collect(),
+        command: String::new(),
+        run_error: String::new(),
+        pending: None,
+        job: None,
     }));
     state.borrow_mut().refresh_status();
     refresh(&ui, &state.borrow());
@@ -377,19 +560,126 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
         s.query = query.to_string();
     });
     on!(on_select, |s, name| {
-        s.selected = name.to_string();
+        if s.selected != name.as_str() {
+            s.selected = name.to_string();
+            s.command.clear();
+            s.run_error.clear();
+        }
     });
+    {
+        let weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_pick_cmd(move |command| {
+            let mut s = state.borrow_mut();
+            s.command = command.to_string();
+            s.run_error.clear();
+            if let Some(ui) = weak.upgrade() {
+                ui.set_args_text("".into());
+                refresh(&ui, &s);
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_run_clicked(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            if s.command.is_empty() || s.job.as_ref().is_some_and(Job::running) {
+                return;
+            }
+            let checked = args::split(&ui.get_args_text()).and_then(|args| {
+                let line: Vec<String> = std::iter::once(s.command.clone()).chain(args).collect();
+                s.backend.check(&s.selected, &line).map(|()| line)
+            });
+            match checked {
+                Ok(line) => {
+                    s.run_error.clear();
+                    s.pending = Some(line);
+                }
+                Err(error) => s.run_error = error,
+            }
+            refresh(&ui, &s);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_confirm_no(move || {
+            let mut s = state.borrow_mut();
+            if let Some(line) = s.pending.take() {
+                s.job = Some(Job {
+                    crate_name: s.selected.clone(),
+                    title: title(&s.selected, &line),
+                    started: Instant::now(),
+                    not_sent: true,
+                    end_shown: true,
+                    stop: Arc::new(AtomicBool::new(false)),
+                    shared: Arc::default(),
+                });
+            }
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &s);
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_confirm_yes(move || {
+            let mut s = state.borrow_mut();
+            let Some(line) = s.pending.take() else { return };
+            let job = Job {
+                crate_name: s.selected.clone(),
+                title: title(&s.selected, &line),
+                started: Instant::now(),
+                not_sent: false,
+                end_shown: false,
+                stop: Arc::new(AtomicBool::new(false)),
+                shared: Arc::default(),
+            };
+            let backend = s.backend.clone();
+            let name = s.selected.clone();
+            let stop = job.stop.clone();
+            let shared = job.shared.clone();
+            let started = job.started;
+            std::thread::spawn(move || {
+                let lines = shared.clone();
+                let outcome = backend.run(&name, &line, &stop, &mut |text| {
+                    lines.lock().expect("job lock").lines.push(text);
+                });
+                let mut shared = shared.lock().expect("job lock");
+                shared.outcome = Some(outcome);
+                shared.took = Some(started.elapsed());
+            });
+            s.job = Some(job);
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &s);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        ui.on_stop_job(move || {
+            if let Some(job) = &state.borrow().job {
+                job.stop.store(true, Ordering::Relaxed);
+            }
+        });
+    }
     on!(on_fav, |s, name| {
         let name = name.to_string();
         if !s.favs.remove(&name) {
             s.favs.insert(name);
         }
+        s.save();
     });
     on!(on_pick_palette, |s, i| {
         s.palette = (i as usize).min(PALETTES.len() - 1);
+        s.save();
     });
     on!(on_set_dark, |s, dark| {
         s.dark = dark;
+        s.save();
     });
 
     let weak = ui.as_weak();
@@ -419,16 +709,42 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
         },
     );
 
-    Ok(Gui { ui, _timer: timer })
+    let job_timer = slint::Timer::default();
+    let weak = ui.as_weak();
+    job_timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(250),
+        move || {
+            let mut s = state.borrow_mut();
+            let Some(job) = s.job.as_mut() else { return };
+            if job.end_shown {
+                return;
+            }
+            job.end_shown = !job.running();
+            if let Some(ui) = weak.upgrade() {
+                refresh_job(&ui, &s);
+            }
+        },
+    );
+
+    Ok(Gui {
+        ui,
+        _timers: [timer, job_timer],
+    })
 }
 
-/// The built window. The status refresh runs for as long as it lives.
+/// The built window. The status refresh and the job display run for as long as it lives.
 pub struct Gui {
     ui: AppWindow,
-    _timer: slint::Timer,
+    _timers: [slint::Timer; 2],
 }
 
 impl Gui {
+    /// The window itself, for tests that press its buttons.
+    pub fn window(&self) -> &AppWindow {
+        &self.ui
+    }
+
     pub fn show(&self) -> Result<(), String> {
         self.ui.show().map_err(|e| e.to_string())
     }
@@ -470,6 +786,15 @@ help = "Save a new note: create <title> <body>"
         );
         assert!(!info.listener);
         assert!(CrateInfo::from_manifest("description = \"no name\"").is_none());
+    }
+
+    #[test]
+    fn job_title_quotes_arguments_with_spaces() {
+        let line = ["create", "shopping", "eggs, milk", ""].map(String::from);
+        assert_eq!(
+            title("notes", &line),
+            "notes create shopping \"eggs, milk\" \"\""
+        );
     }
 
     #[test]
