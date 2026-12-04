@@ -140,6 +140,7 @@ dependencies = [
  "hasher",
  "jiff",
  "log-reader",
+ "loudness-meter",
  "mail-parser",
  "media-converter",
  "metadata-probe",
@@ -2441,6 +2442,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "loudness-meter"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "serde",
 ]
 
 [[package]]

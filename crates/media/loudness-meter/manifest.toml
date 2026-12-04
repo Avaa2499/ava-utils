@@ -1,0 +1,16 @@
+name = "loudness-meter"
+description = "audio → loudness"
+uses = ["file-finder", "mic-recorder"]
+takes = ["audio"]
+gives = ["integrated_lufs", "loudness_range_lu", "timeline", "silences"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "measure"
+help = "Measure EBU R128 loudness and find silences at -50 dBFS for at least 200 ms: measure <audio-file>"
+
+[[settings]]
+name = "ffmpeg"
+default = "ffmpeg"
+help = "FFmpeg executable name or path, with the ebur128 and silencedetect filters"

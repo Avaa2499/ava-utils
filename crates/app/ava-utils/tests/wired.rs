@@ -1319,3 +1319,47 @@ fn encrypter_round_trips_a_local_file() {
     );
     assert_eq!(fs::read(source).unwrap(), bytes);
 }
+
+#[test]
+fn loudness_meter_measures_a_local_file_with_a_fake_decoder() {
+    let home = Home::new("loudness-meter", "");
+    let tool = home.dir.join("ffmpeg");
+    write_script(
+        &tool,
+        r#"#!/bin/sh
+set -eu
+test "$(cat "${10}")" = "fake recording"
+cat >&2 <<'REPORT'
+[Parsed_ebur128_1 @ address] t: 0.399977 TARGET:-23 LUFS M: -23.4 S:-120.7 I:-23.4 LUFS
+[Parsed_silencedetect_2 @ address] silence_start: 0.5
+[Parsed_silencedetect_2 @ address] silence_end: 1.0 | silence_duration: 0.5
+[Parsed_ebur128_1 @ address] Summary:
+  Integrated loudness:
+    I: -23.4 LUFS
+  Loudness range:
+    LRA: 0.0 LU
+REPORT
+"#,
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!("[loudness-meter]\nffmpeg = {:?}\n", tool.to_str().unwrap()),
+    )
+    .unwrap();
+    let input = home.dir.join("recording.wav");
+    fs::write(&input, "fake recording").unwrap();
+
+    let reply = home.ok(&["loudness-meter", "measure", input.to_str().unwrap()]);
+    assert_eq!(
+        reply,
+        serde_json::json!({
+            "integrated_lufs": -23.4,
+            "loudness_range_lu": 0.0,
+            "timeline": [
+                {"offset_ms": 400, "momentary_lufs": -23.4, "short_term_lufs": null}
+            ],
+            "silences": [{"start_offset_ms": 500, "end_offset_ms": 1000}]
+        })
+    );
+    assert_eq!(fs::read_to_string(input).unwrap(), "fake recording");
+}
