@@ -27,6 +27,7 @@ hasher = { path = "../../files/hasher" }
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 log-reader = { path = "../../system/log-reader" }
 metadata-probe = { path = "../../files/metadata-probe" }
+mail-parser = { path = "../../mail/mail-parser" }
 network-sensor = { path = "../../network/network-sensor" }
 notes = { path = "../../planning/notes" }
 package-lister = { path = "../../system/package-lister" }

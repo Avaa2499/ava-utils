@@ -53,7 +53,7 @@ impl Home {
 impl Drop for Home {
     fn drop(&mut self) {
         if let Some(pid) = self.pid() {
-            let _ = Command::new("kill").arg(pid).status();
+            let _ = Command::new("kill").args(["-9", &pid]).status();
         }
         let _ = fs::remove_dir_all(&self.0);
     }

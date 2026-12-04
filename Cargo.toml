@@ -13,6 +13,7 @@ members = [
     "crates/files/recent-files",
     "crates/files/syncer",
     "crates/files/trash-lister",
+    "crates/mail/mail-parser",
     "crates/media/audio-control",
     "crates/network/downloader",
     "crates/network/network-sensor",
