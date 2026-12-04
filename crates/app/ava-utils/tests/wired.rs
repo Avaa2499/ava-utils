@@ -643,21 +643,29 @@ fn downloader_get_from_local_server() {
 }
 
 /// A local HTTP server that answers its first request with `body` as JSON; returns its base URL.
-fn serve_json(body: &'static str) -> (String, std::thread::JoinHandle<()>) {
-    use std::io::{BufRead, BufReader};
+fn serve_json(body: impl Into<String>) -> (String, std::thread::JoinHandle<()>) {
+    use std::io::Read;
     use std::net::TcpListener;
+    let body = body.into();
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut length = 0;
         loop {
             let mut line = String::new();
             assert_ne!(reader.read_line(&mut line).unwrap(), 0);
             if line == "\r\n" {
                 break;
             }
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("content-length")
+            {
+                length = value.trim().parse().unwrap();
+            }
         }
+        reader.read_exact(&mut vec![0; length]).unwrap();
         let reply = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -1659,4 +1667,35 @@ fn attachment_saver_saves_a_parsed_local_email_attachment() {
     );
     assert_eq!(reply["warnings"], serde_json::json!([]));
     assert_eq!(reply["stopped"], false);
+}
+
+#[test]
+fn invoice_reader_checks_receipt_through_the_registered_command() {
+    let facts = serde_json::json!({
+        "sender": {"value": "Cafe", "source": {"line": 1, "quote": "Cafe"}},
+        "date": {"value": "2024-02-29", "source": {"line": 2, "quote": "29/02/2024"}},
+        "total": {"value": {"units": 250, "scale": 2}, "source": {"line": 4, "quote": "2.50"}},
+        "vat": null,
+        "items": [{
+            "description": {"value": "Tea", "source": {"line": 3, "quote": "Tea"}},
+            "amount": {"value": {"units": 250, "scale": 2}, "source": {"line": 3, "quote": "2.50"}}
+        }]
+    });
+    let body = serde_json::json!({"done": true, "response": facts.to_string()}).to_string();
+    let (url, server) = serve_json(body);
+    let address = url.trim_start_matches("http://").trim_end_matches('/');
+    let home = Home::new(
+        "invoice-reader",
+        &format!("[invoice-reader]\nmodel_address = {address:?}\nmodel = \"fake-model\"\n"),
+    );
+    let receipt = "Cafe\n29/02/2024\nTea 2.50\nTotal 2.50";
+    let reply = home.ok(&["invoice-reader", "read", receipt]);
+    server.join().unwrap();
+
+    assert_eq!(reply["unsure"], false);
+    assert_eq!(reply["sender"]["value"], "Cafe");
+    assert_eq!(reply["date_ms"]["value"], 1_709_164_800_000_i64);
+    assert_eq!(reply["total"]["value"]["units"], 250);
+    assert_eq!(reply["total"]["source"]["line"], 4);
+    assert_eq!(reply["items"][0]["description"]["value"], "Tea");
 }

@@ -564,6 +564,7 @@ dependencies = [
  "git-reader",
  "gui",
  "hasher",
+ "invoice-reader",
  "jiff",
  "log-reader",
  "loudness-meter",
@@ -4266,6 +4267,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "078ea7b7c29a2b4df841a7f6ac8775ff6074020c6776d48491ce2268e068f972"
 dependencies = [
  "unic-langid",
+]
+
+[[package]]
+name = "invoice-reader"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]

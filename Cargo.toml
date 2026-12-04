@@ -28,6 +28,7 @@ members = [
     "crates/media/player",
     "crates/media/media-converter",
     "crates/media/scene-splitter",
+    "crates/money/invoice-reader",
     "crates/network/downloader",
     "crates/network/network-sensor",
     "crates/network/weather-fetcher",
