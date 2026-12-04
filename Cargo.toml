@@ -19,6 +19,7 @@ members = [
     "crates/mail/mail-parser",
     "crates/media/audio-control",
     "crates/media/player",
+    "crates/media/media-converter",
     "crates/network/downloader",
     "crates/network/network-sensor",
     "crates/network/weather-fetcher",

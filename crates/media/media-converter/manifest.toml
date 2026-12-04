@@ -1,0 +1,47 @@
+name = "media-converter"
+description = "image, video or audio + target (format, size, time range, or one frame) → new file (another format, a smaller image, a clip, a gif, a still, its separate streams, a copy without metadata, the same N dB louder or quieter, or with subtitles burned in)"
+uses = ["file-finder", "file-watcher", "downloader", "camera-capture", "screen-capturer"]
+takes = ["media file", "target format", "size", "time range", "split points", "subtitle file", "volume change"]
+gives = ["new media files", "skipped streams"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "convert"
+help = "Convert media: convert <input> <output> [--size WIDTHxHEIGHT] [--clip START:END] [--drop-metadata] [--volume-db DB] [--burn-in FILE | --subtitles FILE]. Times are milliseconds."
+
+[[commands]]
+name = "frame"
+help = "Save one frame from a little way into a video: frame <input> <output-image>"
+
+[[commands]]
+name = "extract"
+help = "Extract each video, audio and subtitle stream: extract <input> <output-prefix>"
+
+[[commands]]
+name = "remove-ranges"
+help = "Remove time ranges from video and audio: remove-ranges <input> <output> <start:end>... (milliseconds)"
+
+[[commands]]
+name = "split"
+help = "Split media into pieces: split <input> <output-template> <time>... (milliseconds). The template supplies the format."
+
+[[settings]]
+name = "folder"
+default = "output"
+help = "Output folder, relative to the crate data folder unless absolute"
+
+[[settings]]
+name = "ffmpeg"
+default = "ffmpeg"
+help = "FFmpeg executable name on PATH or executable path"
+
+[[settings]]
+name = "ffprobe"
+default = "ffprobe"
+help = "FFprobe executable name on PATH or executable path"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Number of days to retain completed job replies"

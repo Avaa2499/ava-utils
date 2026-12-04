@@ -22,6 +22,7 @@ mod git_reader_adapter;
 mod hasher_adapter;
 mod log_reader_adapter;
 mod mail_parser_adapter;
+mod media_converter_adapter;
 mod metadata_probe_adapter;
 mod network_sensor_adapter;
 mod notes_adapter;
@@ -61,6 +62,8 @@ static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileF
 static FILE_MOVER: file_mover_adapter::FileMover = file_mover_adapter::FileMover;
 static GIT_READER: git_reader_adapter::GitReader = git_reader_adapter::GitReader;
 static HASHER: hasher_adapter::Hasher = hasher_adapter::Hasher;
+static MEDIA_CONVERTER: media_converter_adapter::MediaConverter =
+    media_converter_adapter::MediaConverter;
 static METADATA_PROBE: metadata_probe_adapter::MetadataProbe =
     metadata_probe_adapter::MetadataProbe;
 static SYSTEM_SENSOR: system_sensor_adapter::SystemSensor = system_sensor_adapter::SystemSensor;
@@ -107,6 +110,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &FILE_MOVER,
     &GIT_READER,
     &HASHER,
+    &MEDIA_CONVERTER,
     &METADATA_PROBE,
     &NOTES,
     &PLAYER,

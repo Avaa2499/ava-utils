@@ -1244,3 +1244,49 @@ fn player_reports_playback_activity_through_the_registered_command() {
     assert_eq!(final_reply["position_ms"], 45125);
     assert_eq!(final_reply["warnings"], serde_json::json!([]));
 }
+
+#[test]
+fn media_converter_converts_a_local_file_with_fake_tools() {
+    let home = Home::new("media-converter", "");
+    write_script(
+        &home.dir.join("ffprobe"),
+        r#"#!/bin/sh
+printf '%s\n' '{"streams":[{"index":0,"codec_type":"video"}]}'
+"#,
+    );
+    write_script(
+        &home.dir.join("ffmpeg"),
+        r#"#!/bin/sh
+set -eu
+seen=no
+for arg do
+    case "$arg" in scale=32:24) seen=yes;; esac
+done
+test "$seen" = yes
+printf 'new image' > "$arg"
+"#,
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[media-converter]\nfolder = \"{0}/out\"\nffmpeg = \"{0}/ffmpeg\"\nffprobe = \"{0}/ffprobe\"\njob_memory_days = 1\n",
+            home.dir.display()
+        ),
+    ).unwrap();
+    let input = home.dir.join("input.png");
+    let output = home.dir.join("out/small.webp");
+    fs::write(&input, b"original image").unwrap();
+
+    let reply = home.ok(&[
+        "media-converter",
+        "convert",
+        input.to_str().unwrap(),
+        "small.webp",
+        "--size",
+        "32x24",
+    ]);
+    assert_eq!(reply["files"], serde_json::json!([output]));
+    assert_eq!(reply["skipped"], serde_json::json!([]));
+    assert_eq!(fs::read(output).unwrap(), b"new image");
+    assert_eq!(fs::read(input).unwrap(), b"original image");
+}

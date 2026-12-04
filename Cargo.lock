@@ -73,6 +73,7 @@ dependencies = [
  "jiff",
  "log-reader",
  "mail-parser",
+ "media-converter",
  "metadata-probe",
  "network-sensor",
  "notes",
@@ -1913,6 +1914,15 @@ checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
 dependencies = [
  "cfg-if",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "media-converter"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
