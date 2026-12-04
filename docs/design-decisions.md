@@ -16,3 +16,4 @@ Why the bigger choices in [architecture.md](architecture.md) were made.
 - **Answers don't depend on earlier callers.** A sensor reads fresh each time, so the same question always means the same thing.
 - **`au` is a visitor, not a crate.** It sends a command, waits for "done", prints the reply and exits, like the user.
 - **The relay crate is always off unless the user turns it on.** Never the AI or a flow.
+- **The GUI uses the colour scheme of Ava's website.** The six palettes from the website's `src/themes/palettes.ts` (Tidepool, Fjord, Hearth, Marmalade, Plum & Brass, Midnight Emerald), each in light and dark, with Atkinson Hyperlegible as the font. Ava already refined them there, so the GUI matches instead of starting over.
