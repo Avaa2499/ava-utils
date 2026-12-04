@@ -27,6 +27,7 @@ members = [
     "crates/media/loudness-meter",
     "crates/media/player",
     "crates/media/media-converter",
+    "crates/media/playback-log",
     "crates/media/scene-splitter",
     "crates/money/invoice-reader",
     "crates/network/downloader",

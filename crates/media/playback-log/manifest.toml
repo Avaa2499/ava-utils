@@ -1,0 +1,37 @@
+name = "playback-log"
+description = "what the player did → what you played, when, how far, where you skipped; what is unfinished and where; what gets skipped most; stats (most played, hours per week, yearly review, on this day)"
+uses = ["player"]
+
+takes = ["playback events", "history views", "entry or history to delete"]
+gives = ["play history", "unfinished media and resume positions", "most skipped media", "playback stats"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "record"
+help = "Save a player report: record <event-json>"
+
+[[commands]]
+name = "history"
+help = "Show reports and their entry IDs"
+
+[[commands]]
+name = "unfinished"
+help = "Show the last reported stop positions for possible resume"
+
+[[commands]]
+name = "most-skipped"
+help = "Rank files by their reported skips"
+
+[[commands]]
+name = "stats"
+help = "Show playback totals, a UTC yearly review and this day in past years: stats [as_of_ms]"
+
+[[commands]]
+name = "delete"
+help = "Delete one entry or all history: delete <id | --all>"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Days to keep completed write replies"
