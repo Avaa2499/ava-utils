@@ -1234,6 +1234,38 @@ fn document_converter_splits_a_pdf_into_a_new_file() {
 }
 
 #[test]
+fn playback_log_records_a_player_report_and_shows_where_to_resume() {
+    let home = Home::new("playback-log", "[playback-log]\njob_memory_days = 1\n");
+    let file = home.dir.join("movie.mkv");
+    fs::write(&file, b"fake media").unwrap();
+    let event = serde_json::to_string(&player::Response {
+        file: file.clone(),
+        action: player::Action::Stopped,
+        position_ms: 41_200,
+        time_ms: 1_700_000_000_000,
+        warnings: vec![],
+    })
+    .unwrap();
+
+    assert_eq!(
+        home.ok(&["playback-log", "record", &event]),
+        serde_json::json!({"Recorded": {"id": 1}})
+    );
+    assert_eq!(
+        home.ok(&["playback-log", "unfinished"]),
+        serde_json::json!({"Unfinished": {"entries": [{"file": file, "position_ms": 41_200}]}})
+    );
+    assert_eq!(
+        home.ok(&["playback-log", "delete", "1"]),
+        serde_json::json!({"Deleted": {"count": 1}})
+    );
+    assert_eq!(
+        home.ok(&["playback-log", "history"]),
+        serde_json::json!({"History": {"entries": []}})
+    );
+}
+
+#[test]
 fn player_reports_playback_activity_through_the_registered_command() {
     let home = Home::new("player", "");
     let library = home.dir.join("fake-mpv.so");
