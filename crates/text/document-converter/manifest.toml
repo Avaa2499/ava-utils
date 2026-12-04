@@ -1,0 +1,58 @@
+name = "document-converter"
+description = "documents → a new document (PDFs split, joined or filled; images into a PDF; one ebook format into another)"
+uses = ["file-finder"]
+takes = ["documents"]
+gives = ["path to a new document"]
+output = "one"
+listener = false
+max_job_time = 600
+
+[[commands]]
+name = "split"
+help = "Copy selected PDF pages into a new PDF: split <input.pdf> <pages, e.g. 1-3,5> <output.pdf>"
+
+[[commands]]
+name = "join"
+help = "Join PDFs in input order: join <output.pdf> <first.pdf> <second.pdf> [more PDFs...]"
+
+[[commands]]
+name = "fill"
+help = "Fill PDF form fields: fill <input.pdf> <data.fdf or data.xfdf> <output.pdf>"
+
+[[commands]]
+name = "images-to-pdf"
+help = "Put images into a new PDF in input order: images-to-pdf <output.pdf> <image> [more images...]"
+
+[[commands]]
+name = "convert-ebook"
+help = "Convert an ebook to the format named by the output extension: convert-ebook <input> <output>"
+
+[[settings]]
+name = "output_folder"
+default = "output"
+help = "Folder for new documents. Relative paths start in the crate data folder. Output names must be new."
+
+[[settings]]
+name = "qpdf_path"
+default = "qpdf"
+help = "Executable for splitting and joining PDFs. A bare name uses PATH."
+
+[[settings]]
+name = "pdftk_path"
+default = "pdftk"
+help = "Executable for filling PDF forms. A bare name uses PATH."
+
+[[settings]]
+name = "img2pdf_path"
+default = "img2pdf"
+help = "Executable for making a PDF from images. A bare name uses PATH."
+
+[[settings]]
+name = "ebook_convert_path"
+default = "ebook-convert"
+help = "Calibre executable for converting ebooks. A bare name uses PATH."
+
+[[settings]]
+name = "job_memory_days"
+default = 7
+help = "Number of days to keep replies to completed jobs."
