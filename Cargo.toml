@@ -47,6 +47,7 @@ members = [
     "crates/system/update-checker",
     "crates/system/usb-watcher",
     "crates/text/document-converter",
+    "crates/text/secret-finder",
     "crates/text/text-extractor",
 ]
 

@@ -1504,3 +1504,23 @@ for arg do :; done
     assert_eq!(reply["skipped"], serde_json::json!([]));
     assert_eq!(fs::read(a).unwrap(), original);
 }
+
+#[test]
+fn secret_finder_scans_a_local_file_and_returns_only_a_prefix() {
+    let home = Home::new("secret-finder", "[secret-finder]\n");
+    let path = home.dir.join("sample.txt");
+    let secret = format!("ghp_{}", "a".repeat(36));
+    let content = format!("example\nkey={secret}\n");
+    fs::write(&path, &content).unwrap();
+
+    let reply = home.ok(&["secret-finder", "scan", path.to_str().unwrap()]);
+    assert_eq!(
+        reply,
+        serde_json::json!({
+            "findings": [{"kind": "GitHub", "line": 2, "column": 5, "prefix": "ghp_"}],
+            "warnings": [],
+            "stopped": false,
+        }),
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), content);
+}
