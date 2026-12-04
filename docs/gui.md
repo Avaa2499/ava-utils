@@ -60,5 +60,5 @@ These screens stay out until the runtime has what they show:
 
 ## Building
 
-- Slint's text needs fontconfig at build time: `sudo dnf install fontconfig-devel`. The prototype got around this with a link shim in /tmp, which isn't fit for the real build.
+- Slint finds system fonts through fontconfig (via parley/fontique). Enable fontique's `fontconfig-dlopen` feature so fontconfig is loaded when the program starts instead of linked at build time: then building needs no `fontconfig-devel`, and the program still runs on any desktop Linux, which always has fontconfig. Checked on the prototype.
 - Weak machines: `SLINT_BACKEND=winit-software` draws with the CPU only. A setting can make that the default later.
