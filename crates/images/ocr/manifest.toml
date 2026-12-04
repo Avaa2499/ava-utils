@@ -1,0 +1,22 @@
+name = "ocr"
+description = "image → text"
+uses = ["screen-capturer", "clipboard"]
+takes = ["image"]
+gives = ["text", "lines"]
+output = "one"
+listener = false
+max_job_time = 300
+
+[[commands]]
+name = "read"
+help = "Read text and line positions in an image: read <image-file>"
+
+[[settings]]
+name = "tesseract_path"
+default = "tesseract"
+help = "Local Tesseract executable. Use an absolute path or a name on PATH."
+
+[[settings]]
+name = "language"
+default = "eng"
+help = "Installed Tesseract language codes joined by +, such as eng+fra."

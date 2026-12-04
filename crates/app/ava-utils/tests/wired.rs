@@ -1415,3 +1415,39 @@ printf '%s\n' 'frame:0 pts:0 pts_time:0' 'lavfi.scene_score=0' \
     );
     assert_eq!(fs::read_to_string(video).unwrap(), "original video");
 }
+
+#[test]
+fn ocr_reads_text_and_line_positions_through_the_registered_command() {
+    let home = Home::new("ocr", "");
+    write_script(
+        &home.dir.join("tesseract"),
+        r#"#!/bin/sh
+set -eu
+[ "$*" = 'stdin stdout -l deu tsv' ]
+[ "$(cat)" = 'fake image' ]
+printf 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n'
+printf '4\t1\t1\t1\t1\t0\t8\t12\t40\t9\t-1\t\n'
+printf '5\t1\t1\t1\t1\t1\t8\t12\t40\t9\t95\tHallo\n'
+"#,
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[ocr]\ntesseract_path = \"{}/tesseract\"\nlanguage = \"deu\"\n",
+            home.dir.display()
+        ),
+    )
+    .unwrap();
+    let image = home.dir.join("input.png");
+    fs::write(&image, "fake image").unwrap();
+
+    let reply = home.ok(&["ocr", "read", image.to_str().unwrap()]);
+    assert_eq!(
+        reply,
+        serde_json::json!({
+            "text": "Hallo",
+            "lines": [{"text": "Hallo", "page": 0, "left": 8, "top": 12, "width": 40, "height": 9}]
+        })
+    );
+    assert_eq!(fs::read_to_string(image).unwrap(), "fake image");
+}

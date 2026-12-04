@@ -29,6 +29,7 @@ mod media_converter_adapter;
 mod metadata_probe_adapter;
 mod network_sensor_adapter;
 mod notes_adapter;
+mod ocr_adapter;
 mod package_lister_adapter;
 mod player_adapter;
 mod process_lister_adapter;
@@ -99,6 +100,7 @@ static NETWORK_SENSOR: network_sensor_adapter::NetworkSensor =
     network_sensor_adapter::NetworkSensor;
 static MAIL_PARSER: mail_parser_adapter::MailParser = mail_parser_adapter::MailParser;
 static NOTES: notes_adapter::Notes = notes_adapter::Notes;
+static OCR: ocr_adapter::Ocr = ocr_adapter::Ocr;
 static PLAYER: player_adapter::Player = player_adapter::Player;
 static SCENE_SPLITTER: scene_splitter_adapter::SceneSplitter =
     scene_splitter_adapter::SceneSplitter;
@@ -127,6 +129,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &MEDIA_CONVERTER,
     &METADATA_PROBE,
     &NOTES,
+    &OCR,
     &PLAYER,
     &NETWORK_SENSOR,
     &WEB_SEARCHER,
