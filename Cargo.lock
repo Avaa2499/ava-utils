@@ -748,6 +748,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bluetooth"
+version = "0.1.0"
+dependencies = [
+ "async-io",
+ "au-core",
+ "futures-lite",
+ "serde",
+ "tempfile",
+ "zbus",
+]
+
+[[package]]
 name = "borsh"
 version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
