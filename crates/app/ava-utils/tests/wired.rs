@@ -840,3 +840,19 @@ fn syncer_add_folder_against_a_fake_syncthing() {
     let log = fs::read_to_string(home.dir.join("syncer/logs/syncer.log")).unwrap_or_default();
     assert!(!log.contains("wired-test-key"));
 }
+
+#[test]
+fn hasher_hash_and_verify_a_local_file() {
+    let home = Home::new("hasher", "[hasher]\nalgorithm = \"sha256\"\n");
+    let file = home.dir.join("input");
+    fs::write(&file, b"abc").unwrap();
+    let file = file.to_str().unwrap();
+    let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    let hash = home.ok(&["hasher", "hash", file]);
+    assert_eq!(hash["Hash"]["algorithm"], "sha256");
+    assert_eq!(hash["Hash"]["digest"], digest);
+    let verified = home.ok(&["hasher", "verify", file, digest]);
+    assert_eq!(verified["Verified"]["matches"], true);
+    assert_eq!(fs::read(file).unwrap(), b"abc");
+}

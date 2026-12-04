@@ -65,6 +65,7 @@ dependencies = [
  "file-watcher",
  "firmware-lister",
  "git-reader",
+ "hasher",
  "jiff",
  "log-reader",
  "network-sensor",
