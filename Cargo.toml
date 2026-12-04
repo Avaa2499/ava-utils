@@ -8,6 +8,7 @@ members = [
     "crates/files/file-finder",
     "crates/files/file-watcher",
     "crates/files/git-reader",
+    "crates/files/hasher",
     "crates/files/recent-files",
     "crates/files/syncer",
     "crates/files/trash-lister",

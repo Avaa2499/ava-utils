@@ -1,0 +1,20 @@
+name = "hasher"
+description = "file → content hash, or match / no match against an expected hash"
+uses = ["file-finder", "file-watcher"]
+takes = ["file", "expected hash"]
+gives = ["content hash", "match / no match"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "hash"
+help = "Compute a file hash: hash <file> [--algorithm <blake3|sha256|md5>]"
+
+[[commands]]
+name = "verify"
+help = "Check an expected hex hash: verify <file> <expected> [--algorithm <blake3|sha256|md5>]"
+
+[[settings]]
+name = "algorithm"
+default = "blake3"
+help = "Default hash algorithm: blake3, sha256, or md5"

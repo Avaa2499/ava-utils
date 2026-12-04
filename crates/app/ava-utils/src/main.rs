@@ -15,6 +15,7 @@ mod file_finder_adapter;
 mod file_watcher_adapter;
 mod firmware_lister_adapter;
 mod git_reader_adapter;
+mod hasher_adapter;
 mod log_reader_adapter;
 mod network_sensor_adapter;
 mod notes_adapter;
@@ -44,6 +45,7 @@ static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
 static GIT_READER: git_reader_adapter::GitReader = git_reader_adapter::GitReader;
+static HASHER: hasher_adapter::Hasher = hasher_adapter::Hasher;
 static SYSTEM_SENSOR: system_sensor_adapter::SystemSensor = system_sensor_adapter::SystemSensor;
 static PROCESS_LISTER: process_lister_adapter::ProcessLister =
     process_lister_adapter::ProcessLister;
@@ -77,6 +79,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &DISK_USAGE,
     &FILE_FINDER,
     &GIT_READER,
+    &HASHER,
     &NOTES,
     &NETWORK_SENSOR,
     &WEB_SEARCHER,
