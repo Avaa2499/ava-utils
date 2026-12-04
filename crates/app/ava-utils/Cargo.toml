@@ -25,6 +25,7 @@ document-converter = { path = "../../text/document-converter" }
 downloader = { path = "../../network/downloader" }
 encrypter = { path = "../../files/encrypter" }
 drive-health-reader = { path = "../../system/drive-health-reader" }
+duplicate-finder = { path = "../../files/duplicate-finder" }
 file-finder = { path = "../../files/file-finder" }
 file-mover = { path = "../../files/file-mover" }
 file-watcher = { path = "../../files/file-watcher" }

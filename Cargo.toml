@@ -8,6 +8,7 @@ members = [
     "crates/files/compression",
     "crates/files/bulk-renamer",
     "crates/files/disk-usage",
+    "crates/files/duplicate-finder",
     "crates/files/encrypter",
     "crates/files/file-finder",
     "crates/files/file-mover",

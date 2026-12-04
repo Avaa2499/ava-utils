@@ -1,0 +1,14 @@
+[package]
+name = "duplicate-finder"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+[dependencies]
+au-core.workspace = true
+hasher = { path = "../hasher" }
+image = { version = "0.25", default-features = false, features = ["pnm"] }
+media-converter = { path = "../../media/media-converter" }
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
