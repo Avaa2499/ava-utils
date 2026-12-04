@@ -566,6 +566,7 @@ dependencies = [
  "hasher",
  "invoice-reader",
  "jiff",
+ "keyword-extractor",
  "log-reader",
  "loudness-meter",
  "mail-parser",
@@ -4474,6 +4475,16 @@ checksum = "0fbe853b403ae61a04233030ae8a79d94975281ed9770a1f9e246732b534b28d"
 dependencies = [
  "bitflags 2.13.2",
  "serde",
+]
+
+[[package]]
+name = "keyword-extractor"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
