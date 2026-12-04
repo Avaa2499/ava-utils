@@ -1,0 +1,11 @@
+name = "secret-finder"
+description = "text → passwords and API keys left in files"
+uses = ["text-extractor"]
+takes = ["text"]
+gives = ["findings", "warnings", "stopped"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "scan"
+help = "Find possible secrets in a text file: scan <file>"
