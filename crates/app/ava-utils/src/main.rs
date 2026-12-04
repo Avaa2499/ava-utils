@@ -15,6 +15,7 @@ mod disk_usage_adapter;
 mod document_converter_adapter;
 mod downloader_adapter;
 mod drive_health_reader_adapter;
+mod duplicate_finder_adapter;
 mod encrypter_adapter;
 mod file_finder_adapter;
 mod file_mover_adapter;
@@ -65,6 +66,8 @@ static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
 static DOCUMENT_CONVERTER: document_converter_adapter::DocumentConverter =
     document_converter_adapter::DocumentConverter;
+static DUPLICATE_FINDER: duplicate_finder_adapter::DuplicateFinder =
+    duplicate_finder_adapter::DuplicateFinder;
 static ENCRYPTER: encrypter_adapter::Encrypter = encrypter_adapter::Encrypter;
 static FILE_FINDER: file_finder_adapter::FileFinder = file_finder_adapter::FileFinder;
 static FILE_MOVER: file_mover_adapter::FileMover = file_mover_adapter::FileMover;
@@ -120,6 +123,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &CONTACTS,
     &DISK_USAGE,
     &DOCUMENT_CONVERTER,
+    &DUPLICATE_FINDER,
     &ENCRYPTER,
     &FILE_FINDER,
     &FILE_MOVER,

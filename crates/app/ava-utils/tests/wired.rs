@@ -1451,3 +1451,56 @@ printf '5\t1\t1\t1\t1\t1\t8\t12\t40\t9\t95\tHallo\n'
     );
     assert_eq!(fs::read_to_string(image).unwrap(), "fake image");
 }
+
+#[test]
+fn duplicate_finder_reports_look_alikes_and_hard_links() {
+    let home = Home::new("duplicate-finder", "");
+    write_script(
+        &home.dir.join("ffprobe"),
+        r#"#!/bin/sh
+printf '%s\n' '{"streams":[{"index":0,"codec_type":"video"}]}'
+"#,
+    );
+    write_script(
+        &home.dir.join("ffmpeg"),
+        r#"#!/bin/sh
+set -eu
+for arg do :; done
+{
+    printf 'P6\n8 8\n255\n'
+    i=0
+    while [ "$i" -lt 64 ]; do
+        printf 'rgb'
+        i=$((i+1))
+    done
+} > "$arg"
+"#,
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[duplicate-finder]\nstrictness = \"look-alike\"\nsimilarity = 100\nffmpeg = \"{0}/ffmpeg\"\nffprobe = \"{0}/ffprobe\"\n",
+            home.dir.display()
+        ),
+    )
+    .unwrap();
+    let a = home.dir.join("a.ppm");
+    let b = home.dir.join("b.ppm");
+    let link = home.dir.join("link.ppm");
+    let original = b"P6\n1 1\n255\nrgb";
+    fs::write(&a, original).unwrap();
+    fs::write(&b, b"P6\n2 1\n255\nrgbrgb").unwrap();
+    fs::hard_link(&a, &link).unwrap();
+
+    let reply = home.ok(&[
+        "duplicate-finder",
+        "find",
+        b.to_str().unwrap(),
+        link.to_str().unwrap(),
+        a.to_str().unwrap(),
+    ]);
+    assert_eq!(reply["groups"], serde_json::json!([[a, b]]));
+    assert_eq!(reply["hard_links"], serde_json::json!([[a, link]]));
+    assert_eq!(reply["skipped"], serde_json::json!([]));
+    assert_eq!(fs::read(a).unwrap(), original);
+}

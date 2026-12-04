@@ -1,0 +1,31 @@
+name = "duplicate-finder"
+description = "files → groups of copies: exact (same contents) or look-alike (images)"
+uses = ["hasher", "media-converter"]
+takes = ["files"]
+gives = ["groups", "hard_links", "skipped"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "find"
+help = "Group copies among the given files: find <file>..."
+
+[[settings]]
+name = "strictness"
+default = "exact"
+help = "Compare equal-size files by content hash (exact), or compare image previews (look-alike)"
+
+[[settings]]
+name = "similarity"
+default = "92"
+help = "Minimum image similarity, an integer from 0 to 100. Every pair in a group must meet it."
+
+[[settings]]
+name = "ffmpeg"
+default = "ffmpeg"
+help = "FFmpeg executable name on PATH or executable path for image previews"
+
+[[settings]]
+name = "ffprobe"
+default = "ffprobe"
+help = "FFprobe executable name on PATH or executable path for image previews"
