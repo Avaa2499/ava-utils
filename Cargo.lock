@@ -77,6 +77,7 @@ dependencies = [
  "metadata-probe",
  "network-sensor",
  "notes",
+ "ocr",
  "package-lister",
  "player",
  "process-lister",

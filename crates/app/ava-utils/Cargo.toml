@@ -35,6 +35,7 @@ mail-parser = { path = "../../mail/mail-parser" }
 media-converter = { path = "../../media/media-converter" }
 network-sensor = { path = "../../network/network-sensor" }
 notes = { path = "../../planning/notes" }
+ocr = { path = "../../images/ocr" }
 package-lister = { path = "../../system/package-lister" }
 player = { path = "../../media/player" }
 process-lister = { path = "../../system/process-lister" }
