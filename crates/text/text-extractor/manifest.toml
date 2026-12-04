@@ -1,0 +1,27 @@
+name = "text-extractor"
+description = "pdf/docx/html → plain text, word count, reading time"
+uses = ["file-finder", "downloader"]
+takes = ["document path", "words per minute"]
+gives = ["plain text", "word count", "reading time", "OCR needed", "warnings"]
+output = "one"
+listener = false
+max_job_time = 300
+
+[[commands]]
+name = "extract"
+help = "Extract document text: extract <file> [words-per-minute]"
+
+[[settings]]
+name = "pdftotext_path"
+default = "pdftotext"
+help = "Poppler executable that reads PDF text and layout"
+
+[[settings]]
+name = "pdfimages_path"
+default = "pdfimages"
+help = "Poppler executable that checks PDFs without extracted text for images"
+
+[[settings]]
+name = "antiword_path"
+default = "antiword"
+help = "Executable that reads legacy Word (.doc) files"

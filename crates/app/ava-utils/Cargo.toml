@@ -37,6 +37,7 @@ recent-files = { path = "../../files/recent-files" }
 serde_json = "1"
 syncer = { path = "../../files/syncer" }
 system-sensor = { path = "../../system/system-sensor" }
+text-extractor = { path = "../../text/text-extractor" }
 todo-list = { path = "../../planning/todo-list" }
 trash-lister = { path = "../../files/trash-lister" }
 usb-watcher = { path = "../../system/usb-watcher" }

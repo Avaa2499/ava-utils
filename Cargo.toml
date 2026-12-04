@@ -33,6 +33,7 @@ members = [
     "crates/system/process-watchdog",
     "crates/system/system-sensor",
     "crates/system/usb-watcher",
+    "crates/text/text-extractor",
 ]
 
 [workspace.package]

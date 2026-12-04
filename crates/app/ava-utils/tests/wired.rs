@@ -977,3 +977,41 @@ fn process_watchdog_scores_usage_and_reads_crashes_from_fakes() {
     assert_eq!(names, ["dumped", "prog", "clock"], "{found}");
     assert!(found["Crashes"]["warnings"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn text_extractor_extracts_pdf_through_the_registered_command() {
+    let home = Home::new("text-extractor", "");
+    write_script(
+        &home.dir.join("pdftotext"),
+        "#!/bin/sh\ntest \"$1 $2 $3 $5\" = \"-layout -enc UTF-8 -\" || exit 77\ntest -f \"$4\" || exit 78\nprintf 'A short document\\f'\n",
+    );
+    for name in ["pdfimages", "antiword"] {
+        write_script(&home.dir.join(name), "#!/bin/sh\nexit 79\n");
+    }
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[text-extractor]\npdftotext_path = \"{0}/pdftotext\"\npdfimages_path = \"{0}/pdfimages\"\nantiword_path = \"{0}/antiword\"\n",
+            home.dir.display()
+        ),
+    )
+    .unwrap();
+    let document = home.dir.join("input.pdf");
+    let input = b"%PDF-1.7";
+    fs::write(&document, input).unwrap();
+
+    let reply = home.ok(&[
+        "text-extractor",
+        "extract",
+        document.to_str().unwrap(),
+        "120",
+    ]);
+    assert_eq!(
+        reply["Text"],
+        serde_json::json!({
+            "text": "A short document", "word_count": 3,
+            "reading_time_ms": 1500, "warnings": []
+        }),
+    );
+    assert_eq!(fs::read(document).unwrap(), input);
+}
