@@ -10,6 +10,7 @@ mod clipboard_adapter;
 mod clock_adapter;
 mod compression_adapter;
 mod contacts_adapter;
+mod crash_reporter_adapter;
 mod crashtest_adapter;
 mod disk_usage_adapter;
 mod document_converter_adapter;
@@ -63,6 +64,8 @@ static BULK_RENAMER: bulk_renamer_adapter::BulkRenamer = bulk_renamer_adapter::B
 static CALENDAR: calendar_adapter::Calendar = calendar_adapter::Calendar;
 static COMPRESSION: compression_adapter::Compression = compression_adapter::Compression;
 static CONTACTS: contacts_adapter::Contacts = contacts_adapter::Contacts;
+static CRASH_REPORTER: crash_reporter_adapter::CrashReporter =
+    crash_reporter_adapter::CrashReporter;
 static DISK_USAGE: disk_usage_adapter::DiskUsage = disk_usage_adapter::DiskUsage;
 static DOCUMENT_CONVERTER: document_converter_adapter::DocumentConverter =
     document_converter_adapter::DocumentConverter;
@@ -121,6 +124,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &CALENDAR,
     &COMPRESSION,
     &CONTACTS,
+    &CRASH_REPORTER,
     &DISK_USAGE,
     &DOCUMENT_CONVERTER,
     &DUPLICATE_FINDER,

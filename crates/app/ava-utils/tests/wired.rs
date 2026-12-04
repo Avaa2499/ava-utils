@@ -1504,3 +1504,39 @@ for arg do :; done
     assert_eq!(reply["skipped"], serde_json::json!([]));
     assert_eq!(fs::read(a).unwrap(), original);
 }
+
+#[test]
+fn crash_reporter_saves_a_local_report_from_a_watchdog_signal() {
+    let home = Home::new("crash-reporter", "");
+    fs::create_dir(home.dir.join("system-logs")).unwrap();
+    fs::create_dir(home.dir.join("cores")).unwrap();
+    fs::write(
+        home.dir.join("system-logs/syslog"),
+        "<34>1 1970-01-01T00:00:59Z host demo 42 id - before the crash\n",
+    )
+    .unwrap();
+    fs::write(home.dir.join("cores/core.demo.1000.boot.42.60000000"), "").unwrap();
+    write_script(
+        &home.dir.join("dmesg"),
+        "#!/bin/sh\nprintf '%s\\n' 'kern :err : 1970-01-01T00:01:00+00:00 demo[42]: segfault at 0'\n",
+    );
+    write_script(&home.dir.join("journalctl"), "#!/bin/sh\n");
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[crash-reporter]\nlog_dir = \"{0}/system-logs\"\ndmesg_path = \"{0}/dmesg\"\njournalctl_path = \"{0}/journalctl\"\ncoredump_dir = \"{0}/cores\"\ncrate_logs_dir = \"{0}/crate-logs\"\njob_memory_days = 7\n",
+            home.dir.display(),
+        ),
+    ).unwrap();
+    let signal = r#"{"program":"demo","pid":42,"time_ms":60000,"source":"kernel","kind":"segfault","detail":"demo[42]: segfault at 0"}"#;
+    let reply = home.ok(&["crash-reporter", "report", signal]);
+    assert_eq!(reply["report"]["occurrences"], 1);
+    assert_eq!(reply["report"]["core_dumped"], true);
+    assert_eq!(reply["report"]["kernel_message"], "demo[42]: segfault at 0");
+    assert_eq!(reply["report"]["logs"][0]["message"], "before the crash");
+    assert_eq!(reply["warnings"], serde_json::json!([]));
+    let path = PathBuf::from(reply["report_path"].as_str().unwrap());
+    assert!(path.starts_with(home.dir.join("crash-reporter/reports")));
+    let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(saved["report"], reply["report"]);
+}
