@@ -30,6 +30,7 @@ members = [
     "crates/system/log-reader",
     "crates/system/package-lister",
     "crates/system/process-lister",
+    "crates/system/process-watchdog",
     "crates/system/system-sensor",
     "crates/system/usb-watcher",
 ]

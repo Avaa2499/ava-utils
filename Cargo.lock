@@ -1951,6 +1951,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "process-watchdog"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "prodash"
 version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
