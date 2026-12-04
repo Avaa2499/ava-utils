@@ -10,6 +10,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 mod store;
 mod views;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     Record(PlayerReport),
