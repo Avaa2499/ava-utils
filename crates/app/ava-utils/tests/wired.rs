@@ -1504,3 +1504,47 @@ for arg do :; done
     assert_eq!(reply["skipped"], serde_json::json!([]));
     assert_eq!(fs::read(a).unwrap(), original);
 }
+
+#[test]
+fn attachment_saver_saves_a_parsed_local_email_attachment() {
+    let parser = Home::new("mail-parser", "");
+    let home = Home::new(
+        "attachment-saver",
+        "[attachment-saver]\njob_memory_days = 1\n",
+    );
+    let email = parser.dir.join("local.eml");
+    fs::write(
+        &email,
+        concat!(
+            "Message-ID: <local@example.invalid>\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/mixed; boundary=local\r\n\r\n",
+            "--local\r\nContent-Type: text/plain\r\n\r\nHello\r\n",
+            "--local\r\nContent-Type: application/octet-stream\r\n",
+            "Content-Disposition: attachment; filename=sample.bin\r\n",
+            "Content-Transfer-Encoding: base64\r\n\r\nAAH/\r\n",
+            "--local--\r\n",
+        ),
+    )
+    .unwrap();
+    let parsed = parser.ok(&["mail-parser", "parse", email.to_str().unwrap()]);
+    let input = home.dir.join("parsed.json");
+    fs::write(&input, serde_json::to_vec(&parsed).unwrap()).unwrap();
+
+    let reply = home.ok(&[
+        "attachment-saver",
+        "save",
+        "<local@example.invalid>",
+        input.to_str().unwrap(),
+    ]);
+    let path = PathBuf::from(reply["files"][0].as_str().unwrap());
+    assert!(path.starts_with(home.dir.join("attachment-saver/messages")));
+    assert_eq!(path.file_name().unwrap(), "sample.bin");
+    assert_eq!(fs::read(&path).unwrap(), [0, 1, 255]);
+    assert_eq!(
+        fs::read_to_string(path.with_file_name(".message-id")).unwrap(),
+        "<local@example.invalid>"
+    );
+    assert_eq!(reply["warnings"], serde_json::json!([]));
+    assert_eq!(reply["stopped"], false);
+}
