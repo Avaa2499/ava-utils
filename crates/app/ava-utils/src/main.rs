@@ -27,6 +27,7 @@ mod firmware_lister_adapter;
 mod git_reader_adapter;
 mod hasher_adapter;
 mod invoice_reader_adapter;
+mod keyword_extractor_adapter;
 mod log_reader_adapter;
 mod loudness_meter_adapter;
 mod mail_parser_adapter;
@@ -85,6 +86,8 @@ static GIT_READER: git_reader_adapter::GitReader = git_reader_adapter::GitReader
 static HASHER: hasher_adapter::Hasher = hasher_adapter::Hasher;
 static INVOICE_READER: invoice_reader_adapter::InvoiceReader =
     invoice_reader_adapter::InvoiceReader;
+static KEYWORD_EXTRACTOR: keyword_extractor_adapter::KeywordExtractor =
+    keyword_extractor_adapter::KeywordExtractor;
 static LOUDNESS_METER: loudness_meter_adapter::LoudnessMeter =
     loudness_meter_adapter::LoudnessMeter;
 static MEDIA_CONVERTER: media_converter_adapter::MediaConverter =
@@ -146,6 +149,7 @@ const CRATES: &[&dyn CrateAdapter] = &[
     &GIT_READER,
     &HASHER,
     &INVOICE_READER,
+    &KEYWORD_EXTRACTOR,
     &LOUDNESS_METER,
     &MEDIA_CONVERTER,
     &METADATA_PROBE,

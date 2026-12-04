@@ -37,6 +37,7 @@ git-reader = { path = "../../files/git-reader" }
 hasher = { path = "../../files/hasher" }
 invoice-reader = { path = "../../money/invoice-reader" }
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+keyword-extractor = { path = "../../text/keyword-extractor" }
 log-reader = { path = "../../system/log-reader" }
 loudness-meter = { path = "../../media/loudness-meter" }
 metadata-probe = { path = "../../files/metadata-probe" }

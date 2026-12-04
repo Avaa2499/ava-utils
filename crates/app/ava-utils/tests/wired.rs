@@ -1699,3 +1699,34 @@ fn invoice_reader_checks_receipt_through_the_registered_command() {
     assert_eq!(reply["total"]["source"]["line"], 4);
     assert_eq!(reply["items"][0]["description"]["value"], "Tea");
 }
+
+#[test]
+fn keyword_extractor_returns_labels_from_a_local_model() {
+    let labels = serde_json::json!({
+        "words": [{ "label": "refund", "weight": 0.8 }],
+        "topics": [{ "label": "income tax", "weight": 1.0 }]
+    });
+    let chunk = serde_json::json!({ "response": labels.to_string(), "done": true });
+    let (url, server) = serve_json(format!("{chunk}\n"));
+    let port: u16 = url
+        .trim_end_matches('/')
+        .rsplit_once(':')
+        .unwrap()
+        .1
+        .parse()
+        .unwrap();
+    let home = Home::new(
+        "keyword-extractor",
+        &format!("[keyword-extractor]\nmodel_port = {port}\nmodel = \"fake:local\"\n"),
+    );
+    let output = home.ok(&[
+        "keyword-extractor",
+        "extract",
+        "--model",
+        "My tax refund arrived.",
+    ]);
+    server.join().unwrap();
+    assert_eq!(output["words"], labels["words"]);
+    assert_eq!(output["topics"], labels["topics"]);
+    assert_eq!(output["warnings"], serde_json::json!([]));
+}
