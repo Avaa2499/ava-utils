@@ -856,3 +856,44 @@ fn hasher_hash_and_verify_a_local_file() {
     assert_eq!(verified["Verified"]["matches"], true);
     assert_eq!(fs::read(file).unwrap(), b"abc");
 }
+
+#[test]
+fn metadata_probe_reports_only_header_problems() {
+    let home = Home::new("metadata-probe", "");
+    let tool = home.dir.join("exiftool");
+    write_script(
+        &tool,
+        r#"#!/bin/sh
+test "$3" = "-fast" || exit 99
+printf '%s\n' '[{"File:FileType":"JPEG","File:FileTypeExtension":"JPG","File:MIMEType":"image/jpeg","File:ImageWidth":640,"IFD0:Model":"Fake Camera"}]'
+"#,
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!("[metadata-probe]\nexiftool_path = \"{}\"\n", tool.display()),
+    )
+    .unwrap();
+    let photo = home.dir.join("photo.jpg");
+    let mislabeled = home.dir.join("photo.mp3");
+    let missing = home.dir.join("missing.jpg");
+    fs::write(&photo, b"fake JPEG header").unwrap();
+    fs::write(&mislabeled, b"fake JPEG header").unwrap();
+
+    let response = home.ok(&[
+        "metadata-probe",
+        "probe",
+        "--only-problems",
+        photo.to_str().unwrap(),
+        mislabeled.to_str().unwrap(),
+        missing.to_str().unwrap(),
+    ]);
+    let files = response["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "{response}");
+    assert_eq!(files[0]["path"], mislabeled.to_str().unwrap());
+    assert_eq!(files[0]["file_type"], "JPEG");
+    assert_eq!(files[0]["tags"]["IFD0:Model"], "Fake Camera");
+    assert_eq!(files[0]["extension_mismatch"], true);
+    assert_eq!(files[1]["path"], missing.to_str().unwrap());
+    assert!(files[1]["unreadable"].is_string());
+    assert_eq!(response["stopped"], false);
+}
