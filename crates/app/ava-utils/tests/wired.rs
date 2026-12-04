@@ -39,6 +39,10 @@ impl Home {
 
     /// Answer yes, run the command, and return the reply JSON.
     fn ok(&self, args: &[&str]) -> Value {
+        self.ok_with_input(args, b"y\n")
+    }
+
+    fn ok_with_input(&self, args: &[&str], input: &[u8]) -> Value {
         let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
         let mut child = Command::new(BIN)
             .args(args)
@@ -48,7 +52,7 @@ impl Home {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
         let output = child.wait_with_output().unwrap();
         let out = String::from_utf8_lossy(&output.stdout).into_owned();
         let err = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -1289,4 +1293,29 @@ printf 'new image' > "$arg"
     assert_eq!(reply["skipped"], serde_json::json!([]));
     assert_eq!(fs::read(output).unwrap(), b"new image");
     assert_eq!(fs::read(input).unwrap(), b"original image");
+}
+
+#[test]
+fn encrypter_round_trips_a_local_file() {
+    let home = Home::new("encrypter", "[encrypter]\njob_memory_days = 1\n");
+    let source = home.dir.join("input");
+    let bytes = b"local file with a binary byte: \xff";
+    fs::write(&source, bytes).unwrap();
+
+    let input = b"test passphrase\ny\n";
+    let encrypted = home.ok_with_input(&["encrypter", "encrypt", source.to_str().unwrap()], input);
+    let encrypted = encrypted["file"].as_str().unwrap();
+    assert!(PathBuf::from(encrypted).starts_with(home.dir.join("encrypter/output")));
+    assert!(
+        fs::read(encrypted)
+            .unwrap()
+            .starts_with(b"age-encryption.org/v1\n")
+    );
+
+    let decrypted = home.ok_with_input(&["encrypter", "decrypt", encrypted], input);
+    assert_eq!(
+        fs::read(decrypted["file"].as_str().unwrap()).unwrap(),
+        bytes
+    );
+    assert_eq!(fs::read(source).unwrap(), bytes);
 }

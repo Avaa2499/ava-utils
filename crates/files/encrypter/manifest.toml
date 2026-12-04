@@ -1,0 +1,20 @@
+name = "encrypter"
+description = "file + key → encrypted or decrypted file"
+uses = ["file-finder"]
+takes = ["file", "key"]
+gives = ["file"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "encrypt"
+help = "Encrypt a file with a passphrase: encrypt <file>. Keep the passphrase. Losing it permanently locks the encrypted copy."
+
+[[commands]]
+name = "decrypt"
+help = "Decrypt an age file with its passphrase: decrypt <file>"
+
+[[settings]]
+name = "job_memory_days"
+default = "7"
+help = "Days to keep completed job replies"
