@@ -15,6 +15,12 @@ use zbus::names::BusName;
 use zbus::zvariant::OwnedValue;
 use zbus::{Connection, MatchRule, MessageStream, connection::Builder};
 
+#[cfg(test)]
+mod fake_bluez;
+
+#[cfg(test)]
+mod tests;
+
 const BLUEZ: &str = "org.bluez";
 const DEVICE: &str = "org.bluez.Device1";
 const BATTERY: &str = "org.bluez.Battery1";
