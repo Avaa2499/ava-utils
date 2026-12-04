@@ -61,6 +61,7 @@ dependencies = [
  "compression",
  "contacts",
  "disk-usage",
+ "document-converter",
  "downloader",
  "drive-health-reader",
  "file-finder",
