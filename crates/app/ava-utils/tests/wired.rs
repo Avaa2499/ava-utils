@@ -1138,3 +1138,37 @@ esac
     assert_eq!(reply["unreadable"], serde_json::json!([]), "{reply}");
     assert_eq!(reply["stopped"], false);
 }
+
+#[test]
+fn document_converter_splits_a_pdf_into_a_new_file() {
+    let home = Home::new("document-converter", "");
+    let qpdf = home.dir.join("qpdf");
+    write_script(
+        &qpdf,
+        "#!/bin/sh\nset -eu\ntest \"$1 $2 $4 $5\" = \"--empty --pages 2-3 --\"\ntest \"$(cat \"$3\")\" = original\nprintf 'selected' > \"$6\"\n",
+    );
+    for name in ["pdftk", "img2pdf", "ebook-convert"] {
+        write_script(&home.dir.join(name), "#!/bin/sh\nexit 99\n");
+    }
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[document-converter]\noutput_folder = \"{0}/output\"\nqpdf_path = \"{0}/qpdf\"\npdftk_path = \"{0}/pdftk\"\nimg2pdf_path = \"{0}/img2pdf\"\nebook_convert_path = \"{0}/ebook-convert\"\njob_memory_days = 1\n",
+            home.dir.display()
+        ),
+    )
+    .unwrap();
+    let input = home.dir.join("input.pdf");
+    fs::write(&input, "original").unwrap();
+    let reply = home.ok(&[
+        "document-converter",
+        "split",
+        input.to_str().unwrap(),
+        "2-3",
+        "selection.pdf",
+    ]);
+    let output = home.dir.join("output/selection.pdf");
+    assert_eq!(reply, serde_json::json!({"path": output, "bytes": 8}));
+    assert_eq!(fs::read_to_string(output).unwrap(), "selected");
+    assert_eq!(fs::read_to_string(input).unwrap(), "original");
+}

@@ -19,6 +19,7 @@ clock = { path = "../../system/clock" }
 compression = { path = "../../files/compression" }
 contacts = { path = "../../planning/contacts" }
 disk-usage = { path = "../../files/disk-usage" }
+document-converter = { path = "../../text/document-converter" }
 downloader = { path = "../../network/downloader" }
 drive-health-reader = { path = "../../system/drive-health-reader" }
 file-finder = { path = "../../files/file-finder" }

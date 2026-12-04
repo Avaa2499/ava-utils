@@ -61,6 +61,7 @@ dependencies = [
  "compression",
  "contacts",
  "disk-usage",
+ "document-converter",
  "downloader",
  "drive-health-reader",
  "file-finder",
@@ -514,6 +515,17 @@ dependencies = [
  "au-core",
  "rustix",
  "serde",
+]
+
+[[package]]
+name = "document-converter"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
