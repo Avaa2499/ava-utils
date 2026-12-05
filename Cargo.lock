@@ -546,6 +546,7 @@ dependencies = [
  "bluetooth",
  "bulk-renamer",
  "calendar",
+ "camera-capture",
  "clipboard",
  "clock",
  "compression",
@@ -911,6 +912,16 @@ dependencies = [
  "rustix 1.1.6",
  "wayland-backend",
  "wayland-client",
+]
+
+[[package]]
+name = "camera-capture"
+version = "0.1.0"
+dependencies = [
+ "au-core",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

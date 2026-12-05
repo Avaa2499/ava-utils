@@ -1,0 +1,35 @@
+name = "camera-capture"
+description = "nothing → photo or video file"
+uses = []
+takes = ["camera choice", "photo or video request"]
+gives = ["photo file", "video file"]
+output = "one"
+listener = false
+
+[[commands]]
+name = "photo"
+help = "Take a JPEG photo: photo [camera-device]"
+
+[[commands]]
+name = "video"
+help = "Record a silent MP4 video: video <length-ms> [camera-device]"
+
+[[settings]]
+name = "camera_device"
+default = "/dev/video0"
+help = "Absolute path to the default Video4Linux2 camera device"
+
+[[settings]]
+name = "ffmpeg"
+default = "ffmpeg"
+help = "FFmpeg executable name on PATH or path to the executable"
+
+[[settings]]
+name = "job_memory_days"
+default = 7
+help = "Days to keep job records before allowing the same job ID to run again"
+
+[[settings]]
+name = "capture_timeout_ms"
+default = 30000
+help = "Milliseconds allowed for a photo or added to the requested video length"

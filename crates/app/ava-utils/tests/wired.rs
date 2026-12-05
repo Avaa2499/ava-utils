@@ -1762,3 +1762,39 @@ fn keyword_extractor_returns_labels_from_a_local_model() {
     assert_eq!(output["topics"], labels["topics"]);
     assert_eq!(output["warnings"], serde_json::json!([]));
 }
+
+#[test]
+fn camera_capture_takes_a_photo_with_a_fake_camera_and_tool() {
+    let home = Home::new("camera-capture", "");
+    let tool = home.dir.join("ffmpeg");
+    let camera = home.dir.join("fake-camera");
+    fs::write(&camera, "fake sensor").unwrap();
+    write_script(
+        &tool,
+        r#"#!/bin/sh
+set -eu
+test "$(cat "$9")" = "fake sensor"
+test "${18}" = mjpeg
+for output do :; done
+printf 'fake photo' > "$output"
+"#,
+    );
+    fs::write(
+        home.dir.join("config.toml"),
+        format!(
+            "[camera-capture]\nffmpeg = {:?}\ncamera_device = {:?}\njob_memory_days = 7\ncapture_timeout_ms = 5000\n",
+            tool.to_str().unwrap(),
+            camera.to_str().unwrap(),
+        ),
+    )
+    .unwrap();
+
+    let reply = home.ok(&["camera-capture", "photo"]);
+    let capture = PathBuf::from(reply["path"].as_str().unwrap());
+    assert_eq!(
+        capture.parent(),
+        Some(home.dir.join("camera-capture").as_path())
+    );
+    assert_eq!(capture.extension().unwrap(), "jpg");
+    assert_eq!(fs::read(capture).unwrap(), b"fake photo");
+}

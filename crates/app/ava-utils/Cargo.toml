@@ -18,6 +18,7 @@ barcode-reader = { path = "../../images/barcode-reader" }
 bluetooth = { path = "../../system/bluetooth" }
 bulk-renamer = { path = "../../files/bulk-renamer" }
 calendar = { path = "../../planning/calendar" }
+camera-capture = { path = "../../media/camera-capture" }
 clipboard = { path = "../../system/clipboard" }
 clock = { path = "../../system/clock" }
 compression = { path = "../../files/compression" }

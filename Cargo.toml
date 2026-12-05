@@ -24,6 +24,7 @@ members = [
     "crates/mail/attachment-saver",
     "crates/mail/mail-parser",
     "crates/media/audio-control",
+    "crates/media/camera-capture",
     "crates/media/loudness-meter",
     "crates/media/player",
     "crates/media/media-converter",
