@@ -1,5 +1,5 @@
 //! tier-check: reads tiers.md and refuses it if any tier rule is broken.
-//! Usage: tier-check [path/to/tiers.md]   (default: tiers.md)
+//! Usage: tier-check [path/to/tiers.md]   (default: docs/tiers.md)
 
 mod check;
 mod parse;
@@ -9,7 +9,7 @@ mod tests;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let path = std::env::args().nth(1).unwrap_or_else(|| "tiers.md".to_string());
+    let path = std::env::args().nth(1).unwrap_or_else(|| "docs/tiers.md".to_string());
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) => {

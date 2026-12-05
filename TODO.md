@@ -54,12 +54,11 @@ don't expand.** No new crates until P0–P2 are done.
 
 ## P1 — Docs that lie or contradict themselves
 
-**The docs rewrite (decided 2026-12-05):** rewrite the project docs (README, docs/*, tiers.md,
-CONTRIBUTING, CHANGELOG, openquestions) and the 51 built crates' READMEs, one doc at a time
+**The docs rewrite (decided 2026-12-05):** rewrite the project docs (README, docs/*, openquestions) and the 51 built crates' READMEs, one doc at a time
 with Ava. Goal: every claim matches the code, and the docs are restructured (one place per
 topic, shorter files); rules keep their meaning. Suggested order: README, architecture.md,
-then the rest of docs/, tiers.md, CONTRIBUTING, CHANGELOG, then the crate READMEs. Items
-11–15, 20 and 21 are done as part of it.
+then the rest of docs/, then the crate READMEs. Items
+11–15 and 20 are done as part of it.
 
 11. **README**: "the runtime that lets `au` start and talk to crates is not built yet" is
     false — the roadmap and the code say otherwise. Update.
@@ -84,8 +83,9 @@ then the rest of docs/, tiers.md, CONTRIBUTING, CHANGELOG, then the crate README
 19. **Done 2026-12-05.** `.gitignore`: `.claude/worktrees/` and `.claude/agents-kit/` are ignored in `.gitignore` (agents-kit was only in the local `.git/info/exclude`); `tools/tier-check/target` is ignored by `target`.
 20. **Check in a `DEFAULT_CONFIG` or example `config.toml`** — configuration.md describes it
     but there's no sample file to copy.
-21. **Repo hygiene**: `git status` should be clean after the above; make CHANGELOG.md reflect
-    the unreleased state properly (it's nearly empty).
+21. **Done 2026-12-05.** Repo hygiene: `git status` is clean. CHANGELOG.md and CONTRIBUTING.md are
+    deleted (no releases; `git log` is the history); the git rules moved to `docs/development.md`.
+    `tiers.md` moved to `docs/tiers.md`.
 
 ## P3 — Scope: freeze and converge
 
@@ -115,7 +115,7 @@ then the rest of docs/, tiers.md, CONTRIBUTING, CHANGELOG, then the crate README
 
 ## Suggested order of attack
 
-1. ~~P2 housekeeping first~~ Done 2026-12-05, except items 20–21 (folded into the docs rewrite).
+1. ~~P2 housekeeping first~~ Done 2026-12-05, except item 20 (folded into the docs rewrite).
 2. P1 docs rewrite, step by step with Ava (started 2026-12-05).
 3. P0 items 1–2 (safety), then the rest of P0.
 4. P3 decision meeting, then silence: back to building only what "Now" says.

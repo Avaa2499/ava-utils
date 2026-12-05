@@ -111,7 +111,7 @@ fn feedback_arrows_do_not_count_towards_tiers() {
 
 #[test]
 fn real_tiers_md_passes() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tiers.md");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/tiers.md");
     let text = std::fs::read_to_string(path).expect("read the repo's tiers.md");
     let parsed = parse(&text);
     assert!(!parsed.crates.is_empty());

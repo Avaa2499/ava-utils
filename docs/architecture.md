@@ -11,7 +11,7 @@ The rules ava-utils is built on. Settings and their defaults are listed in [conf
 - Never two crates doing the same job. A crate fed a different input is still the same crate.
 - Keep crates small, but if two do mostly the same work, merge them or move the shared part into a library crate (shared code, not a tool).
 - Library crates (shared code, not tools) live in `crates/lib/`. They have no manifest, no socket and no tier, and are not in tiers.md. The helper library is the library crate `au-core`.
-- The planned crates, what each takes and gives, and what it uses are in [tiers.md](../tiers.md). To see it as a map: `python3 tools/crate-map/gen.py tiers.md tools/crate-map/template.html crate-map.html`.
+- The planned crates, what each takes and gives, and what it uses are in [tiers.md](tiers.md). To see it as a map: `python3 tools/crate-map/gen.py docs/tiers.md tools/crate-map/template.html crate-map.html`.
 
 ## Declarations
 
@@ -83,7 +83,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - On start, a crate makes its socket file, then says hello to the crates it uses and to the crates that use it.
 - Between two crates, the crate that uses the other opens the connection. There is one connection per pair.
 - Data is pushed to the receiver when it is ready. Nothing polls.
-- Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" is missed, the sender raises a warning at each step: yellow after 11 seconds and orange after 21 seconds (both only written to the sender's log), then red after 31 seconds, which is sent to crash-reporter as a declared feedback arrow (see [tiers.md](../tiers.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
+- Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" is missed, the sender raises a warning at each step: yellow after 11 seconds and orange after 21 seconds (both only written to the sender's log), then red after 31 seconds, which is sent to crash-reporter as a declared feedback arrow (see [tiers.md](tiers.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
 - "Still working" means progress, not only that the process is alive: the helper library sends it only if the crate's own code reported progress since the last one (per file, per chunk, per percent). Work that can't report progress (one long external call) uses that tool's own progress output where it has one; otherwise the crate declares a maximum time per job, and going over it counts as red.
 - A crashed crate is restarted after a wait that doubles each time it crashes again: 1, 2, 4, then 8 seconds.
 - A crashed crate is restarted by a crate connected to it, which sees the connection drop. Each crate has two locks (OS file locks, so the kernel makes sure only one process holds each; the same on Linux and Windows):

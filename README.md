@@ -20,5 +20,4 @@ The runtime that lets `au` start and talk to crates is not built yet; see the [r
 - [Design decisions](docs/design-decisions.md): why the bigger choices were made.
 - [Roadmap](docs/roadmap.md): what's being built now and what's next.
 - [Open questions](openquestions.md): every decision still waiting on Ava.
-- [tiers.md](tiers.md): every planned crate, what it takes and gives.
-- [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [License](LICENSE)
+- [tiers.md](docs/tiers.md): every planned crate, what it takes and gives.

@@ -17,7 +17,7 @@ Crate lines are `- **name**: description ← used-1, used-2` under a `## Tier N`
 From this folder:
 
 ```
-cargo run --release -- ../../tiers.md
+cargo run --release -- ../../docs/tiers.md
 ```
 
 Each failure prints one `FAIL:` line naming the crate and the problem, and the exit code is 1. If all is well it prints `OK: N crates, tiers 0-M` and exits 0. Exit code 2 means the file could not be read.

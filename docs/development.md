@@ -20,12 +20,18 @@ Every change passes `cargo fmt --check`, `clippy -D warnings` and the tests.
 
 ## Crate map
 
-The planned crates are in [tiers.md](../tiers.md). To see them as a map:
+The planned crates are in [tiers.md](tiers.md). To see them as a map:
 
 ```
-python3 tools/crate-map/gen.py tiers.md tools/crate-map/template.html crate-map.html
+python3 tools/crate-map/gen.py docs/tiers.md tools/crate-map/template.html crate-map.html
 ```
 
 ## Benchmarks
 
 - Before running any benchmark, follow [benchmarks/README.md](../benchmarks/README.md).
+
+## Git
+
+- Commit after every small change, with a clear message. Never batch changes.
+- **Push to `origin` after every commit.** Pull with rebase first; if a push is rejected, rebase and push again.
+- Keep branches short-lived: merge to `main` quickly, then delete the branch.
