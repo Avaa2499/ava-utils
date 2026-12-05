@@ -1,4 +1,4 @@
-//! The rules tiers.md must follow. Each failure is one line naming the crate.
+//! The rules the crate list (docs/crate-list.md) must follow. Each failure is one line naming the crate.
 
 use crate::parse::Parsed;
 use std::collections::HashMap;
@@ -37,7 +37,10 @@ pub fn check(parsed: &Parsed) -> Vec<String> {
         for &i in path {
             in_circle[i] = true;
         }
-        let mut names: Vec<&str> = path.iter().map(|&i| parsed.crates[i].name.as_str()).collect();
+        let mut names: Vec<&str> = path
+            .iter()
+            .map(|&i| parsed.crates[i].name.as_str())
+            .collect();
         names.push(names[0]);
         fails.push(format!("circle: {}", names.join(" ← ")));
     }

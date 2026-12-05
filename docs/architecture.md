@@ -1,23 +1,14 @@
 # Architecture
 
-The rules ava-utils is built on. Settings and their defaults are listed in [configuration.md](configuration.md); the reasons behind the bigger choices are in [design-decisions.md](design-decisions.md).
+How ava-utils runs: how crates declare themselves, start, talk, log and are wired together. The rules it carries out are in [rules.md](rules.md); settings and their defaults in [configuration.md](configuration.md); the reasons behind the bigger choices in [design-decisions.md](design-decisions.md).
 
-## Crates
-
-- One job per crate. A crate is a black box, known only by what it takes and what it gives.
-- A crate's answer depends only on what it is asked and how things are right now, never on who asked before. A sensor takes a fresh reading each time it is asked.
-- Each piece of data has one owner: the crate that creates it. Other crates may read it, never keep their own copy.
-- A crate's input comes from the user or another crate. Its output goes to the user or another crate.
-- Never two crates doing the same job. A crate fed a different input is still the same crate.
-- Keep crates small, but if two do mostly the same work, merge them or move the shared part into a library crate (shared code, not a tool).
-- Library crates (shared code, not tools) live in `crates/lib/`. They have no manifest, no socket and no tier, and are not in tiers.md. The helper library is the library crate `au-core`.
-- The planned crates, what each takes and gives, and what it uses are in [tiers.md](tiers.md). To see it as a map: `python3 tools/crate-map/gen.py docs/tiers.md tools/crate-map/template.html crate-map.html`.
+Each section ends with what is built today. Everything else in it is the plan.
 
 ## Declarations
 
-- Each crate declares itself in a `manifest.toml` in its own folder.
+- Each crate declares itself in a `manifest.toml` in its own folder. Template: `crates/lib/au-core/manifest-example.toml`.
 - A manifest holds:
-  - `name` and `description` (the description is the "in → out" line in tiers.md)
+  - `name` and `description` (the description is the crate's "in → out" line in [crates.md](crates.md))
   - `uses`: the crates it takes from. Its tier is worked out from this, never written by hand.
   - `takes` and `gives`: what kind of data goes in and comes out
   - `output`: `one` result per job, or `over-time` results
@@ -26,64 +17,37 @@ The rules ava-utils is built on. Settings and their defaults are listed in [conf
   - `commands`: name and help text, for `au help` and tab completion
   - `feedback`: its declared feedback arrows
   - `settings`: each setting with its default
-- `tiers.md` is generated from the manifests and never edited by hand.
 - Install checks each manifest against its crate's code, so the two can't drift apart.
 - Every crate has the same shape: a `Request` (one variant per command in its manifest), a `Response`, an `Error`, and one door, `run(request, ctx)`. Errors are sent back as messages and never crash the crate.
 - `ctx` comes from the helper library and is all a crate sees of the outside: `progress()` for "still working", its settings (config and flow values), its log, its own data folder, `emit()` for crates that give results over time, `stopping()`, which tells a long-running crate to return, and `job_id()`, the job's ID. A crate never knows whether it runs as a process or a thread.
-- All settings live in one `config.toml` next to the program file: a general section, then one `[crate-name]` section per crate. A missing value uses the default from the manifest (or the README for general settings).
+- All settings live in one `config.toml` next to the program file: a general section, then one `[crate-name]` section per crate. A missing value uses the default from the manifest (or [configuration.md](configuration.md) for general settings).
 - Each crate has its own folder next to the program file, named after the crate (e.g. `calendar/`). It holds everything the crate makes: its data and its `logs/`. Only that crate writes in it. A setting may point a crate's data elsewhere (e.g. downloader's `folder`).
 
-## Tiers
-
-- Tier 0 crates need nothing but the user or the machine.
-- Every other crate's tier is one below the deepest crate it uses. Arrows only point down.
-- This makes circles impossible. Install checks it and refuses a crate whose tier is wrong.
-
-## Circles
-
-No circles by default. When one appears, fix it in this order:
-
-1. A crate holds another crate's data: move the data to the crate that creates it.
-2. Two crates do mostly the same work: merge them, or move the shared part into a library crate.
-
-If none of these work, the loop is real feedback (the crate learns from its own results). Then it is allowed as a **feedback arrow**:
-
-- explicitly declared, so every loop is visible
-- one-way, never waits for an answer
-- fires only when the value changed
-
-Every circle must contain a feedback arrow. Install refuses an unmarked circle.
-
-## Records
-
-- What happened (plays, skips, searches) is kept as records.
-- Each record type has one owner crate, which keeps it in its own file. Only the owner writes; anyone reads.
-- Writing a record never triggers anything. A crate reads records when it runs. Feedback is therefore always a loop across time, never a spiral.
-- Sources never read where crates write, and a crate ignores its own output.
+**Built today:** manifests, the crate shape and all of `ctx` for every built crate; `config.toml` is read for the general settings and each crate's section; each crate's own folder. **Not built yet:** the install check of manifest against code (the tier rules are checked on [crate-list.md](crate-list.md) by `just crates` instead); `max_job_time` is declared by 11 manifests but nothing enforces it; no manifest declares `feedback` yet.
 
 ## Running
 
-- Nothing starts on its own. The user runs `au` (the name is set in the config file) to install, remove, list, start, stop and talk to crates, with the same commands as the old `au`: `install`, `remove`, `list`, `status`, `enable`, `disable`, `check`, `help`, and `au <crate> <args>`.
-- `au` is a visitor, not a crate: it says hello as "au", sends its command, waits for "done", prints the reply and exits. It sits outside the tiers, like the user. If the crate isn't running, `au` starts it with the two locks (unless it is disabled). It never restarts crates. If `au` is stopped early, the crate finishes or drops the job and logs that nobody was waiting.
-- Starting at login is a setting, off by default. When it is on, every crate starts at login, except disabled ones. The GUI also starts every crate except disabled ones.
-- A running crate with nothing to do stays running, waiting on its socket (no CPU). There is no sleep mode; it stops only when disabled, at logout, or by auto-eject. Closing the GUI never stops crates.
+- Nothing starts on its own. The user runs `au` (the name is set in the config file) to install, remove, list, start, stop and talk to crates: `install`, `remove`, `list`, `status`, `enable`, `disable`, `check`, `help`, and `au <crate> <args>`.
+- `au` is a visitor, not a crate: it says hello as "au", sends its command, waits for "done", prints the reply and exits. It sits outside the tiers, like the user. If the crate isn't running, `au` starts it with the two locks (unless it is disabled). It never restarts crates (**undecided:** today the visitor does restart a crate that dies mid-job, see [openquestions.md](../openquestions.md) 1.1). If `au` is stopped early, the crate finishes or drops the job and logs that nobody was waiting.
+- Starting at login is a setting, off by default. When it is on, every crate starts at login, except disabled ones (**undecided:** whether the setting counts as the yes, [openquestions.md](../openquestions.md) 1.4). The GUI also starts every crate except disabled ones.
+- A running crate with nothing to do stays running, waiting on its socket (no CPU). There is no sleep mode; it stops only when disabled, at logout, or by auto-eject (**undecided:** how a manual stop differs from disable, [openquestions.md](../openquestions.md) 1.5). Closing the GUI never stops crates.
 - Auto-eject (a setting, on by default): a crate unused for 2 hours (a setting) exits, and is started again when needed.
-  - Listeners (crates that wait for something outside, like clock, file-watcher or hotkey-listener) are never ejected. Each crate declares whether it is a listener.
+  - Listeners (crates that wait for something outside, like clock, file-watcher or hotkey-listener) are never ejected.
   - A crate is never ejected while it holds a message that isn't "done" or is in the middle of a job.
   - It sends "goodbye" to its neighbours before exiting, so they don't treat it as a crash.
 - Disabled means "don't run it right now". A disabled crate never starts on its own; a crate that needs it reports that it is disabled.
 - A crate that needs another crate that isn't running (and isn't disabled) starts it, using the two locks below, so two crates never start the same crate twice.
 - systemd is never required. A crate may use it when present, as a second source for extra reliability, but works the same with or without it.
-- 64-bit only: x86_64 and aarch64. No 32-bit systems. Times and file sizes are always 64-bit in files and messages. A time is milliseconds since the Unix epoch (1970-01-01 UTC).
+- 64-bit only: x86_64 and aarch64. Times and file sizes are always 64-bit in files and messages. A time is milliseconds since the Unix epoch (1970-01-01 UTC).
 - Each crate runs in its own process. A crash, a memory blow-up or a stuck crate stays inside that crate.
 - Crate code never assumes it is a process, so another way of running (e.g. threads on Android) can be added later without changing crates.
-- All crates are built into one program file, `ava-utils` (`au` for short, the name set in the config file). Crates built together always share the same helper library and message format.
+- All crates are built into one program file, `ava-utils` (`au` for short). Crates built together always share the same helper library and message format.
 - Tests cover every crate on its own and every possible chain of crates, so nothing that worked can break unnoticed.
 - Crates talk directly over local socket files (Unix domain sockets), one per crate. Windows uses the same sockets (Windows 10 April 2018 and later), through a separate crate until Rust's own Windows support is stable.
 - On start, a crate makes its socket file, then says hello to the crates it uses and to the crates that use it.
 - Between two crates, the crate that uses the other opens the connection. There is one connection per pair.
 - Data is pushed to the receiver when it is ready. Nothing polls.
-- Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" is missed, the sender raises a warning at each step: yellow after 11 seconds and orange after 21 seconds (both only written to the sender's log), then red after 31 seconds, which is sent to crash-reporter as a declared feedback arrow (see [tiers.md](tiers.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
+- Keep until done: the sender keeps each message in memory until the receiver says "done". The receiver replies "received" at once, then "still working" every 10 seconds until it is done. If "still working" is missed, the sender raises a warning at each step: yellow after 11 seconds and orange after 21 seconds (both only written to the sender's log), then red after 31 seconds, which is sent to crash-reporter as a declared feedback arrow (see [crates.md](crates.md)). If the receiver restarts, the sender sends the message again. This lives in the helper library, not in each crate.
 - "Still working" means progress, not only that the process is alive: the helper library sends it only if the crate's own code reported progress since the last one (per file, per chunk, per percent). Work that can't report progress (one long external call) uses that tool's own progress output where it has one; otherwise the crate declares a maximum time per job, and going over it counts as red.
 - A crashed crate is restarted after a wait that doubles each time it crashes again: 1, 2, 4, then 8 seconds.
 - A crashed crate is restarted by a crate connected to it, which sees the connection drop. Each crate has two locks (OS file locks, so the kernel makes sure only one process holds each; the same on Linux and Windows):
@@ -97,6 +61,8 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - The crash count and times are kept in a small file next to the locks, changed only while holding the restart lock.
 - If the connection dropped but the alive lock is still taken (Windows can free a dead process's lock late), try again after the next wait.
 - After 5 crashes within 10 minutes, the crate is not restarted again, and red is sent to crash-reporter.
+
+**Built today:** the program `ava-utils` with two front ends, `ava-utils <crate> <command> [arguments]` and `ava-utils gui`; each crate in its own process on its own socket; starting with the two locks; keep until done with "received", "still working" (only after progress) and yellow/orange/red; sending again after a restart; the 1/2/4/8 s backoff, the crash file and the 5-in-10-minutes stop; "nobody was waiting". Tests cover each crate on its own and wired into the program. **Not built yet:** the name `au` and its management commands (install, remove, list, status, enable, disable, check, help); disabling; start at login; auto-eject; crate-to-crate connections and hello to neighbours (today only a visitor talks to a crate, so only the visitor restarts one); red going to crash-reporter (today red is only logged); `max_job_time`; systemd as a second source; Windows; tests of chains, which need flows.
 
 ## Messages
 
@@ -115,10 +81,7 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - A crate that makes results over time (live captions, file changes) sends each result as its own message, as it is made. Each crate declares which kind of output it gives.
 - Neither setting can go above 4 GiB, the most the 4-byte length allows.
 
-## Trust
-
-- A crate can never pretend to be another crate. Every crate is Ava's own code in one program file, so the name a crate gives in hello is trusted; there is no extra identity check.
-- For now, every action a crate takes waits for Ava's yes, not only destructive ones. Later, only chosen actions will. The yes comes before the job is sent; without it, nothing is sent and nothing runs.
+**Built today:** all of the above in the helper library, except the disk-full rule, which is not checked yet. Leftover temp files: the helper library deletes its own that are over an hour old on start; resuming or keeping one is up to each crate. Job IDs are remembered by each crate that changes something, in its own code.
 
 ## Upgrades
 
@@ -126,6 +89,8 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 2. Every running crate stops taking new jobs, finishes the job in hand, sends "goodbye" and exits. The time limit for finishing is a setting, 5 minutes by default. A job still running after that is stopped and lost.
 3. The crates that were running before start again from the new file. Disabled crates stay off.
 4. "hello" carries a build id. Crates from different builds refuse to talk to each other, so old and new never mix.
+
+**Built today:** the build id in hello, and refusing a different build. **Not built yet:** steps 1–3.
 
 ## Logs
 
@@ -137,13 +102,16 @@ Every circle must contain a feedback arrow. Install refuses an unmarked circle.
 - Logs can be read as plain files, with `au log <crate>` (follow live, filter by level and time range; `au log` alone shows all crates merged by time), or in the GUI.
 - A crashing crate often can't log its own crash, so the neighbour that restarts it writes the crash (time, and how it died if the system says) into the crash file. The restarted crate logs it in its own log on start. A panic also tries to log a last line itself.
 
+**Built today:** per-crate log files, the 15 × 1 MiB rotation, the line format, the crash file and the panic's last line, and the GUI's Logs page. **Not built yet:** journald, `au log`.
+
 ## Wiring
 
 - Output goes only along chains (flows) that have been defined, never automatically to every crate that could use it. A crate's `uses` limits which flows are allowed.
 - A flow is a saved recipe (e.g. "when a new photo lands in ~/Photos, read its info, then tag it"). Each flow is its own TOML file in a `flows` folder next to the program file.
 - A flow is carried out like a parcel with a route list. The first crate in a flow reads the flows that start with it, and sends its result with the remaining stops attached. Each crate does its part and its helper library passes the result to the next stop. No crate needs to know any other recipe, and there is no middleman. Changing a flow only affects new parcels; ones already on their way finish their old route.
-
 - Each stop in a flow file can carry values for that crate, e.g. `folder = "~/Photos"` for file-watcher. They apply to that flow only and travel with the parcel; `config.toml` holds the defaults. Only settings the crate's manifest lists are allowed.
 - A stop in a flow can branch with simple checks on the result, e.g. `if kind = "link"` → browser, `if kind = "contact"` → contacts. The helper library checks them at the hand-off. Checks can only look at fields the crate's manifest says it gives. A result that matches no check stops there and is logged; a flow can add an `else` stop to catch it.
 - The AI reaches crates three ways: `au mcp` (an MCP server that shows groups, then crates and their commands, runs crate commands, and makes or changes flows), plain `au` commands in a shell, and flow files that Ava approves for more automated work. Every action still waits for Ava's yes.
-- The GUI is its own crate, but it is only a front end for `au`: each button saves typing a command. It also has a drag-and-drop flowchart view for making flows.
+- The GUI is only a front end for `au`: each button saves typing a command. It also has a drag-and-drop flowchart view for making flows. Its plan: [gui.md](gui.md).
+
+**Built today:** the GUI's crate list, running commands with the yes, and Logs; `ctx` already reads a flow's values before `config.toml`. **Not built yet:** flows, `au mcp`, the GUI's flowchart.

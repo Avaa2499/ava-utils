@@ -1,23 +1,33 @@
 # ava-utils
 
-A toolbox of small modular Rust crates. Each crate does one job: data goes in, other data comes out. Durable and reliable first.
+A toolbox of small modular Rust crates. Each crate has one bounded scope, and works like a black box: data goes in, other data comes out. Durable and reliable first.
 
-All crates are built into one program, `ava-utils` (`au` for short). Each runs in its own process and talks to the others over local sockets. Results only move along flows you define, and for now every action waits for your yes.
+All crates are built into one program, `ava-utils` (`au` for short, once that name exists). Each runs in its own process and talks to the others over local sockets. Every action waits for your yes. Later, results will also move along flows you define.
 
 ## Quick start
 
 ```
 just test
+cargo build --release -p ava-utils
+target/release/ava-utils notes create shopping "eggs, milk"
+target/release/ava-utils gui
 ```
 
-The runtime that lets `au` start and talk to crates is not built yet; see the [roadmap](docs/roadmap.md).
+The program keeps its settings and every crate's data next to itself; see [Configuration](docs/configuration.md) before real use.
+
+## Next steps
+
+1. [TODO.md](TODO.md): what to work on now, in order.
+2. [Rules](docs/rules.md) and [Architecture](docs/architecture.md): read both before changing anything.
 
 ## Docs
 
-- [Architecture](docs/architecture.md): the rules everything is built on. The source of truth.
-- [Configuration](docs/configuration.md): the install folder, `config.toml` and every setting's default.
-- [Development](docs/development.md): building, testing, writing a crate, benchmarks.
-- [Design decisions](docs/design-decisions.md): why the bigger choices were made.
-- [Roadmap](docs/roadmap.md): what's being built now and what's next.
-- [Open questions](openquestions.md): every decision still waiting on Ava.
-- [tiers.md](docs/tiers.md): every planned crate, what it takes and gives.
+- [Rules](docs/rules.md): The rules everything is built on.
+- [Architecture](docs/architecture.md): How it runs, and what of it is built today.
+- [Configuration](docs/configuration.md): The install folder, `config.toml` and every setting's default.
+- [Development](docs/development.md): Building, testing, writing a crate, benchmarks.
+- [GUI](docs/gui.md): The window, what it does and what is still to come.
+- [Design decisions](docs/design-decisions.md): What decisions were made, and why.
+- [Roadmap](docs/roadmap.md): What's built and what's planned.
+- [Open questions](openquestions.md): Every decision still waiting on Ava.
+- [Crates](docs/crates.md): Each crate's name, description, and dependencies.

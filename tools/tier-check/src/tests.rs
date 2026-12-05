@@ -47,7 +47,10 @@ fn wrong_tier_is_reported() {
     let text = GOOD.replace("## Tier 2", "## Tier 3");
     let f = fails(&text);
     assert_eq!(f.len(), 1, "{f:?}");
-    assert!(f[0].contains("crate e") && f[0].contains("should be tier 2"), "{f:?}");
+    assert!(
+        f[0].contains("crate e") && f[0].contains("should be tier 2"),
+        "{f:?}"
+    );
 }
 
 #[test]
@@ -55,7 +58,10 @@ fn crate_too_high_for_using_nothing_is_reported() {
     let text = GOOD.replace("- **d**: x → y ← a, b", "- **d**: x → y");
     let f = fails(&text);
     assert_eq!(f.len(), 1, "{f:?}");
-    assert!(f[0].contains("crate d") && f[0].contains("should be tier 0"), "{f:?}");
+    assert!(
+        f[0].contains("crate d") && f[0].contains("should be tier 0"),
+        "{f:?}"
+    );
 }
 
 #[test]
@@ -63,7 +69,10 @@ fn unknown_name_is_reported() {
     let text = GOOD.replace("← c, b", "← c, zzz");
     let f = fails(&text);
     assert_eq!(f.len(), 1, "{f:?}");
-    assert!(f[0].contains("crate e") && f[0].contains("unknown crate zzz"), "{f:?}");
+    assert!(
+        f[0].contains("crate e") && f[0].contains("unknown crate zzz"),
+        "{f:?}"
+    );
 }
 
 #[test]
@@ -71,7 +80,10 @@ fn duplicate_is_reported() {
     let text = GOOD.replace("- **b**: x → y\n", "- **b**: x → y\n- **a**: again\n");
     let f = fails(&text);
     assert_eq!(f.len(), 1, "{f:?}");
-    assert!(f[0].contains("crate a") && f[0].contains("listed twice"), "{f:?}");
+    assert!(
+        f[0].contains("crate a") && f[0].contains("listed twice"),
+        "{f:?}"
+    );
 }
 
 #[test]
@@ -99,7 +111,10 @@ fn bad_feedback_target_is_reported() {
     let text = GOOD.replace("⇢ e:", "⇢ nobody:");
     let f = fails(&text);
     assert_eq!(f.len(), 1, "{f:?}");
-    assert!(f[0].contains("feedback arrow") && f[0].contains("nobody"), "{f:?}");
+    assert!(
+        f[0].contains("feedback arrow") && f[0].contains("nobody"),
+        "{f:?}"
+    );
 }
 
 #[test]
@@ -111,9 +126,38 @@ fn feedback_arrows_do_not_count_towards_tiers() {
 
 #[test]
 fn real_tiers_md_passes() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/tiers.md");
-    let text = std::fs::read_to_string(path).expect("read the repo's tiers.md");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/crate-list.md");
+    let text = std::fs::read_to_string(path).expect("read the repo's crate list");
     let parsed = parse(&text);
     assert!(!parsed.crates.is_empty());
     assert_eq!(check(&parsed), Vec::<String>::new());
+}
+
+#[test]
+fn crates_md_is_up_to_date() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/");
+    let list = std::fs::read_to_string(format!("{dir}crate-list.md")).expect("read crate-list.md");
+    let md = std::fs::read_to_string(format!("{dir}crates.md")).expect("read crates.md");
+    assert!(
+        md == crate::render::crates_md(&parse(&list)),
+        "docs/crates.md is out of date: run `just crates`"
+    );
+}
+
+#[test]
+fn crates_md_lists_both_directions() {
+    let text = "## Tier 0\n- **a**: x → y\n## Tier 1\n- **b**: y → z ← a\n";
+    let md = crate::render::crates_md(&parse(text));
+    assert!(
+        md.contains(
+            "### a\n\n- **Description:** x → y\n- **Depends on:** None.\n- **Depended on by:** b\n"
+        ),
+        "{md}"
+    );
+    assert!(
+        md.contains(
+            "### b\n\n- **Description:** y → z\n- **Depends on:** a\n- **Depended on by:** None.\n"
+        ),
+        "{md}"
+    );
 }

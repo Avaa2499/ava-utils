@@ -1,19 +1,18 @@
 # Roadmap
 
-## Now
+What is built and what is planned. The order to work in is [TODO.md](../TODO.md); in short: fix the docs, then the safety and correctness items, then answer the open questions. No new crates until then.
 
-- 34 crates are written fresh and run for real through the program: `ava-utils <crate> <command> [arguments]` asks `Run? [y/N]`, starts the crate as its own process if needed, sends the job over its socket and prints the reply.
-- The runtime has: messages and hello with build id, the two locks, results over time, "still working" with yellow/orange/red, stopping a job when the visitor leaves, crash restarts (1/2/4/8 s, 5 in 10 minutes), the panic hook, log rotation, and big results in 64 KiB pieces or as a temp file path.
-- Not written yet: hotkey-listener, power-control, mail-fetcher, mail-sender, bluetooth, screen-capturer, mic-recorder, camera-capture and every crate in tier 1 and up except hasher, metadata-probe, mail-parser, process-watchdog, text-extractor, compression, file-mover, bulk-renamer and update-checker.
+## Built (2026-12-05)
 
-## Next
+- **51 of the 88 crates** in [crates.md](crates.md), each written fresh, running as its own process through the program: `ava-utils <crate> <command> [arguments]` asks `Run? [y/N]`, starts the crate if needed, sends the job over its socket and prints the reply. 881 tests.
+- **The runtime:** messages and hello with build id, the two locks, results over time, "still working" with yellow/orange/red, stopping a job when the visitor leaves, crash restarts (1/2/4/8 s, 5 in 10 minutes), the panic hook, log rotation, and big results in 64 KiB pieces or as a temp file path. Section by section in [architecture.md](architecture.md).
+- **The GUI** (`ava-utils gui`): the crate list, running commands with the yes, saved choices, and Logs. Steps 1–4 of [gui.md](gui.md).
 
-- Runtime: flows, auto-eject, goodbye and stop commands, systemd as a second source, `au help` and tab completion, `au log`.
-- The GUI: [plan](gui.md).
+## Not built yet
 
-## Open questions
-
-Every open question, including the runtime defaults to confirm, is in [openquestions.md](../openquestions.md).
+- **37 crates:** screen-capturer, mic-recorder, mail-fetcher, mail-sender, hotkey-listener, power-control, face-finder, transcriber, song-identifier, text-embedder, summariser, face-grouper, updater, visualiser, subtitle-sync, translator, chapter-maker, music-info, tagger, people, dedupe-planner, storage-report, mail-sorter, expense-log, warranty-tracker, speaker-splitter, voice-identifier, threshold-watcher, catalog, document-index, photo-albums, text-to-speech, meeting-notes, searcher, notifier, recommender, playlist-maker. mail-fetcher, mail-sender and power-control wait for Ava ([openquestions.md](../openquestions.md) section 5).
+- **Runtime:** the name `au` and its commands (install, remove, list, status, enable, disable, check, help, `au log`, tab completion); flows; auto-eject; start at login; crate-to-crate connections; red going to crash-reporter; upgrades; journald; the install check of manifests against code; Windows.
+- **GUI:** Approvals, Flows and Enable/Disable, which wait on the runtime (step 5 of [gui.md](gui.md)).
 
 ## Later: other devices
 

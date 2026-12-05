@@ -2,7 +2,7 @@
 
 Every question still waiting on Ava. Answer in any order; "(Recommended)" marks the suggested option. When one is answered, its answer moves into the right doc and the question is deleted here.
 
-## 1. Conflicts with architecture.md (most important)
+## 1. Conflicts in rules.md and architecture.md (most important)
 
 1. **The visitor restarts crashed crates, but architecture.md says `au` "never restarts crates".** Runtime step 4 made the visitor restart a crate that dies mid-job, because today the visitor is the only thing connected to it. Options:
    - Allow it: the visitor counts as "a crate connected to it" for restarts (Recommended; change the line in architecture.md).
@@ -62,9 +62,7 @@ Every question still waiting on Ava. Answer in any order; "(Recommended)" marks 
 
 ## 6. Cleanup (needs your OK)
 
-1. Delete the 8 test core dumps from `ava-utils` that the system saved (`coredumpctl list ava-utils`)?
-2. Delete the 15 old worktrees from earlier agent runs (`.claude/worktrees/agent-*`) and their branches?
-3. Fix the flaky test `the_fifth_crash_in_ten_minutes_is_not_restarted` (`crates/app/ava-utils/tests/crash.rs:121`, failed once in 3 runs)? (Recommended: yes; no decision needed, just a go.)
+1. Fix the flaky test `the_fifth_crash_in_ten_minutes_is_not_restarted` (`crates/app/ava-utils/tests/crash.rs:121`, failed once in 3 runs)? (Recommended: yes; no decision needed, just a go.)
 
 ## 7. GUI (see [docs/gui.md](docs/gui.md); the plan assumes the Recommended answer for each)
 

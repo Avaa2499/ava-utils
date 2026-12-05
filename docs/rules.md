@@ -1,0 +1,55 @@
+# Rules
+
+The rules everything is built on. How the program carries them out is in [architecture.md](architecture.md); why the bigger ones were chosen is in [design-decisions.md](design-decisions.md).
+
+## Crates
+
+- One job per crate. A crate is a black box, known only by what it takes and what it gives.
+- A crate's answer depends only on what it is asked and how things are right now, never on who asked before. A sensor takes a fresh reading each time it is asked.
+- Each piece of data has one owner: the crate that creates it. Other crates may read it, never keep their own copy.
+- A crate's input comes from the user or another crate. Its output goes to the user or another crate.
+- Never two crates doing the same job. A crate fed a different input is still the same crate.
+- Keep crates small, but if two do mostly the same work, merge them or move the shared part into a library crate.
+- Library crates are shared code, not tools. They live in `crates/lib/` and have no manifest, no socket and no tier. The helper library is the library crate `au-core`.
+- Every crate, what it takes and gives, and what it uses: [crates.md](crates.md).
+
+## Tiers
+
+- Tier 0 crates need nothing but the user or the machine.
+- Every other crate's tier is one below the deepest crate it uses. Arrows only point down, so there are no circles.
+- `just crates` checks this on [crate-list.md](crate-list.md) and refuses a crate whose tier is wrong.
+
+## Circles
+
+No circles by default. When one appears, fix it in this order:
+
+1. A crate holds another crate's data: move the data to the crate that creates it.
+2. Two crates do mostly the same work: merge them, or move the shared part into a library crate.
+
+If neither works, the loop is real feedback (the crate requires data that depends on its own results). Then it is allowed as a **feedback arrow**:
+
+- explicitly declared, so every loop is visible
+- one-way, never waits for an answer
+- fires only when the value changed
+
+Every circle must contain a feedback arrow; an unmarked circle is refused.
+
+**Undecided:** whether a declared feedback arrow is exempt from "arrows only point down" ([openquestions.md](../openquestions.md) 1.2), and whether feedback is pushed when the value changes or read on a later run, as records are ([openquestions.md](../openquestions.md) 1.3).
+
+## Records
+
+- What happened (plays, skips, searches) is kept as records.
+- Each record type has one owner crate, which keeps it in its own file. Only the owner writes; anyone reads.
+- Writing a record never triggers anything. A crate reads records when it runs. Feedback is therefore always a loop across time, never a spiral.
+- Sources never read where crates write, and a crate ignores its own output.
+
+## Trust
+
+- A crate can never pretend to be another crate. Every crate is Ava's own code in one program file, so the name a crate gives in hello is trusted; there is no extra identity check.
+- For now, every action a crate takes waits for Ava's yes, not only destructive ones. Later, only chosen actions will. The yes comes before the job is sent; without it, nothing is sent and nothing runs.
+
+## Git
+
+- Commit after every small change, with a clear message. Never batch changes.
+- **Push to `origin` after every commit.** Pull with rebase first; if a push is rejected, rebase and push again.
+- Keep branches short-lived: merge to `main` quickly, then delete the branch.

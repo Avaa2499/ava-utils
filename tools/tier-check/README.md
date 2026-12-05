@@ -1,6 +1,6 @@
 # tier-check
 
-Reads `tiers.md` and refuses it if a tier rule from the repo README is broken. Standard library only.
+Reads `docs/crate-list.md` and refuses it if a tier rule from the repo README is broken. Standard library only.
 
 ## What it checks
 
@@ -17,9 +17,9 @@ Crate lines are `- **name**: description ← used-1, used-2` under a `## Tier N`
 From this folder:
 
 ```
-cargo run --release -- ../../docs/tiers.md
+cargo run --release -- ../../docs/crate-list.md
 ```
 
 Each failure prints one `FAIL:` line naming the crate and the problem, and the exit code is 1. If all is well it prints `OK: N crates, tiers 0-M` and exits 0. Exit code 2 means the file could not be read.
 
-`cargo test` runs a test per check and one on the repo's real `tiers.md`.
+`cargo test` runs a test per check and one on the repo's real crate list, and one that `docs/crates.md` is up to date.

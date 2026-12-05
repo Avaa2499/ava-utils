@@ -10,7 +10,7 @@ don't expand.** No new crates until P0–P2 are done.
   steps 1–4 of [docs/gui.md](docs/gui.md) done.
 - The Codex queue is stopped and stays stopped until P0–P2 are done. 34 crates are left in
   `.claude/agents-kit/queue.txt`; nothing is half-built.
-- Housekeeping items 16–19 are done. Next: the docs rewrite (P1), step by step with Ava.
+- Housekeeping is done. The project docs are rewritten; the crate READMEs are next.
 - Every open item below was re-checked against the code today and is still true.
 
 ## P0 — Correctness and safety
@@ -56,24 +56,22 @@ don't expand.** No new crates until P0–P2 are done.
 
 **The docs rewrite (decided 2026-12-05):** rewrite the project docs (README, docs/*, openquestions) and the 51 built crates' READMEs, one doc at a time
 with Ava. Goal: every claim matches the code, and the docs are restructured (one place per
-topic, shorter files); rules keep their meaning. Suggested order: README, architecture.md,
-then the rest of docs/, then the crate READMEs. Items
-11–15 and 20 are done as part of it.
+topic, shorter files); rules keep their meaning. **Project docs done 2026-12-05:** the rules
+moved from architecture.md to rules.md; architecture.md says per section what is built today;
+crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
 
-11. **README**: "the runtime that lets `au` start and talk to crates is not built yet" is
-    false — the roadmap and the code say otherwise. Update.
-12. **Resolve architecture.md's self-contradictions** (openquestions 1.1–1.3): the visitor
-    restart rule vs "never restarts crates"; feedback arrows vs "arrows only point down";
-    push vs read for feedback. Then move answers out of openquestions.md into the docs, as
-    that file promises.
-13. **tiers.md says "generated from the manifests and never edited by hand"** — there is no
-    generator wiring manifests → tiers.md (only `tools/crate-map` renders it to HTML). Either
-    write the generator or change the claim.
-14. **"Install checks each manifest against its crate's code"** (architecture.md) — no such
-    check exists yet. Either build it (it's the drift guard the whole manifest system leans
-    on) or downgrade the claim.
-15. **Update roadmap.md** to reflect what's actually done (runtime items: flows, auto-eject,
-    `au help`, `au log`, etc. — state honestly which exist).
+11. **Done 2026-12-05.** README rewritten: no false claims, quick start that runs the program, next steps, every doc linked.
+12. **Resolve the docs' self-contradictions** (openquestions 1.1–1.5). The rules moved to
+    `docs/rules.md`; each contradiction is now marked "undecided" where it appears, with a link to
+    its question. Still needs Ava's answers, then the answers go into the docs.
+13. **Done 2026-12-05.** The crate list is now `docs/crate-list.md` (edited by hand), and
+    `docs/crates.md` is generated from it by `just crates` (tier-check `--write`). A tier-check
+    test fails if crates.md is out of date. Generating from the manifests instead is still open:
+    only built crates have one.
+14. **Done 2026-12-05.** architecture.md now says the install check is not built yet (each section ends with what is
+    built today). Building the check is still worth doing; it is item 26's drift guard.
+15. **Done 2026-12-05.** roadmap.md rewritten: built, not built yet (37 crates, the runtime pieces, the GUI's step 5),
+    later. The order to work in lives here in TODO.md.
 16. **Done 2026-12-05.** Delete or commit `audit.md`: its findings not already here became items 6 (test cleanup), 9 and 10; the file is deleted.
 
 ## P2 — Housekeeping (an afternoon)
@@ -81,11 +79,11 @@ then the rest of docs/, then the crate READMEs. Items
 17. **Done 2026-12-05.** Prune the `.claude/` graveyard: the 15 `agent-*` worktrees, `codex-camera-capture` (merged) and `merge-station` are removed with their branches; worktrees pruned. The Codex merge script already removes a crate's worktree after merging it. Also deleted the Slint/fenestra test apps. `.claude/` went from ~62 GB to 6 MB.
 18. **Done 2026-12-05.** Delete the 8 core dumps: the 8 ava-utils dumps from 2026-12-03 are deleted. Other programs' dumps were left alone.
 19. **Done 2026-12-05.** `.gitignore`: `.claude/worktrees/` and `.claude/agents-kit/` are ignored in `.gitignore` (agents-kit was only in the local `.git/info/exclude`); `tools/tier-check/target` is ignored by `target`.
-20. **Check in a `DEFAULT_CONFIG` or example `config.toml`** — configuration.md describes it
-    but there's no sample file to copy.
+20. **Done 2026-12-05.** Example `config.toml` in docs/configuration.md, with the real keys (`size_limit`, `disk_size`,
+    crate sections, `[gui]`) and which general settings are built.
 21. **Done 2026-12-05.** Repo hygiene: `git status` is clean. CHANGELOG.md and CONTRIBUTING.md are
     deleted (no releases; `git log` is the history); the git rules moved to `docs/development.md`.
-    `tiers.md` moved to `docs/tiers.md`.
+    `tiers.md` became `docs/crate-list.md` + the generated `docs/crates.md` (item 13).
 
 ## P3 — Scope: freeze and converge
 
@@ -115,7 +113,7 @@ then the rest of docs/, then the crate READMEs. Items
 
 ## Suggested order of attack
 
-1. ~~P2 housekeeping first~~ Done 2026-12-05, except item 20 (folded into the docs rewrite).
+1. ~~P2 housekeeping first~~ Done 2026-12-05.
 2. P1 docs rewrite, step by step with Ava (started 2026-12-05).
 3. P0 items 1–2 (safety), then the rest of P0.
 4. P3 decision meeting, then silence: back to building only what "Now" says.

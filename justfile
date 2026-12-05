@@ -3,6 +3,11 @@ check:
 
 test:
     cargo test --workspace
+    cargo test --manifest-path tools/tier-check/Cargo.toml
+
+# Check the tier rules in docs/crate-list.md and regenerate docs/crates.md from it.
+crates:
+    cargo run -q --release --manifest-path tools/tier-check/Cargo.toml -- docs/crate-list.md --write docs/crates.md
 
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
