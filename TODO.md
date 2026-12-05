@@ -4,6 +4,15 @@ Honest triage from a full read-only review (2026-12). Ordered by priority: P0 = 
 P4 = only if it stops being annoying. Suggested rule for this phase: **finish and converge,
 don't expand.** No new crates until P0–P2 are done.
 
+## Where things stand (2026-12-05)
+
+- 51 crates are built and wired into the program; all 881 tests pass. The GUI (`au gui`) has
+  steps 1–4 of [docs/gui.md](docs/gui.md) done.
+- The Codex queue is stopped and stays stopped until P0–P2 are done. 34 crates are left in
+  `.claude/agents-kit/queue.txt`; nothing is half-built.
+- Housekeeping items 16–19 are done. Next: the docs rewrite (P1), step by step with Ava.
+- Every open item below was re-checked against the code today and is still true.
+
 ## P0 — Correctness and safety
 
 1. **GUI approval path.** `crates/app/ava-utils/src/main.rs` (`GuiBackend::run`) passes
@@ -32,9 +41,9 @@ don't expand.** No new crates until P0–P2 are done.
    from memory. Either verify with a live Syncthing or mark the crate experimental in its
    manifest/README.
 8. **Decide the sha2 story**: `hasher` and `todo-list` use different `sha2` majors (0.11 vs
-   0.10), `encrypter` uses 0.10, `downloader` uses `ring`. Unify (workspace dependency), and
+   0.10). Today: 0.11 in `hasher` and `attachment-saver`; 0.10 in `todo-list`, `encrypter`,
+   `camera-capture` and `crash-reporter`; `downloader` uses `ring`. Unify (workspace dependency), and
    do the planned `ring` → pure-Rust swap if decided (openquestions 4.5).
-
 9. **GUI: a status error shows as "Stopped".** `refresh_status` in `crates/app/gui/src/lib.rs`
    uses `.unwrap_or(Status::Stopped)`, so a lock-file error looks like a stopped crate. Show
    it as an error instead.
@@ -45,8 +54,15 @@ don't expand.** No new crates until P0–P2 are done.
 
 ## P1 — Docs that lie or contradict themselves
 
+**The docs rewrite (decided 2026-12-05):** rewrite the project docs (README, docs/*, tiers.md,
+CONTRIBUTING, CHANGELOG, openquestions) and the 51 built crates' READMEs, one doc at a time
+with Ava. Goal: every claim matches the code, and the docs are restructured (one place per
+topic, shorter files); rules keep their meaning. Suggested order: README, architecture.md,
+then the rest of docs/, tiers.md, CONTRIBUTING, CHANGELOG, then the crate READMEs. Items
+11–15, 20 and 21 are done as part of it.
+
 11. **README**: "the runtime that lets `au` start and talk to crates is not built yet" is
-   false — the roadmap and the code say otherwise. Update.
+    false — the roadmap and the code say otherwise. Update.
 12. **Resolve architecture.md's self-contradictions** (openquestions 1.1–1.3): the visitor
     restart rule vs "never restarts crates"; feedback arrows vs "arrows only point down";
     push vs read for feedback. Then move answers out of openquestions.md into the docs, as
@@ -78,8 +94,10 @@ don't expand.** No new crates until P0–P2 are done.
 23. **Archive README-only crate folders** (`crates/money/`, the placeholder READMEs in
     `media/`, `images/`, `text/`, `planning/`) into a `plans/` folder or a branch, so the tree
     only contains code that exists. READMEs for unbuilt crates are a to-do list wearing a
-    crate's clothes.
-24. **Answer openquestions.md in one sitting.** It's the project's biggest drag: 30+ decisions
+    crate's clothes. 37 folders today. The Codex scripts (`run-codex.sh`, `prep-codex.sh` in
+    `.claude/agents-kit/`) look for a crate's spec in `crates/*/<name>/`, so update them in the
+    same change.
+24. **Answer openquestions.md in one sitting.** It's the project's biggest drag: 48 decisions
     all waiting. Batch-answer with your partner, move answers into docs, delete the file's
     resolved entries. Target: empty.
 25. **Defer (explicitly, in roadmap.md):** flows, MCP server,_device pairing, GUI polish
@@ -88,8 +106,8 @@ don't expand.** No new crates until P0–P2 are done.
 
 ## P4 — Nice to have, only after P0–P3
 
-26. Reduce adapter boilerplate: 40+ near-identical `*_adapter.rs` files could be macro- or
-    codegen-generated from `manifest.toml` (which also helps item 12).
+26. Reduce adapter boilerplate: 52 near-identical `*_adapter.rs` files could be macro- or
+    codegen-generated from `manifest.toml` (which also helps item 14).
 27. `PROCESS_LISTER`/``static`` ordering in `main.rs` is arbitrary; sort `CRATES` alphabetically
     and generate it from the same source as the adapters.
 28. Consider workspace-level lints (`cargo misc-lints` or clippy config in Cargo.toml) so
@@ -97,7 +115,7 @@ don't expand.** No new crates until P0–P2 are done.
 
 ## Suggested order of attack
 
-1. P2 housekeeping first (an afternoon, clears 60 GB and mental load).
-2. P0 items 1–2 (safety), then the rest of P0.
-3. P1 docs pass (mostly editing).
+1. ~~P2 housekeeping first~~ Done 2026-12-05, except items 20–21 (folded into the docs rewrite).
+2. P1 docs rewrite, step by step with Ava (started 2026-12-05).
+3. P0 items 1–2 (safety), then the rest of P0.
 4. P3 decision meeting, then silence: back to building only what "Now" says.
