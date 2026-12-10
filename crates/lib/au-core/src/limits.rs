@@ -8,6 +8,9 @@ use crate::frame::DEFAULT_SIZE_LIMIT;
 /// The most either setting may be: 4 GiB, what the 4-byte length allows.
 pub const MAX_SETTING: usize = 4 * 1024 * 1024 * 1024;
 
+/// The least `size_limit` may be: 1 KiB, so a hello and the control messages still fit.
+pub const MIN_SIZE_LIMIT: usize = 1024;
+
 /// The default disk size: 256 MiB.
 pub const DEFAULT_DISK_SIZE: usize = 256 * 1024 * 1024;
 
@@ -35,6 +38,7 @@ impl Default for Limits {
 impl Limits {
     /// Read `size_limit` and `disk_size` from the top level of `<install>/config.toml`.
     /// A missing file, key or a value under 1 means the default; a value over 4 GiB is 4 GiB.
+    /// A `size_limit` under 1 KiB is 1 KiB.
     pub fn load(install: &Path) -> Self {
         let mut limits = Self::default();
         let Ok(text) = fs::read_to_string(install.join("config.toml")) else {
@@ -48,7 +52,7 @@ impl Limits {
             (value >= 1).then(|| usize::try_from(value).map_or(MAX_SETTING, |v| v.min(MAX_SETTING)))
         };
         if let Some(value) = setting("size_limit") {
-            limits.size_limit = value;
+            limits.size_limit = value.max(MIN_SIZE_LIMIT);
         }
         if let Some(value) = setting("disk_size") {
             limits.disk_size = value;
@@ -81,6 +85,8 @@ mod tests {
         assert_eq!(limits.disk_size, MAX_SETTING);
         fs::write(dir.join("config.toml"), "size_limit = 0\n").unwrap();
         assert_eq!(Limits::load(&dir), Limits::default());
+        fs::write(dir.join("config.toml"), "size_limit = 1\n").unwrap();
+        assert_eq!(Limits::load(&dir).size_limit, MIN_SIZE_LIMIT);
         let _ = fs::remove_dir_all(&dir);
     }
 }

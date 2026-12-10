@@ -239,9 +239,9 @@ Fix after P0. Medium first.
     ([lib/au-core/src/frame.rs:318](crates/lib/au-core/src/frame.rs#L318)); one thread per
     connection and per job, no cap ([serve.rs:120](crates/lib/au-core/src/serve.rs#L120),
     [:216](crates/lib/au-core/src/serve.rs#L216)); a result file's size is checked, then the
-    file is read (TOCTOU, [serve.rs:604](crates/lib/au-core/src/serve.rs#L604)); `size_limit = 1`
-    is accepted and makes the hello unsendable
-    ([limits.rs:48](crates/lib/au-core/src/limits.rs#L48)): set a minimum.
+    file is read (TOCTOU, [serve.rs:604](crates/lib/au-core/src/serve.rs#L604)). (Done
+    2026-12-10: `size_limit` now has a 1 KiB minimum,
+    [limits.rs](crates/lib/au-core/src/limits.rs).)
 43. **A crate's startup error never reaches the user.** The child's stderr goes to /dev/null
     ([app/ava-utils/src/visitor.rs:106](crates/app/ava-utils/src/visitor.rs#L106)); a bad socket
     path or folder permission shows only as "timed out waiting for … to start".

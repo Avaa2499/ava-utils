@@ -45,7 +45,7 @@ favourites = ["notes", "downloader"]
 
 | Setting | Key | Default | Built |
 |---|---|---|---|
-| Size limit: data up to this goes as bytes in one message | `size_limit` | 64 KiB (at most 4 GiB) | yes |
+| Size limit: data up to this goes as bytes in one message | `size_limit` | 64 KiB (at least 1 KiB, at most 4 GiB) | yes |
 | Disk size: a result in memory past this is written to a file | `disk_size` | 256 MiB (at most 4 GiB) | yes |
 | Name of the command | | `au` | no |
 | Start every crate at login (except disabled ones) | | off | no |
@@ -53,7 +53,7 @@ favourites = ["notes", "downloader"]
 | How long unused before auto-eject | | 2 hours | no |
 | Time a running crate gets to finish its job during an upgrade | | 5 minutes | no |
 
-`size_limit` and `disk_size` are whole numbers of bytes. A value under 1 means the default; one over 4 GiB is 4 GiB. Keys for the settings that aren't built yet are chosen when they are built.
+`size_limit` and `disk_size` are whole numbers of bytes. A value under 1 means the default; one over 4 GiB is 4 GiB; a `size_limit` under 1 KiB is 1 KiB. Keys for the settings that aren't built yet are chosen when they are built.
 
 ## Crate settings
 
