@@ -94,6 +94,18 @@ fn writes_standard_vtodo_and_round_trips_text_and_milliseconds() {
 }
 
 #[test]
+fn reads_an_empty_file_and_one_with_a_byte_order_mark() {
+    let mut scratch = Scratch::new();
+    fs::write(scratch.path("todo.ics"), "").unwrap();
+    assert!(scratch.list(Request::All).is_empty());
+    let task = scratch.seed("after empty", None);
+    assert_eq!(scratch.list(Request::All), vec![task]);
+    let data = fs::read_to_string(scratch.path("todo.ics")).unwrap();
+    fs::write(scratch.path("todo.ics"), format!("\u{feff}{data}")).unwrap();
+    assert_eq!(scratch.list(Request::All).len(), 1);
+}
+
+#[test]
 fn reads_named_zone_and_floating_due_times() {
     let mut scratch = Scratch::new();
     fs::write(

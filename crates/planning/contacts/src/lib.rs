@@ -246,8 +246,11 @@ fn read_book(path: &Path, ctx: &mut dyn Ctx<Response>) -> Result<String, Error> 
         bytes.extend_from_slice(&chunk[..count]);
         ctx.progress();
     }
-    let source = String::from_utf8(bytes)
+    let mut source = String::from_utf8(bytes)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    if source.starts_with('\u{feff}') {
+        source.drain(..'\u{feff}'.len_utf8());
+    }
     if source.contains('\0') {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "NUL in vCard file").into());
     }

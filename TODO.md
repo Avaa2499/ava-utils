@@ -273,12 +273,10 @@ Fix after P0. Medium first.
     RRULE/RDATE/EXDATE are never expanded ([ical.rs:93](crates/planning/calendar/src/ical.rs#L93)),
     so a weekly event that started before the window never shows, with no problem reported. The
     decision is openquestions 4.1/4.2; until then, report a problem instead of failing silently.
-49. **todo-list and contacts file edge cases.** An existing empty `.ics` fails every command
-    ([todo-list/src/calendar.rs:46](crates/planning/todo-list/src/calendar.rs#L46)); duplicate
-    UIDs only warn and edits hit the first ([:85](crates/planning/todo-list/src/calendar.rs#L85));
-    a BOM makes todo-list reject the file ([:39](crates/planning/todo-list/src/calendar.rs#L39)) and
-    contacts drop the first card ([contacts/src/book.rs:25](crates/planning/contacts/src/book.rs#L25)).
-    Calendar strips the BOM ([ical.rs:61](crates/planning/calendar/src/ical.rs#L61)); do the same.
+49. **todo-list duplicate UIDs.** Duplicate UIDs only warn and edits hit the first
+    ([todo-list/src/calendar.rs:91](crates/planning/todo-list/src/calendar.rs#L91)); contacts
+    refuses ambiguous UIDs, do the same. (Done 2026-12-10: an empty `.ics` reads as an empty
+    calendar, and todo-list and contacts drop a leading BOM when reading.)
 50. **invoice-reader trusts the model's date.** The date is not checked against its quote, unlike
     amounts and sender ([money/invoice-reader/src/lib.rs:188](crates/money/invoice-reader/src/lib.rs#L188)).
     Also `items` has no `#[serde(default)]`, so an omitted field fails the job

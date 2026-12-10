@@ -29,11 +29,17 @@ impl Calendar {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
-        let source = match read_optional(path)? {
+        let mut source = match read_optional(path)? {
             Some(bytes) => String::from_utf8(bytes)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
             None => EMPTY.into(),
         };
+        if source.starts_with('\u{feff}') {
+            source.drain(..'\u{feff}'.len_utf8());
+        }
+        if source.trim().is_empty() {
+            source = EMPTY.into();
+        }
         ctx.progress();
         check_stop(ctx)?;
         let lines = cards::unfold(&source);

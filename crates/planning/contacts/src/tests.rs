@@ -145,6 +145,19 @@ fn delete_only_requested_card_and_replays() {
 }
 
 #[test]
+fn reads_the_first_card_after_a_byte_order_mark() {
+    let dir = Scratch::new();
+    let mut ctx = TestCtx::new(&dir.0);
+    fs::write(dir.0.join("contacts.vcf"), format!("\u{feff}{EXISTING}")).unwrap();
+    let response = find("Ada", &mut ctx);
+    let Outcome::Found(cards) = response.outcome else {
+        panic!()
+    };
+    assert_eq!(cards.len(), 1);
+    assert!(response.problems.is_empty());
+}
+
+#[test]
 fn reports_card_problems_and_keeps_their_bytes() {
     let dir = Scratch::new();
     let file = dir.0.join("contacts.vcf");
