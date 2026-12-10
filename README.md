@@ -2,7 +2,7 @@
 
 A toolbox of small modular Rust crates. Each crate has one bounded scope, and works like a black box: data goes in, other data comes out. Durable and reliable first.
 
-All crates are built into one program, `ava-utils` (`au` for short, once that name exists). Each runs in its own process and talks to the others over local sockets. Every action waits for your yes. Later, results will also move along flows you define.
+All crates are built into one program, `ava-utils` (`au` for short, when `just install` finds that name free). Each runs in its own process and talks to the others over local sockets. Every action waits for your yes. Later, results will also move along flows you define.
 
 ## Quick start
 

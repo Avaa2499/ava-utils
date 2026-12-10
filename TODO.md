@@ -421,8 +421,6 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       the math is +1 (one tier deeper). Reword.
     - [README.md:12](README.md#L12): the quick start runs from `target/release`, where data sits
       next to the program and `cargo clean` deletes it. Add one line: for trying only.
-    - `au` vs `ava-utils`: the justfile installs `au`, the binary is `ava-utils`
-      ([README.md:5](README.md#L5), [justfile:20](justfile#L20)). Pick one in tooling.
 64. **Crate READMEs and manifests that don't match the code** (do with the README rewrite).
     - [file-mover/README.md:11](crates/files/file-mover/README.md#L11) says records let anything be
       undone; there is no undo, and delete is permanent.
@@ -464,10 +462,9 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     deleted (no releases; `git log` is the history); the git rules moved to `docs/development.md`.
     `tiers.md` became `docs/crate-list.md` + the generated `docs/crates.md` (item 13).
 66. **`just` and tier-check gaps** (found 2026-12-09).
-    - `just install` is broken ([justfile:19-22](justfile#L19)): package `ava-utils-cli` doesn't
-      exist (it's `ava-utils`), `target/release/au` isn't built (a stale Nov 16 binary sits
-      there), and `au completions bash` doesn't exist. It also contradicts
-      docs/configuration.md's "there is no installer yet". Fix or delete.
+    - **Done 2026-12-10.** `just install` ([justfile](justfile)) builds `ava-utils` into
+      `~/.local/share/ava-utils/` and links `ava-utils` and `au` (if that name is free) in
+      `~/.local/bin`. The stale `target/release/au` from Nov 16 is still there; delete it.
     - `just fmt/clippy/check` skip tier-check, which is its own workspace
       ([justfile:2](justfile#L2)); only `just test` reaches it. There is no CI, so nothing runs
       unless someone runs `just`.

@@ -15,8 +15,23 @@ clippy:
 fmt:
     cargo fmt --all
 
-install:
-    cargo build --release -p ava-utils-cli
-    install -Dm755 target/release/au "$HOME/.local/bin/au"
-    mkdir -p "$HOME/.local/share/bash-completion/completions"
-    "$HOME/.local/bin/au" completions bash > "$HOME/.local/share/bash-completion/completions/au"
+# Install the program into `dir` (its settings and data live there too) and put `ava-utils`
+# and `au` on PATH in `bin`, both pointing at it. `au` is skipped if something else has that name.
+install dir=(home_directory() / ".local/share/ava-utils") bin=(home_directory() / ".local/bin"):
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --release -p ava-utils
+    mkdir -p "{{dir}}" "{{bin}}"
+    # Replace by rename, so crates still running from the old file keep working.
+    install -m755 target/release/ava-utils "{{dir}}/.ava-utils.new"
+    mv -f "{{dir}}/.ava-utils.new" "{{dir}}/ava-utils"
+    ln -sfn "{{dir}}/ava-utils" "{{bin}}/ava-utils"
+    echo "installed: {{dir}}/ava-utils, linked as {{bin}}/ava-utils"
+    if [ "$(readlink "{{bin}}/au" || true)" = "{{dir}}/ava-utils" ]; then
+        echo "au: already linked"
+    elif [ -e "{{bin}}/au" ] || [ -L "{{bin}}/au" ] || command -v au >/dev/null; then
+        echo "au is already taken by $(command -v au || echo "{{bin}}/au"); use ava-utils" >&2
+    else
+        ln -s "{{dir}}/ava-utils" "{{bin}}/au"
+        echo "au: linked as {{bin}}/au"
+    fi

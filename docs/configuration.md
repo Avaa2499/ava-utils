@@ -16,7 +16,7 @@ ava-utils/
   ...
 ```
 
-There is no installer yet: the program keeps its folders next to wherever it is run from. Running it straight from `target/release/` puts your data inside `target/`, where `cargo clean` deletes it.
+`just install` builds the program into `~/.local/share/ava-utils/` (change it with `just install /some/folder`) and links `ava-utils` and `au` in `~/.local/bin` to it, so both names use the same install folder. `au` is skipped if another program already has that name. Running the program straight from `target/release/` instead puts your data inside `target/`, where `cargo clean` deletes it.
 
 ## config.toml
 
