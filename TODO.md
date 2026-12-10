@@ -6,8 +6,8 @@ don't expand.** No new crates until P0–P2 are done.
 
 ## Where things stand (2026-12-10)
 
-- 51 crates are built and wired into the program; 881 tests, all passing at the last full run
-  (2026-12-05; not re-run since, except `secret-finder`: 7/7 pass on 2026-12-10). The GUI
+- 51 crates are built and wired into the program; `just test` passes all 896 tests
+  (2026-12-10). The GUI
   (`au gui`) has steps 1–4 of [docs/gui.md](docs/gui.md) done.
 - The Codex queue is stopped and stays stopped until P0–P2 are done. 34 crates are left in
   `.claude/agents-kit/queue.txt`; nothing is half-built.
