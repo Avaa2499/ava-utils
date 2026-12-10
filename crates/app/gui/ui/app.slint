@@ -368,6 +368,7 @@ export component AppWindow inherits Window {
             }
             SideRow { label: "Crates"; active: page == "crates"; t: t; clicked => { root.pick-page("crates"); } }
             SideRow { label: "Logs"; active: page == "logs"; t: t; clicked => { root.pick-page("logs"); } }
+            SideRow { label: "About"; active: page == "about"; t: t; clicked => { root.pick-page("about"); } }
             Text {
                 text: "CRATES";
                 font-size: 12px;
@@ -794,6 +795,46 @@ export component AppWindow inherits Window {
         }
     }
 
+    // about: on its own page, so the Slint badge is reachable from the sidebar
+    Rectangle {
+        visible: page == "about";
+        x: sidebar.x + sidebar.width;
+        width: root.width - self.x;
+        height: root.height;
+        VerticalLayout {
+            padding-top: 24px;
+            padding-left: sidebar-open ? 24px : 60px;
+            padding-right: 24px;
+            spacing: 16px;
+            alignment: start;
+            Text { text: "About"; font-size: 30px; font-weight: 700; color: t.text; }
+            Rectangle {
+                max-width: 520px;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: t.border;
+                background: t.surface.with-alpha(0.7);
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 4px;
+                    VerticalLayout {
+                        padding-left: 10px;
+                        spacing: 4px;
+                        Text { text: "ava-utils"; font-size: 18px; font-weight: 700; color: t.text; }
+                        Text { text: "Made in Rust"; font-size: 14px; color: t.muted; }
+                    }
+                    Rectangle { height: 8px; }
+                    LinkRow { label: "github.com/Avaa2499/ava-utils"; url: "https://github.com/Avaa2499/ava-utils"; t: t; }
+                    LinkRow { label: "butterflytech.uk"; url: "https://butterflytech.uk"; t: t; }
+                    Rectangle { height: 8px; }
+                    AboutSlint {
+                        min-height: self.preferred-height;
+                    }
+                }
+            }
+        }
+    }
+
     // the yes
     if confirm-open: Rectangle {
         background: #00000060;
@@ -889,19 +930,15 @@ export component AppWindow inherits Window {
                 picked(i) => { root.set-dark(i == 1); }
             }
             Text { text: "About"; font-size: 14px; font-weight: 700; color: t.muted; }
-            Rectangle {
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: t.border;
-                VerticalLayout {
-                    padding: 12px;
-                    spacing: 4px;
-                    Text { text: "ava-utils"; font-size: 16px; font-weight: 700; color: t.text; x: 10px; }
-                    Text { text: "Made in Rust"; font-size: 13px; color: t.muted; x: 10px; }
-                    Rectangle { height: 4px; }
-                    LinkRow { label: "github.com/Avaa2499/ava-utils"; url: "https://github.com/Avaa2499/ava-utils"; t: t; }
-                    LinkRow { label: "butterflytech.uk"; url: "https://butterflytech.uk"; t: t; }
-                    AboutSlint { height: 96px; }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    label: "Open the About page";
+                    t: t;
+                    clicked => {
+                        root.toggle-settings();
+                        root.pick-page("about");
+                    }
                 }
             }
         }

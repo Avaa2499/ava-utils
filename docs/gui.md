@@ -26,7 +26,8 @@ Each is in [openquestions.md](../openquestions.md) section 7. If Ava picks diffe
 ### 2. The window: done
 
 - A library crate `crates/app/gui` with the Slint UI, started by `ava-utils gui` (`au gui` once the name `au` exists).
-- From the prototype: sidebar with ☰, categories, Favourites, the crate list, details on the right, Settings sliding in with themes, Light/Dark and About (Slint badge, "Made in Rust", links to the repository and butterflytech.uk).
+- From the prototype: sidebar with ☰, categories, Favourites, the crate list, details on the right, Settings sliding in with themes and Light/Dark.
+- An About page in the sidebar, under Crates and Logs: "Made in Rust", links to the repository and butterflytech.uk, and the Slint badge (AboutSlint). It has its own page because the Slint Royalty-free License 2.0 asks for the badge on an About screen reachable from the top-level menu. Settings has a button that opens it.
 - Real data: the crate list, groups, descriptions and commands come from the manifests built into the program. Status comes from step 1's check, refreshed every 2 seconds.
 - On open, it starts every crate that isn't disabled.
 - Fonts: the full Atkinson Hyperlegible Next (OFL), bundled. The prototype used the website's Latin-only subset.

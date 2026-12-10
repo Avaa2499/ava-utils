@@ -31,3 +31,7 @@ The program keeps its settings and every crate's data next to itself; see [Confi
 - [Roadmap](docs/roadmap.md): What's built and what's planned.
 - [Open questions](openquestions.md): Every decision still waiting on Ava.
 - [Crates](docs/crates.md): Each crate's name, description, and dependencies.
+
+## Licence
+
+Free for personal and noncommercial use under the PolyForm Noncommercial License 1.0.0 (see [LICENSE](LICENSE)). Business use needs a commercial licence, so contact me via [butterflytech.uk](https://butterflytech.uk). For contributions, see [CONTRIBUTING.md](CONTRIBUTING.md).
