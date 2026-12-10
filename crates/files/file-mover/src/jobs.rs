@@ -297,11 +297,13 @@ fn transfer(target: PathBuf, key: &str, trash_info: Option<(PathBuf, String)>) -
     }
 }
 
+const MAX_NAME_ATTEMPTS: u64 = 10_000;
+
 fn target(base: &Path, conflict: Conflict, trash: Option<&Path>) -> io::Result<PathBuf> {
     let name = base
         .file_name()
         .ok_or_else(|| invalid("expected a destination name"))?;
-    for index in 0u64.. {
+    for index in 0..=MAX_NAME_ATTEMPTS {
         let candidate = if index == 0 {
             base.to_path_buf()
         } else {

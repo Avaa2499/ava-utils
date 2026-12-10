@@ -71,7 +71,7 @@ impl Jobs {
     }
 
     pub(super) fn stage(&self, extension: &str) -> Result<(Response, NamedTempFile), Error> {
-        for number in 0..u64::MAX {
+        for number in 0..10_000u64 {
             let name = format!("{}-{number}.{extension}", self.key);
             let file = self.output.join(&name);
             match fs::symlink_metadata(&file) {

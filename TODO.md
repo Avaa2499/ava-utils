@@ -51,11 +51,10 @@ don't expand.** No new crates until P0–P2 are done.
    keep it literal there. Either match shell semantics or document the subset. Also `hint()`
    strips the command prefix without a word boundary
    ([args.rs:50](crates/app/gui/src/args.rs#L50)): command `list` also strips from `listing …`.
-5. **Unbounded name-conflict loops.** `file-mover` `target()`
-   ([files/file-mover/src/jobs.rs:304](crates/files/file-mover/src/jobs.rs#L304)) and `encrypter`'s
-   output name ([files/encrypter/src/jobs.rs:74](crates/files/encrypter/src/jobs.rs#L74)) loop
-   `for index in 0u64..` with no cap and no `stopping()` check. In practice they terminate, but
-   add a sane cap with a clear error.
+5. **Done 2026-12-10.** Unbounded name-conflict loops: `file-mover` `target()`
+   ([files/file-mover/src/jobs.rs:306](crates/files/file-mover/src/jobs.rs#L306)) and `encrypter`'s
+   output name ([files/encrypter/src/jobs.rs:74](crates/files/encrypter/src/jobs.rs#L74)) now stop
+   after 10,000 names with their existing "no free … name" error.
 6. **Fix the flaky test** `the_fifth_crash_in_ten_minutes_is_not_restarted`
    ([app/ava-utils/tests/crash.rs:109](crates/app/ava-utils/tests/crash.rs#L109)). Flaky tests
    erode trust in the whole suite. Likely cause (unverified): `AU_TEST_FAST_BACKOFF=1` shrinks
