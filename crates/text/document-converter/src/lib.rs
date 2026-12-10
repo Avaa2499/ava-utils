@@ -115,7 +115,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         })?;
 
     let data = ctx.data_dir().canonicalize()?;
-    let output = data.join(folder);
+    let output = data.join(&folder);
     let jobs = data.join("jobs");
     fs::create_dir_all(&jobs)?;
     let lock = OpenOptions::new()
@@ -127,6 +127,12 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     jobs::recover(&jobs, ctx)?;
     fs::create_dir_all(&output)?;
     let output = output.canonicalize()?;
+    if output.starts_with(&jobs) {
+        return Err(Error::InvalidSetting {
+            name: "output_folder",
+            value: folder,
+        });
+    }
     for folder in [&data, &jobs, &output] {
         jobs::prune(folder, Duration::from_secs(3600), jobs::is_temp, ctx)?;
     }

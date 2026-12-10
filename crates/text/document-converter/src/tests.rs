@@ -205,6 +205,8 @@ fn rejects_invalid_settings() {
     let mut scratch = Scratch::new();
     for (name, value) in [
         ("output_folder", ""),
+        ("output_folder", "jobs"),
+        ("output_folder", "jobs/out"),
         ("qpdf_path", "\0"),
         ("pdftk_path", ""),
         ("img2pdf_path", ""),

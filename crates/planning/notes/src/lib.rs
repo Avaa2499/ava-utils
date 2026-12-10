@@ -171,6 +171,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
             new_body,
         } => {
             validate(&title)?;
+            let new_title = new_title.filter(|target| *target != title);
             if let Some(target) = &new_title {
                 validate(target)?;
                 require_absent(&folder, target)?;

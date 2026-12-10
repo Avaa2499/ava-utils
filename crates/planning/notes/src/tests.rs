@@ -138,6 +138,20 @@ fn renames_and_keeps_body() {
 }
 
 #[test]
+fn renaming_to_the_same_title_changes_only_the_body() {
+    let mut scratch = Scratch::new();
+    scratch.seed();
+    assert!(
+        matches!(scratch.call("same", change("First", Some("First"), Some("edited"))).unwrap(),
+        Response::Changed { title, .. } if title == "First")
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.folder().join("First.md")).unwrap(),
+        "edited"
+    );
+}
+
+#[test]
 fn rejects_existing_rename() {
     let mut scratch = Scratch::new();
     scratch.seed();

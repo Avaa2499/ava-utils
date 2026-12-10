@@ -325,11 +325,10 @@ Fix after P0. Medium first.
     ([encrypter/src/lib.rs:124](crates/files/encrypter/src/lib.rs#L124)); disk-usage never dedupes
     filesystems with `f_fsid == 0` ([disk-usage/src/mounts.rs:78](crates/files/disk-usage/src/mounts.rs#L78)).
 58. **Low, other crates.** (Done 2026-12-10: keyword-extractor reads the model settings only
-    when the model is used.) document-converter accepts an output folder inside its jobs folder
-    ([text/document-converter/src/lib.rs:118](crates/text/document-converter/src/lib.rs#L118));
+    when the model is used; document-converter refuses an output folder inside its jobs folder;
+    notes treats renaming to the same title as a body change.)
     barcode-reader can't be stopped mid-decode and allows 16384² images
-    ([images/barcode-reader/src/lib.rs:77](crates/images/barcode-reader/src/lib.rs#L77)); notes
-    refuses renaming a note to its own title ([planning/notes/src/lib.rs:176](crates/planning/notes/src/lib.rs#L176));
+    ([images/barcode-reader/src/lib.rs:77](crates/images/barcode-reader/src/lib.rs#L77));
     `cards` accepts an END whose name doesn't match its BEGIN
     ([lib/cards/src/component.rs:95](crates/lib/cards/src/component.rs#L95)); a non-UTF-8 install
     path breaks job records in calendar ([jobs.rs:121](crates/planning/calendar/src/jobs.rs#L121)),
