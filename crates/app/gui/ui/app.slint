@@ -369,14 +369,16 @@ export component AppWindow inherits Window {
             SideRow { label: "Crates"; active: page == "crates"; t: t; clicked => { root.pick-page("crates"); } }
             SideRow { label: "Logs"; active: page == "logs"; t: t; clicked => { root.pick-page("logs"); } }
             SideRow { label: "About"; active: page == "about"; t: t; clicked => { root.pick-page("about"); } }
-            Text {
-                text: "CRATES";
-                font-size: 12px;
-                font-weight: 700;
-                color: t.muted;
-                height: 40px;
-                vertical-alignment: bottom;
-                x: 12px;
+            HorizontalLayout {
+                padding-left: 12px;
+                Text {
+                    text: "CRATES";
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: t.muted;
+                    height: 40px;
+                    vertical-alignment: bottom;
+                }
             }
             Rectangle { height: 4px; }
             for c in categories: SideRow {
@@ -545,7 +547,7 @@ export component AppWindow inherits Window {
         background: t.surface.with-alpha(0.55);
         Rectangle { x: 0; width: 1px; background: t.border; }
         Flickable {
-            viewport-height: dl.preferred-height;
+            content-height: dl.preferred-height;
             dl := VerticalLayout {
                 padding: 24px;
                 spacing: 16px;
@@ -827,9 +829,7 @@ export component AppWindow inherits Window {
                     LinkRow { label: "github.com/Avaa2499/ava-utils"; url: "https://github.com/Avaa2499/ava-utils"; t: t; }
                     LinkRow { label: "butterflytech.uk"; url: "https://butterflytech.uk"; t: t; }
                     Rectangle { height: 8px; }
-                    AboutSlint {
-                        min-height: self.preferred-height;
-                    }
+                    AboutSlint { height: 96px; }
                 }
             }
         }
