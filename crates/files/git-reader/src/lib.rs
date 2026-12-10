@@ -187,7 +187,6 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         })
         .open(repo_path);
     clean_temp_files(repo_path, repo.as_ref().ok(), ctx, &mut warnings)?;
-    let untracked = changes::untracked(ctx)?;
     let mut repo = repo?;
     let result = match request {
         Request::Commits {
@@ -210,6 +209,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
             ResultData::Branches(branches::read(&repo, ctx, &mut warnings)?)
         }
         Request::Changes { .. } => {
+            let untracked = changes::untracked(ctx)?;
             ResultData::Changes(changes::read(&mut repo, untracked, ctx, &mut warnings)?)
         }
         Request::Summary { since, until, .. } => ResultData::Summary(history::summary(

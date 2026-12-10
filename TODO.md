@@ -279,8 +279,8 @@ Fix after P0. Medium first.
     calendar, and todo-list and contacts drop a leading BOM when reading.)
 50. **invoice-reader trusts the model's date.** The date is not checked against its quote, unlike
     amounts and sender ([money/invoice-reader/src/lib.rs:188](crates/money/invoice-reader/src/lib.rs#L188)).
-    Also `items` has no `#[serde(default)]`, so an omitted field fails the job
-    ([model.rs:59](crates/money/invoice-reader/src/model.rs#L59)).
+    Needs a decision on which date formats to accept (03/04 is ambiguous). (Not a bug: `items`
+    is required on purpose; a reply without it is "incomplete" and its test says so.)
 51. **playback-log.** One corrupt entry fails every request, Delete included
     ([media/playback-log/src/lib.rs:191](crates/media/playback-log/src/lib.rs#L191),
     [store.rs:45](crates/media/playback-log/src/store.rs#L45)); a file that played to the end is
@@ -313,8 +313,8 @@ Fix after P0. Medium first.
 56. **secret-finder labels `sk-ant-…` keys as OpenAI**: the generic `sk-` arm matches first
     ([text/secret-finder/src/lib.rs:256](crates/text/secret-finder/src/lib.rs#L256)). Check the
     specific prefixes first. (Stripe keys are fine: `sk_live_` does not match `sk-`.)
-57. **Low, files crates.** git-reader parses the `untracked` setting for every command
-    ([git-reader/src/lib.rs:190](crates/files/git-reader/src/lib.rs#L190)); trash-lister validates
+57. **Low, files crates.** (Done 2026-12-10: git-reader reads the `untracked` setting only for
+    `changes`.) trash-lister validates
     mountinfo even when `drives` is a list ([trash-lister/src/lib.rs:85](crates/files/trash-lister/src/lib.rs#L85));
     metadata-probe aborts the job if ExifTool can't start
     ([metadata-probe/src/lib.rs:116](crates/files/metadata-probe/src/lib.rs#L116)) and stops
@@ -324,9 +324,8 @@ Fix after P0. Medium first.
     input open follows symlinks with no identity re-check
     ([encrypter/src/lib.rs:124](crates/files/encrypter/src/lib.rs#L124)); disk-usage never dedupes
     filesystems with `f_fsid == 0` ([disk-usage/src/mounts.rs:78](crates/files/disk-usage/src/mounts.rs#L78)).
-58. **Low, other crates.** keyword-extractor validates model settings when no model is used
-    ([text/keyword-extractor/src/lib.rs:73](crates/text/keyword-extractor/src/lib.rs#L73));
-    document-converter accepts an output folder inside its jobs folder
+58. **Low, other crates.** (Done 2026-12-10: keyword-extractor reads the model settings only
+    when the model is used.) document-converter accepts an output folder inside its jobs folder
     ([text/document-converter/src/lib.rs:118](crates/text/document-converter/src/lib.rs#L118));
     barcode-reader can't be stopped mid-decode and allows 16384² images
     ([images/barcode-reader/src/lib.rs:77](crates/images/barcode-reader/src/lib.rs#L77)); notes

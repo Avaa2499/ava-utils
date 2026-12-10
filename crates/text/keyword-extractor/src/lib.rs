@@ -70,13 +70,17 @@ impl std::error::Error for Error {
 
 pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
     let warnings = clean_temps(ctx)?;
-    let settings = model::Settings::read(ctx)?;
     let Request::Extract { text, use_model } = request;
+    let settings = if use_model {
+        Some(model::Settings::read(ctx)?)
+    } else {
+        None
+    };
     check_stopping(ctx)?;
     let (words, topics) = if text.trim().is_empty() {
         ctx.progress();
         (Vec::new(), Vec::new())
-    } else if use_model {
+    } else if let Some(settings) = settings {
         model::extract(&text, settings, ctx)?
     } else {
         statistics(&text, ctx)?

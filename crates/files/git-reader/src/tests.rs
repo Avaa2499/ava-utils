@@ -438,6 +438,15 @@ fn invalid_inputs_return_errors() {
     assert!(
         matches!(run(Request::Changes { repo: fixture.path() }, &mut fixture.ctx), Err(Error::InvalidSetting(value)) if value == "invalid")
     );
+    assert!(
+        run(
+            Request::Branches {
+                repo: fixture.path()
+            },
+            &mut fixture.ctx
+        )
+        .is_ok()
+    );
     fixture.ctx.settings.clear();
     fixture.ctx.data_dir = fixture.root.join("missing-data");
     assert!(matches!(

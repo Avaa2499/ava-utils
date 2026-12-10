@@ -116,6 +116,7 @@ fn rejects_invalid_settings() {
         scratch.0.settings.insert(name.into(), value.into());
         assert!(matches!(scratch.extract("tax", true),
             Err(Error::InvalidSetting { name: actual, .. }) if actual == name));
+        assert!(scratch.extract("tax", false).is_ok());
         scratch.0.settings.remove(name);
     }
 }
