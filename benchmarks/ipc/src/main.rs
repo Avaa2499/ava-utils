@@ -242,6 +242,9 @@ fn main() {
         }
         "run" => { // run <method> <size> <runs> <out.csv>
             let (m, size, runs) = (a[2].as_str(), num(3), num(4));
+            if std::path::Path::new("Cargo.toml").exists() || std::path::Path::new(".git").exists() {
+                panic!("run deletes inbox, log, u.sock and b.sock in the current folder: run it in a scratch folder like work/");
+            }
             let _ = fs::remove_dir_all("inbox"); fs::create_dir_all("inbox/tmp").unwrap(); fs::create_dir_all("inbox/new").unwrap();
             let _ = fs::remove_file("u.sock"); let _ = fs::remove_file("b.sock");
             File::create("log").unwrap();

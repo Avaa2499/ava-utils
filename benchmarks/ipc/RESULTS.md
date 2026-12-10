@@ -77,7 +77,7 @@ How each was set up:
 
 ## Socket files only, 64 B to 1 MiB (extra run)
 
-Run on 2026-12-03 at about 08:22 UTC, after `specs.sh` matched `machine.txt`. Same program and timing as above: `ipc run unix <size> 1000 <csv>`. Raw data: `results-unix-sizes-2026-12-03.csv` (method, size, run, nanoseconds). The 99th percentile here is the 990th of the 1,000 sorted times.
+Run on 2026-12-03 at about 08:22 UTC, after `specs.sh` matched `machine.txt`. Same program and timing as above: `ipc run unix <size> 1000 <csv>`. Raw data: `results-unix-sizes-2026-12-03.csv` (method, size, run, nanoseconds). The 99th percentile here is the 991st of the 1,000 sorted times.
 
 | size | runs | median | mean | 99th pct | min | max |
 |---|---|---|---|---|---|---|

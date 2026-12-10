@@ -345,10 +345,9 @@ Fix after P0. Medium first.
     [bluetooth/src/lib.rs:198](crates/system/bluetooth/src/lib.rs#L198)); firmware-lister reads
     exit code 2 as "no devices" for every query
     ([firmware-lister/src/lib.rs:197](crates/system/firmware-lister/src/lib.rs#L197));
-    crash-reporter never prunes reports ([crash-reporter/src/lib.rs:182](crates/system/crash-reporter/src/lib.rs#L182));
-    clock resolves the time zone for commands that don't use it and has an unreachable `Listen`
-    arm ([clock/src/lib.rs:153](crates/system/clock/src/lib.rs#L153),
-    [:196](crates/system/clock/src/lib.rs#L196)).
+    crash-reporter never prunes reports ([crash-reporter/src/lib.rs:182](crates/system/crash-reporter/src/lib.rs#L182)).
+    (Not a bug: clock checks `time_zone` for every command on purpose, its test says so; the
+    unreachable `Listen` arm is needed for the match.)
 60. **Low, GUI.** The log view reads only the current 64 KiB tail
     ([app/gui/src/logs.rs:63](crates/app/gui/src/logs.rs#L63), as docs/gui.md says) and caches by
     length + mtime ([:68](crates/app/gui/src/logs.rs#L68)); `build.rs` doesn't watch `crates/`
@@ -460,28 +459,23 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     - **Done 2026-12-10.** `just install` ([justfile](justfile)) builds `ava-utils` into
       `~/.local/share/ava-utils/` and links `ava-utils` and `au` (if that name is free) in
       `~/.local/bin`. The stale `target/release/au` from Nov 16 is still there; delete it.
-    - `just fmt/clippy/check` skip tier-check, which is its own workspace
-      ([justfile:2](justfile#L2)); only `just test` reaches it. There is no CI, so nothing runs
-      unless someone runs `just`.
+    - **Done 2026-12-10.** `just fmt/clippy/check` now cover tier-check too. Still: there is no
+      CI, so nothing runs unless someone runs `just`.
     - tier-check ignores a malformed bullet (it can vanish from crates.md), accepts duplicate
       `uses`, and `--write` with no value silently does nothing
       ([tools/tier-check/src/parse.rs:64](tools/tier-check/src/parse.rs#L64),
       [main.rs:19](tools/tier-check/src/main.rs#L19)); it marks only one path of a cycle, so other
       members get extra tier errors ([check.rs:116](tools/tier-check/src/check.rs#L116)).
-    - crate-map: tier regexes read one digit ([tools/crate-map/gen.py:5](tools/crate-map/gen.py#L5),
-      [show.py:4](tools/crate-map/show.py#L4)); the git-ignored `crate-map.html` lists 126
-      crates against 88 and nothing checks it.
+    - The git-ignored `crate-map.html` lists 126 crates against 88 and nothing checks it.
+      (Done 2026-12-10: the crate-map scripts read multi-digit tiers.)
 67. **Benchmarks** (found 2026-12-09).
-    - `ipc run` deletes `inbox`, `log`, `u.sock`, `b.sock` in the *current* folder
-      ([benchmarks/ipc/src/main.rs:245](benchmarks/ipc/src/main.rs#L245)); from the repo root that
-      is destructive. Run it in a scratch folder.
-    - [ipc/run_all.sh:8](benchmarks/ipc/run_all.sh#L8): no `set -e`, prints ALL DONE after
-      failures, deletes old results, restores `msgsize_max` only on a clean finish.
-    - "p99" is 0-based ([ipc/summary.py:15](benchmarks/ipc/summary.py#L15)): the 991st of 1000 and
-      the max at n=100, while [RESULTS.md:80](benchmarks/ipc/RESULTS.md#L80) says the 990th. The
-      main tables ran without the required machine check ([RESULTS.md:5](benchmarks/ipc/RESULTS.md#L5)).
-    - message-rate can panic: `sleep(due - Instant::now())` after `now` passes `due`
-      ([benchmarks/message-rate/src/main.rs:25](benchmarks/message-rate/src/main.rs#L25)).
+    - **Done 2026-12-10:** `ipc run` refuses to run in a folder with `Cargo.toml` or `.git`
+      (it deletes `inbox`, `log` and the sockets where it runs); `run_all.sh` stops on a failed
+      build, puts `msgsize_max` back on any exit, and ends with DONE WITH FAILURES when a method
+      failed; RESULTS.md now says the 991st time, which is what `summary.py` takes.
+    - "p99" in [ipc/summary.py:15](benchmarks/ipc/summary.py#L15) is the slowest run for the
+      100-run rows. The main tables ran without the required machine check
+      ([RESULTS.md:5](benchmarks/ipc/RESULTS.md#L5)).
     - process-vs-thread clones 1 MiB per trip on the channel side but reuses the socket buffer
       ([main.rs:100](benchmarks/process-vs-thread/src/main.rs#L100)); its statically linked block
       ([RESULTS.md:41](benchmarks/process-vs-thread/RESULTS.md#L41)) records no link flags.

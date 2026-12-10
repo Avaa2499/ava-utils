@@ -1,7 +1,7 @@
 import re, sys
 crates={}; t=None
 for l in open(sys.argv[1]):
-    m=re.match(r'## Tier (\d)',l)
+    m=re.match(r'## Tier (\d+)',l)
     if m: t=int(m[1]); continue
     m=re.match(r'- \*\*([a-z0-9-]+)\*\*: (.*)',l)
     if m:

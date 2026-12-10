@@ -1,5 +1,6 @@
 check:
     cargo check --workspace --all-targets
+    cargo check --manifest-path tools/tier-check/Cargo.toml --all-targets
 
 test:
     cargo test --workspace
@@ -11,9 +12,11 @@ crates:
 
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --manifest-path tools/tier-check/Cargo.toml --all-targets -- -D warnings
 
 fmt:
     cargo fmt --all
+    cargo fmt --all --manifest-path tools/tier-check/Cargo.toml
 
 # Install the program into `dir` (its settings and data live there too) and put `ava-utils`
 # and `au` on PATH in `bin`, both pointing at it. `au` is skipped if something else has that name.
