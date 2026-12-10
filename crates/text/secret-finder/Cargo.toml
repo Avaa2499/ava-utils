@@ -9,3 +9,4 @@ license-file.workspace = true
 au-core.workspace = true
 regex = "1"
 serde = { version = "1", features = ["derive"] }
+toml = "1"

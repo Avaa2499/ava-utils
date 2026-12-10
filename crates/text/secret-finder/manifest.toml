@@ -2,7 +2,7 @@ name = "secret-finder"
 description = "text → passwords and API keys left in files"
 uses = ["text-extractor"]
 takes = ["text"]
-gives = ["findings", "warnings", "stopped"]
+gives = ["findings", "warnings", "stopped", "exposure"]
 output = "one"
 listener = false
 

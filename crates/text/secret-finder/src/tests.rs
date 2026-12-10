@@ -1,6 +1,7 @@
 use super::*;
 use au_core::TestCtx;
 use std::fs::FileTimes;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 struct Scratch(PathBuf);
@@ -34,37 +35,95 @@ fn text(value: &str) -> Request {
     }
 }
 
+fn file(path: &Path) -> Request {
+    Request::Scan {
+        input: Input::File(path.to_path_buf()),
+    }
+}
+
+fn alphabet(count: usize) -> String {
+    "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7cF0iL"
+        .chars()
+        .cycle()
+        .take(count)
+        .collect()
+}
+
 #[test]
-fn identifies_known_formats_and_masks_values() {
+fn all_rules_load_and_compile() {
+    let rules = rules();
+    assert_eq!(
+        rules.failed.iter().map(String::as_str).collect::<Vec<_>>(),
+        UNCOMPILABLE_RULES
+    );
+    assert!(
+        rules.allowlist_failed.is_empty(),
+        "allowlists failed: {:?}",
+        rules.allowlist_failed
+    );
+    assert_eq!(
+        rules.rules.len() + rules.path_rules.len() + rules.failed.len(),
+        222
+    );
+    assert!(rules.keyword_set.is_some());
+}
+
+#[test]
+fn recognises_realistic_formats_by_rule_id() {
     let scratch = Scratch::new();
     let mut ctx = scratch.ctx();
-    for (value, kind) in [
-        (format!("ghp_{}", "a".repeat(36)), Kind::GitHub),
-        (format!("github_pat_{}", "x".repeat(70)), Kind::GitHub),
-        (format!("sk-proj-{}", "b".repeat(24)), Kind::OpenAi),
-        (format!("sk-{}", "b".repeat(48)), Kind::OpenAi),
-        ("AKIAABCDEFGHIJKLMNOP".into(), Kind::AwsAccessKey),
-        ("ASIAABCDEFGHIJKLMNOP".into(), Kind::AwsAccessKey),
-        ("xoxb-12345-67890".into(), Kind::Slack),
-        ("sk_live_abcdefghijklmnop".into(), Kind::Stripe),
-        (format!("npm_{}", "c".repeat(36)), Kind::Npm),
-        ("eyJAAAAA.eyJBBBBB.cccccccc".into(), Kind::Jwt),
-    ] {
-        let response = run(text(&format!("é\nVALUE={value}\n")), &mut ctx).unwrap();
-        let prefix = value.chars().take(4).collect();
-        assert_eq!(
-            response.findings,
-            vec![Finding {
-                kind,
-                line: 2,
-                column: 7,
-                prefix
-            }]
+    let samples = [
+        ("aws-access-token", format!("AKIA{}", "ABCDEFGHIJKLMNOP")),
+        ("github-pat", format!("ghp_{}", alphabet(36))),
+        ("gitlab-pat", format!("glpat-{}", alphabet(20))),
+        (
+            "slack-bot-token",
+            format!("xoxb-{}-{}", "0123456789", "9876543210"),
+        ),
+        ("stripe-access-token", format!("sk_live_{}", alphabet(10))),
+        (
+            "openai-api-key",
+            format!("sk-{}T3BlbkFJ{}", alphabet(20), alphabet(20)),
+        ),
+        (
+            "anthropic-api-key",
+            format!("sk-ant-api03-{}AA", alphabet(93)),
+        ),
+        ("gcp-api-key", format!("AIza{}", alphabet(35))),
+        (
+            "private-key",
+            format!(
+                "-----BEGIN RSA PRIVATE KEY-----\n{}\n-----END RSA PRIVATE KEY-----",
+                "MIIEowIBAAKCAQEA".repeat(6)
+            ),
+        ),
+        (
+            "jwt",
+            format!("ey{}.ey{}.{}", alphabet(20), alphabet(20), alphabet(12)),
+        ),
+    ];
+    for (kind, value) in samples {
+        let response = run(text(&value), &mut ctx).unwrap();
+        assert!(
+            response.findings.iter().any(|finding| finding.kind == kind),
+            "expected {kind} in {response:?}"
         );
-        assert!(!format!("{response:?}").contains(&value));
+        assert!(
+            !format!("{response:?}").contains(&value),
+            "the full value leaked for {kind}"
+        );
     }
-    assert_eq!(ctx.progress_calls, 20);
-    assert!(ctx.logs.is_empty());
+}
+
+#[test]
+fn plain_prose_produces_no_findings() {
+    let scratch = Scratch::new();
+    let response = run(
+        text("The quick brown fox jumps over the lazy dog.\nThis file explains ordinary things.\n"),
+        &mut scratch.ctx(),
+    )
+    .unwrap();
+    assert!(response.findings.is_empty(), "{response:?}");
 }
 
 #[test]
@@ -81,17 +140,17 @@ fn finds_labelled_values_and_high_entropy_strings_once_each() {
             .findings
             .iter()
             .map(|finding| (
-                &finding.kind,
+                finding.kind.as_str(),
                 finding.line,
                 finding.column,
                 finding.prefix.as_str()
             ))
             .collect::<Vec<_>>(),
         [
-            (&Kind::Password, 1, 16, "a b\\"),
-            (&Kind::ApiKey, 2, 13, "abcd"),
-            (&Kind::Token, 3, 7, ""),
-            (&Kind::HighEntropy, 4, 1, "F3zK"),
+            ("password", 1, 16, "a b\\"),
+            ("api-key", 2, 13, "abcd"),
+            ("token", 3, 7, ""),
+            ("high-entropy", 4, 1, "F3zK"),
         ],
     );
     let json = format!("{response:?}");
@@ -105,9 +164,7 @@ fn file_scan_skips_invalid_utf8_and_reads_again_with_same_job_id() {
     let scratch = Scratch::new();
     let mut ctx = scratch.ctx();
     let path = scratch.0.join("input");
-    let request = || Request::Scan {
-        input: Input::File(path.clone()),
-    };
+    let request = || file(&path);
     let input = b"\xff\ntoken=abcdefghi\n";
     fs::write(&path, input).unwrap();
     let response = run(request(), &mut ctx).unwrap();
@@ -116,7 +173,10 @@ fn file_scan_skips_invalid_utf8_and_reads_again_with_same_job_id() {
     assert_eq!(ctx.logs[0].level, Level::Yellow);
     assert_eq!(fs::read(&path).unwrap(), input);
     fs::write(&path, b"plain text").unwrap();
-    assert_eq!(run(request(), &mut ctx).unwrap(), Response::default());
+    let response = run(request(), &mut ctx).unwrap();
+    assert!(response.findings.is_empty());
+    assert!(response.warnings.is_empty());
+    assert!(!response.exposure.in_git_repo);
     assert!(!scratch.0.join("jobs").exists());
 }
 
@@ -137,6 +197,39 @@ fn unreadable_inputs_are_reported() {
     }
     assert_eq!(ctx.progress_calls, 2);
     assert!(ctx.logs.iter().all(|log| log.level == Level::Yellow));
+}
+
+#[test]
+fn reports_readability_git_and_sync_exposure() {
+    let scratch = Scratch::new();
+    let mut ctx = scratch.ctx();
+    let path = scratch.0.join("plain.txt");
+    fs::write(&path, "ordinary text\n").unwrap();
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let response = run(file(&path), &mut ctx).unwrap();
+    assert!(!response.exposure.readable_by_others);
+    assert!(!response.exposure.in_git_repo);
+    assert_eq!(response.exposure.tracked_by_git, None);
+    assert_eq!(response.exposure.synced_folder, None);
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let response = run(file(&path), &mut ctx).unwrap();
+    assert!(response.exposure.readable_by_others);
+
+    fs::create_dir(scratch.0.join(".git")).unwrap();
+    let response = run(file(&path), &mut ctx).unwrap();
+    assert!(response.exposure.in_git_repo);
+    if Command::new("git").arg("--version").output().is_ok() {
+        assert_eq!(response.exposure.tracked_by_git, Some(false));
+    }
+
+    fs::create_dir(scratch.0.join(".stfolder")).unwrap();
+    let response = run(file(&path), &mut ctx).unwrap();
+    assert_eq!(
+        response.exposure.synced_folder.as_deref(),
+        Some("Syncthing")
+    );
 }
 
 #[test]
@@ -172,6 +265,14 @@ fn removes_only_stale_temp_files() {
     assert!(unrelated.exists());
     assert_eq!(ctx.logs.len(), 1);
     assert_eq!(ctx.logs[0].level, Level::Info);
+}
+
+#[test]
+fn masks_only_the_secret_not_the_rest_of_the_file() {
+    let text = format!("abc12\n{}", "x".repeat(100));
+    let mut response = Response::default();
+    push_finding(&mut response, "short", &text, 0, 5);
+    assert_eq!(response.findings[0].prefix, "");
 }
 
 #[test]
