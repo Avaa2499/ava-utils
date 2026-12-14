@@ -63,7 +63,7 @@ impl CrateAdapter for Syncer {
 
 fn add_folder(id: &str, path: &str, options: &[String]) -> Result<Request, String> {
     let mut label = None;
-    let mut devices = Vec::new();
+    let mut extra_devices = Vec::new();
     let mut options = options.iter();
     while let Some(flag) = options.next() {
         let value = options
@@ -75,7 +75,7 @@ fn add_folder(id: &str, path: &str, options: &[String]) -> Result<Request, Strin
                     return Err("--label given twice".into());
                 }
             }
-            "--device" => devices.push(value.clone()),
+            "--device" => extra_devices.push(value.clone()),
             other => return Err(format!("unknown option {other:?}")),
         }
     }
@@ -83,7 +83,7 @@ fn add_folder(id: &str, path: &str, options: &[String]) -> Result<Request, Strin
         id: id.into(),
         path: path.into(),
         label,
-        devices,
+        devices: extra_devices,
     })
 }
 
@@ -157,9 +157,9 @@ mod tests {
             value(Request::RemoveFolder { id: "docs".into() })
         );
         assert_eq!(
-            parse(&["add-device", "D", "phone"]).unwrap(),
+            parse(&["add-device", "p56ioi7m--zjnu2", "phone"]).unwrap(),
             value(Request::AddDevice {
-                id: "D".into(),
+                id: "p56ioi7m--zjnu2".into(),
                 name: "phone".into()
             })
         );

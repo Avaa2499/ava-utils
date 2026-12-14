@@ -60,22 +60,12 @@ don't expand.** No new crates until P0–P2 are done.
    now stops only the `__serve` process for that test. The test
    [`the_fifth_crash_in_ten_minutes_is_not_restarted`](crates/app/ava-utils/tests/crash.rs#L92)
    failed in 1 of 100 runs before the fix and 0 of 260 after it.
-7. **Verify syncer against the real Syncthing REST API.** Check Syncthing's official docs first.
-   Then test a temporary Syncthing with fake folders. Then use the test folder Ava offered on
-   her phone. See [syncer](crates/files/syncer/README.md). Bugs to fix:
-   - The reply is recorded only after Syncthing has applied the change
-     ([files/syncer/src/lib.rs:287](crates/files/syncer/src/lib.rs#L287)). Today, if the crate
-     crashes in between, the visitor sends the job again and gets AlreadyExists/NotFound
-     instead of the first reply. Record intent first.
-   - The key command's stdout is drained only after it exits
-     ([files/syncer/src/api.rs:140](crates/files/syncer/src/api.rs#L140)); a full pipe stalls it
-     until the timeout kills it.
-   - `Instant::now() + timeout` panics on overflow, and the timeout setting takes any u64
-     ([api.rs:121](crates/files/syncer/src/api.rs#L121)).
-   - The `X-API-Key` header goes to plain `http://` hosts
-     ([api.rs:49](crates/files/syncer/src/api.rs#L49)); require HTTPS except for loopback.
-   - Paths are capped at 255 bytes, which is a per-component limit
-     ([lib.rs:559](crates/files/syncer/src/lib.rs#L559)), so deep paths are refused.
+7. **Waiting for the test with Ava's phone and three open points.** The official API review
+   and the isolated Syncthing 2.1.7 lab are complete. The two failed checks came from XML
+   attributes written as elements. See the [lab notes and corrected script](docs/syncer-check.md).
+   - Prevent lost changes when another program edits Syncthing config at the same time.
+   - Read conflict names from the right filesystem when Syncthing runs on another computer.
+   - Report when a config change needs a Syncthing restart.
 8. **Decide the sha2 story**: `hasher` and `todo-list` use different `sha2` versions (0.11 vs
    0.10). Today: 0.11 in [hasher](crates/files/hasher/Cargo.toml) and
    [attachment-saver](crates/mail/attachment-saver/Cargo.toml); 0.10 in
@@ -139,15 +129,12 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     [mail/attachment-saver/src/lib.rs:195](crates/mail/attachment-saver/src/lib.rs#L195)).
     Record "stopped" apart from "done". See item 88 for crash recovery.
 33. **A job id's saved reply is returned for a different request.** Records keep only the
-    reply, keyed by job id: [syncer/src/lib.rs:283](crates/files/syncer/src/lib.rs#L283),
-    [bulk-renamer/src/lib.rs:162](crates/files/bulk-renamer/src/lib.rs#L162),
+    reply, keyed by job id: [bulk-renamer/src/lib.rs:162](crates/files/bulk-renamer/src/lib.rs#L162),
     [compression/src/lib.rs:163](crates/files/compression/src/lib.rs#L163),
-    [encrypter/src/lib.rs:113](crates/files/encrypter/src/lib.rs#L113). Only file-mover checks the
-    request. Store a hash of the request and refuse a mismatch. See item 71 for repeats of
-    completed jobs. Use fixed-length hashed keys too. The hex keys of compression
-    ([compression/src/jobs.rs:47](crates/files/compression/src/jobs.rs#L47)) and syncer
-    ([syncer/src/lib.rs:711](crates/files/syncer/src/lib.rs#L711)) grow with the id, so a long id
-    makes a file name that is too long.
+    [encrypter/src/lib.rs:113](crates/files/encrypter/src/lib.rs#L113). Store a request hash and
+    refuse a mismatch. See item 71 for repeats of completed jobs. Use fixed-length hashed keys
+    for [compression](crates/files/compression/src/jobs.rs#L47).
+    Syncer saves and checks the request and uses a fixed-length hashed record name.
 34. **Decompression bombs.** No size cap on what an archive expands to:
     [text/text-extractor/src/archive.rs:29](crates/text/text-extractor/src/archive.rs#L29) (docx,
     odt, EPUB members; its tool output is capped at 64 MiB) and
@@ -206,7 +193,6 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     [bulk-renamer/src/lib.rs:149](crates/files/bulk-renamer/src/lib.rs#L149),
     [compression/src/jobs.rs:38](crates/files/compression/src/jobs.rs#L38),
     [encrypter/src/jobs.rs:44](crates/files/encrypter/src/jobs.rs#L44),
-    [syncer/src/lib.rs:281](crates/files/syncer/src/lib.rs#L281),
     [duplicate-finder/src/lib.rs:121](crates/files/duplicate-finder/src/lib.rs#L121),
     [clipboard/src/jobs.rs:25](crates/system/clipboard/src/jobs.rs#L25),
     [clock/src/store.rs:68](crates/system/clock/src/store.rs#L68),
@@ -214,6 +200,7 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     [crash-reporter/src/lib.rs:167](crates/system/crash-reporter/src/lib.rs#L167). Poll `try_lock`
     and check `stopping()`, as downloader already does
     ([downloader/src/files.rs:32](crates/network/downloader/src/files.rs#L32)).
+    Syncer now checks `stopping()` while it waits for its job lock.
 
 69. **Signal that work is still alive.** Each crate keeps its own signal going while it
     works or waits. The signal comes from the work itself. Connected neighbours notice

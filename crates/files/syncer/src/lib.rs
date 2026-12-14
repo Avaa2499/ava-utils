@@ -5,11 +5,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
+use std::net::IpAddr;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use ureq::http::Uri;
 
 mod api;
@@ -72,6 +74,7 @@ pub struct DeviceState {
     pub id: String,
     pub name: String,
     pub connected: bool,
+    pub has_everything: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +89,7 @@ pub struct FolderStatus {
     pub in_sync_bytes: u64,
     pub need_bytes: u64,
     pub need_files: u64,
+    pub need_total_items: u64,
     pub errors: u64,
     pub devices: Vec<DeviceState>,
 }
@@ -103,6 +107,7 @@ pub enum Response {
         devices: Vec<DeviceInfo>,
     },
     Status {
+        local_device_id: String,
         folders: Vec<FolderStatus>,
         warnings: Vec<String>,
     },
@@ -140,7 +145,11 @@ pub enum Error {
     NotFound(String),
     Key(String),
     Http(Box<ureq::Error>),
-    Status(u16, String),
+    Status(u16),
+    InsecureUrl,
+    JobMismatch,
+    LegacyJob,
+    ChangedSinceIntent,
     InvalidReply(&'static str),
     InvalidRecord,
     Stopped,
@@ -156,7 +165,17 @@ impl fmt::Display for Error {
             Self::NotFound(what) => write!(f, "{what} does not exist"),
             Self::Key(text) => write!(f, "cannot get the Syncthing API key: {text}"),
             Self::Http(error) => write!(f, "Syncthing API request failed: {error}"),
-            Self::Status(code, text) => write!(f, "Syncthing API answered {code}: {text}"),
+            Self::Status(code) => write!(f, "Syncthing API answered HTTP {code}"),
+            Self::InsecureUrl => {
+                f.write_str("setting api_url requires HTTPS for non-loopback hosts")
+            }
+            Self::JobMismatch => {
+                f.write_str("syncer job ID already belongs to a different request")
+            }
+            Self::LegacyJob => f.write_str("old syncer job record has no request to verify"),
+            Self::ChangedSinceIntent => f.write_str(
+                "Syncthing config or API address changed since syncer saved the job intent",
+            ),
             Self::InvalidReply(what) => write!(f, "unexpected Syncthing API reply: {what}"),
             Self::InvalidRecord => f.write_str("invalid syncer job record"),
             Self::Stopped => f.write_str("stopped before finishing"),
@@ -192,10 +211,7 @@ impl Settings {
     fn read(ctx: &dyn Ctx<Response>) -> Result<Self, Error> {
         let get = |name: &str, default: &str| ctx.setting(name).unwrap_or_else(|| default.into());
         let url = get("api_url", "http://127.0.0.1:8384");
-        let api_url = web_base(&url).ok_or(Error::InvalidSetting {
-            name: "api_url",
-            value: url,
-        })?;
+        let api_url = web_base(&url)?;
         let key_command = get(
             "api_key_command",
             "secret-tool lookup application syncthing",
@@ -212,6 +228,13 @@ impl Settings {
             .ok()
             .filter(|seconds| *seconds > 0)
             .map(Duration::from_secs)
+            .filter(|timeout| {
+                // The HTTP client builds its deadline after settings are read.
+                timeout
+                    .checked_mul(2)
+                    .and_then(|margin| Instant::now().checked_add(margin))
+                    .is_some()
+            })
             .ok_or(Error::InvalidSetting {
                 name: "request_timeout_seconds",
                 value: seconds,
@@ -235,20 +258,37 @@ impl Settings {
     }
 }
 
-fn web_base(value: &str) -> Option<String> {
-    let uri: Uri = value.parse().ok()?;
-    let authority = uri.authority()?;
-    let host = uri.host()?;
+fn web_base(value: &str) -> Result<String, Error> {
+    let invalid = || Error::InvalidSetting {
+        name: "api_url",
+        value: "<invalid URL>".into(),
+    };
+    let uri: Uri = value.parse().map_err(|_| invalid())?;
+    let authority = uri.authority().ok_or_else(invalid)?;
+    let host = uri.host().ok_or_else(invalid)?;
+    let scheme = uri.scheme_str().ok_or_else(invalid)?;
     if host.is_empty()
         || authority.as_str().contains('@')
-        || !matches!(uri.scheme_str(), Some("http" | "https"))
+        || !matches!(scheme, "http" | "https")
         || !matches!(uri.path(), "" | "/")
         || uri.query().is_some()
         || value.contains('#')
     {
-        return None;
+        return Err(invalid());
     }
-    Some(format!("{}://{}", uri.scheme_str()?, authority))
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if scheme == "http"
+        && !host
+            .strip_suffix('.')
+            .unwrap_or(host)
+            .eq_ignore_ascii_case("localhost")
+        && !host
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.to_canonical().is_loopback())
+    {
+        return Err(Error::InsecureUrl);
+    }
+    Ok(format!("{scheme}://{authority}"))
 }
 
 pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
@@ -257,8 +297,25 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     let jobs = data.join("jobs");
     fs::create_dir_all(&jobs)?;
     clean_temp(&data, ctx)?;
-    clean_temp(&jobs, ctx)?;
-    prune_records(&jobs, settings.retention)?;
+    let writing = !matches!(
+        request,
+        Request::List | Request::Status { .. } | Request::Conflicts { .. }
+    );
+    let job_lock = lock_jobs(&jobs, ctx, writing)?;
+    if job_lock.is_some() {
+        clean_temp(&jobs, ctx)?;
+        prune_records(&jobs, settings.retention)?;
+    }
+    let job_lock = if writing {
+        job_lock
+    } else {
+        drop(job_lock);
+        if read_record::<Job>(&jobs.join(record_key(ctx.job_id())))?.is_some() {
+            return Err(Error::JobMismatch);
+        }
+        legacy_record(&jobs, ctx.job_id(), &request)?;
+        None
+    };
 
     match request {
         Request::List => {
@@ -273,26 +330,179 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         Request::Status { folder } => status(&Api::connect(&settings)?, folder, ctx),
         Request::Conflicts { folder } => conflicts(&Api::connect(&settings)?, folder, ctx),
         change => {
-            let lock = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(jobs.join(".lock"))?;
-            lock.lock()?;
-            let key = record_key(ctx.job_id());
-            if let Some(response) = read_record(&jobs, &key)? {
-                return Ok(response);
-            }
-            let api = Api::connect(&settings)?;
-            let response = apply(&api, change, ctx)?;
-            atomic_write(
-                &jobs.join(&key),
-                &serde_json::to_vec(&response).map_err(invalid)?,
-            )?;
-            File::open(&jobs)?.sync_all()?;
-            Ok(response)
+            let _lock = job_lock;
+            run_change(change, &settings, &jobs, ctx)
         }
     }
+}
+
+fn lock_jobs(jobs: &Path, ctx: &dyn Ctx<Response>, writing: bool) -> Result<Option<File>, Error> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(jobs.join(".lock"))?;
+    loop {
+        if writing {
+            check_stopping(ctx)?;
+        }
+        match lock.try_lock() {
+            Ok(()) => return Ok(Some(lock)),
+            Err(TryLockError::WouldBlock) if !writing => return Ok(None),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
+}
+
+fn run_change(
+    request: Request,
+    settings: &Settings,
+    jobs: &Path,
+    ctx: &mut dyn Ctx<Response>,
+) -> Result<Response, Error> {
+    let path = jobs.join(record_key(ctx.job_id()));
+    let saved = read_record::<Job>(&path)?;
+    let (api, plan, retry) = if let Some(job) = saved {
+        if job.request != request {
+            return Err(Error::JobMismatch);
+        }
+        match job.state {
+            JobState::Done(response) => return Ok(response),
+            JobState::Pending(plan) => {
+                if plan.api_url != settings.api_url {
+                    return Err(Error::ChangedSinceIntent);
+                }
+                (Api::connect(settings)?, plan, true)
+            }
+        }
+    } else {
+        if let Some(response) = legacy_record(jobs, ctx.job_id(), &request)? {
+            return Ok(response);
+        }
+        let api = Api::connect(settings)?;
+        let plan = plan_change(&api, &request, settings.api_url.clone())?;
+        if plan.mutation.is_some() {
+            File::open(jobs.parent().ok_or(Error::InvalidRecord)?)?.sync_all()?;
+            save_record(&path, &request, JobState::Pending(plan.clone()))?;
+        }
+        (api, plan, false)
+    };
+    if let Some(change) = plan.mutation
+        && (!retry || !change.already_applied(&api, &plan.response)?)
+    {
+        check_stopping(ctx)?;
+        api.call(change.method, &change.path, change.body.as_ref())?;
+        ctx.log(Level::Info, &plan.message);
+    }
+    let response = plan.response;
+    save_record(&path, &request, JobState::Done(response.clone()))?;
+    ctx.progress();
+    Ok(response)
+}
+
+#[derive(Deserialize, Serialize)]
+struct Job {
+    request: Request,
+    state: JobState,
+}
+
+#[derive(Deserialize, Serialize)]
+enum JobState {
+    Pending(Plan),
+    Done(Response),
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Plan {
+    api_url: String,
+    response: Response,
+    message: String,
+    mutation: Option<Mutation>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Mutation {
+    method: Method,
+    path: String,
+    before: Option<Value>,
+    body: Option<Value>,
+}
+
+impl Mutation {
+    fn already_applied(&self, api: &Api, response: &Response) -> Result<bool, Error> {
+        let (items, field, id) = match response {
+            Response::FolderAdded { id } | Response::FolderRemoved { id } => {
+                (folders(api)?, "id", id)
+            }
+            Response::DeviceAdded { id } | Response::DeviceRemoved { id } => {
+                (devices(api)?, "deviceID", id)
+            }
+            Response::Shared { folder, .. } | Response::Unshared { folder, .. } => {
+                (folders(api)?, "id", folder)
+            }
+            _ => return Err(Error::InvalidRecord),
+        };
+        let current = items.iter().find(|item| item[field].as_str() == Some(id));
+        let matches = match self.method {
+            Method::Post => current
+                .zip(self.body.as_ref())
+                .is_some_and(|(actual, wanted)| {
+                    if field == "id" {
+                        folder_matches(actual, wanted)
+                    } else {
+                        actual == wanted
+                    }
+                }),
+            Method::Delete => current.is_none(),
+            Method::Patch => current
+                .zip(self.body.as_ref())
+                .is_some_and(|(actual, wanted)| {
+                    folder_members_match(&actual["devices"], &wanted["devices"])
+                }),
+            Method::Get => return Err(Error::InvalidRecord),
+        };
+        if matches {
+            Ok(true)
+        } else if current == self.before.as_ref() {
+            Ok(false)
+        } else {
+            Err(Error::ChangedSinceIntent)
+        }
+    }
+}
+
+fn folder_matches(current: &Value, wanted: &Value) -> bool {
+    let mut current = current.clone();
+    let mut wanted = wanted.clone();
+    let current_devices = current
+        .as_object_mut()
+        .and_then(|obj| obj.remove("devices"));
+    let wanted_devices = wanted.as_object_mut().and_then(|obj| obj.remove("devices"));
+    current == wanted
+        && current_devices
+            .zip(wanted_devices)
+            .is_some_and(|(actual, wanted)| folder_members_match(&actual, &wanted))
+}
+
+fn folder_members_match(current: &Value, wanted: &Value) -> bool {
+    fn members(value: &Value) -> Option<Vec<Value>> {
+        let mut list = value.as_array()?.clone();
+        for member in &mut list {
+            let object = member.as_object_mut()?;
+            // Syncthing supplies these zero values when it reads a new entry.
+            for field in ["encryptionPassword", "introducedBy"] {
+                if object.get(field).and_then(Value::as_str) == Some("") {
+                    object.remove(field);
+                }
+            }
+        }
+        list.sort_by(|a, b| a["deviceID"].as_str().cmp(&b["deviceID"].as_str()));
+        Some(list)
+    }
+    members(current)
+        .zip(members(wanted))
+        .is_some_and(|(a, b)| a == b)
 }
 
 fn invalid(_: serde_json::Error) -> Error {
@@ -378,12 +588,73 @@ fn require_device(all: &[Value], id: &str) -> Result<(), Error> {
     }
 }
 
+fn local_device_id(api: &Api) -> Result<String, Error> {
+    Ok(text(&api.get("/rest/system/status")?, "myID")?.into())
+}
+
+fn count(reply: &Value, field: &'static str) -> Result<u64, Error> {
+    reply[field].as_u64().ok_or(Error::InvalidReply(field))
+}
+
+fn local_status(reply: &Value, info: FolderInfo) -> Result<FolderStatus, Error> {
+    let state = text(reply, "state")?.to_owned();
+    let global_bytes = count(reply, "globalBytes")?;
+    let in_sync_bytes = count(reply, "inSyncBytes")?;
+    let need_bytes = count(reply, "needBytes")?;
+    let need_files = count(reply, "needFiles")?;
+    let need_total_items = count(reply, "needTotalItems")?;
+    let errors = count(reply, "pullErrors")?;
+    let completion_percent = if global_bytes == 0 {
+        100
+    } else {
+        (u128::from(in_sync_bytes) * 100 / u128::from(global_bytes)).min(100) as u8
+    };
+    Ok(FolderStatus {
+        id: info.id,
+        label: info.label,
+        path: info.path,
+        in_sync: state == "idle"
+            && need_bytes == 0
+            && need_files == 0
+            && need_total_items == 0
+            && errors == 0,
+        state,
+        completion_percent,
+        global_bytes,
+        in_sync_bytes,
+        need_bytes,
+        need_files,
+        need_total_items,
+        errors,
+        devices: Vec::new(),
+    })
+}
+
+fn peer_completion(api: &Api, folder: &str, device: &str) -> Result<Option<bool>, Error> {
+    let reply = api.get(&format!(
+        "/rest/db/completion?folder={}&device={}",
+        encode(folder),
+        encode(device)
+    ))?;
+    let need_bytes = count(&reply, "needBytes")?;
+    let need_items = count(&reply, "needItems")?;
+    let need_deletes = count(&reply, "needDeletes")?;
+    match text(&reply, "remoteState")? {
+        "valid" => Ok(Some(
+            need_bytes == 0 && need_items == 0 && need_deletes == 0,
+        )),
+        "unknown" | "paused" | "notSharing" => Ok(None),
+        _ => Err(Error::InvalidReply("remoteState")),
+    }
+}
+
 fn status(api: &Api, only: Option<String>, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
     let mut all = folders(api)?;
-    let devices = devices(api)?;
     if let Some(id) = &only {
         all = vec![find_folder(all, id)?];
     }
+    let local_device_id = local_device_id(api)?;
+    let devices = devices(api)?;
     let connections = api.get("/rest/system/connections")?;
     let names: HashMap<&str, &str> = devices
         .iter()
@@ -394,11 +665,11 @@ fn status(api: &Api, only: Option<String>, ctx: &mut dyn Ctx<Response>) -> Resul
     for folder in &all {
         check_stopping(ctx)?;
         let info = folder_info(folder)?;
-        let reply = api.get(&format!("/rest/db/status?folder={}", encode(&info.id)));
-        let reply = match reply {
-            Ok(reply) => reply,
+        let path = format!("/rest/db/status?folder={}", encode(&info.id));
+        let mut status = match api.get(&path).and_then(|reply| local_status(&reply, info)) {
+            Ok(status) => status,
             Err(error) if only.is_none() => {
-                let message = format!("Cannot read status of folder {:?}: {error}", info.id);
+                let message = format!("Cannot read status of folder {:?}: {error}", folder["id"]);
                 ctx.log(Level::Yellow, &message);
                 warnings.push(message);
                 ctx.progress();
@@ -406,43 +677,37 @@ fn status(api: &Api, only: Option<String>, ctx: &mut dyn Ctx<Response>) -> Resul
             }
             Err(error) => return Err(error),
         };
-        let number = |field: &str| reply[field].as_u64().unwrap_or(0);
-        let (global, synced) = (number("globalBytes"), number("inSyncBytes"));
-        let (need_bytes, need_files) = (number("needBytes"), number("needFiles"));
-        let errors = number("errors") + number("pullErrors");
-        let state = optional_text(&reply, "state").to_owned();
-        let percent = if global == 0 {
-            100
-        } else {
-            (u128::from(synced) * 100 / u128::from(global)).min(100) as u8
-        };
-        result.push(FolderStatus {
-            in_sync: state == "idle" && need_bytes == 0 && need_files == 0 && errors == 0,
-            completion_percent: percent,
-            id: info.id,
-            label: info.label,
-            path: info.path,
-            state,
-            global_bytes: global,
-            in_sync_bytes: synced,
-            need_bytes,
-            need_files,
-            errors,
-            devices: info
-                .devices
-                .iter()
-                .map(|id| DeviceState {
-                    name: names.get(id.as_str()).copied().unwrap_or_default().into(),
-                    connected: connections["connections"][id.as_str()]["connected"]
-                        .as_bool()
-                        .unwrap_or(false),
-                    id: id.clone(),
-                })
-                .collect(),
-        });
+        for id in folder_devices(folder) {
+            if id == local_device_id {
+                continue;
+            }
+            check_stopping(ctx)?;
+            let has_everything = match peer_completion(api, &status.id, &id) {
+                Ok(value) => value,
+                Err(error) => {
+                    let message = format!(
+                        "Cannot read completion of device {id} for folder {:?}: {error}",
+                        status.id
+                    );
+                    ctx.log(Level::Yellow, &message);
+                    warnings.push(message);
+                    None
+                }
+            };
+            status.devices.push(DeviceState {
+                name: names.get(id.as_str()).copied().unwrap_or_default().into(),
+                connected: connections["connections"][id.as_str()]["connected"]
+                    .as_bool()
+                    .unwrap_or(false),
+                id,
+                has_everything,
+            });
+        }
+        result.push(status);
         ctx.progress();
     }
     Ok(Response::Status {
+        local_device_id,
         folders: result,
         warnings,
     })
@@ -527,7 +792,7 @@ fn walk(
                 if name != ".stfolder" && name != ".stversions" {
                     pending.push(entry.path());
                 }
-            } else if name.contains(".sync-conflict-") {
+            } else if is_conflict(&name) {
                 found.push(Conflict {
                     folder: folder.into(),
                     path: entry.path().to_string_lossy().into_owned(),
@@ -538,21 +803,29 @@ fn walk(
     Ok(())
 }
 
-fn valid_device_id(id: &str) -> Result<String, Error> {
-    let id = id.to_ascii_uppercase();
-    let groups: Vec<&str> = id.split('-').collect();
-    if groups.len() == 8
-        && groups.iter().all(|group| {
-            group.len() == 7
-                && group
-                    .bytes()
-                    .all(|b| matches!(b, b'A'..=b'Z' | b'2'..=b'7'))
+fn is_conflict(name: &str) -> bool {
+    let Some((_, suffix)) = name.rsplit_once(".sync-conflict-") else {
+        return false;
+    };
+    let stamp = suffix.rsplit_once('.').map_or(suffix, |(stamp, _)| stamp);
+    let mut parts = stamp.split('-');
+    let digits = |part: Option<&str>, len| {
+        part.is_some_and(|text| text.len() == len && text.bytes().all(|b| b.is_ascii_digit()))
+    };
+    digits(parts.next(), 8)
+        && digits(parts.next(), 6)
+        && parts.next().is_some_and(|id| {
+            id.len() == 7 && id.bytes().all(|b| matches!(b, b'A'..=b'Z' | b'2'..=b'7'))
         })
-    {
-        Ok(id)
-    } else {
-        Err(Error::InvalidArgument(format!("device id {id:?}")))
+        && parts.next().is_none()
+}
+
+fn device_id(api: &Api, id: &str) -> Result<String, Error> {
+    let reply = api.get(&format!("/rest/svc/deviceid?id={}", encode(id)))?;
+    if reply["error"].is_string() || reply["id"].as_str() == Some("") {
+        return Err(Error::InvalidArgument("invalid device ID".into()));
     }
+    Ok(text(&reply, "id")?.into())
 }
 
 fn valid_text(what: &str, value: &str) -> Result<(), Error> {
@@ -563,7 +836,9 @@ fn valid_text(what: &str, value: &str) -> Result<(), Error> {
 }
 
 fn valid_path(path: &str) -> Result<(), Error> {
-    valid_text("path", path)?;
+    if path.chars().any(char::is_control) {
+        return Err(Error::InvalidArgument(format!("path {path:?}")));
+    }
     if path == "~" || path.starts_with("~/") || Path::new(path).is_absolute() {
         Ok(())
     } else {
@@ -573,9 +848,20 @@ fn valid_path(path: &str) -> Result<(), Error> {
     }
 }
 
-fn apply(api: &Api, request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
-    check_stopping(ctx)?;
-    let response = match request {
+fn plan_change(api: &Api, request: &Request, api_url: String) -> Result<Plan, Error> {
+    let post = |path: &str, body: Value| Mutation {
+        method: Method::Post,
+        path: path.into(),
+        before: None,
+        body: Some(body),
+    };
+    let delete = |path: String, before: Value| Mutation {
+        method: Method::Delete,
+        path,
+        before: Some(before),
+        body: None,
+    };
+    let (response, mutation, message) = match request.clone() {
         Request::AddFolder {
             id,
             path,
@@ -587,13 +873,6 @@ fn apply(api: &Api, request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Res
             if let Some(label) = &label {
                 valid_text("label", label)?;
             }
-            let mut ids = Vec::new();
-            for device in &wanted {
-                let device = valid_device_id(device)?;
-                if !ids.contains(&device) {
-                    ids.push(device);
-                }
-            }
             if folders(api)?
                 .iter()
                 .any(|folder| folder["id"].as_str() == Some(&id))
@@ -601,38 +880,44 @@ fn apply(api: &Api, request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Res
                 return Err(Error::AlreadyExists(format!("folder {id:?}")));
             }
             let known = devices(api)?;
-            for device in &ids {
-                require_device(&known, device)?;
-            }
             let mut body = api.get("/rest/config/defaults/folder")?;
             let object = body
                 .as_object_mut()
                 .ok_or(Error::InvalidReply("folder defaults"))?;
+            let members = object
+                .get_mut("devices")
+                .and_then(Value::as_array_mut)
+                .ok_or(Error::InvalidReply("folder default devices"))?;
+            for device in &wanted {
+                let id = device_id(api, device)?;
+                require_device(&known, &id)?;
+                if !members
+                    .iter()
+                    .any(|member| member["deviceID"].as_str() == Some(&id))
+                {
+                    members.push(json!({"deviceID": id}));
+                }
+            }
             object.insert("id".into(), json!(id));
             object.insert("label".into(), json!(label.as_deref().unwrap_or(&id)));
             object.insert("path".into(), json!(path));
-            object.insert(
-                "devices".into(),
-                Value::Array(ids.iter().map(|d| json!({ "deviceID": d })).collect()),
-            );
-            api.call(Method::Post, "/rest/config/folders", Some(&body))?;
-            ctx.log(Level::Info, &format!("Added folder {id:?} at {path:?}"));
-            Response::FolderAdded { id }
+            let message = format!("Added folder {id:?} at {path:?}");
+            (
+                Response::FolderAdded { id },
+                Some(post("/rest/config/folders", body)),
+                message,
+            )
         }
         Request::RemoveFolder { id } => {
             valid_text("folder id", &id)?;
-            find_folder(folders(api)?, &id)?;
-            api.call(
-                Method::Delete,
-                &format!("/rest/config/folders/{}", encode(&id)),
-                None,
-            )?;
-            ctx.log(Level::Info, &format!("Removed folder {id:?}"));
-            Response::FolderRemoved { id }
+            let current = find_folder(folders(api)?, &id)?;
+            let change = delete(format!("/rest/config/folders/{}", encode(&id)), current);
+            let message = format!("Removed folder {id:?}");
+            (Response::FolderRemoved { id }, Some(change), message)
         }
         Request::AddDevice { id, name } => {
-            let id = valid_device_id(&id)?;
             valid_text("device name", &name)?;
+            let id = device_id(api, &id)?;
             if has_device(&devices(api)?, &id) {
                 return Err(Error::AlreadyExists(format!("device {id}")));
             }
@@ -642,93 +927,121 @@ fn apply(api: &Api, request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Res
                 .ok_or(Error::InvalidReply("device defaults"))?;
             object.insert("deviceID".into(), json!(id));
             object.insert("name".into(), json!(name));
-            api.call(Method::Post, "/rest/config/devices", Some(&body))?;
-            ctx.log(Level::Info, &format!("Added device {id} ({name:?})"));
-            Response::DeviceAdded { id }
+            let message = format!("Added device {id} ({name:?})");
+            (
+                Response::DeviceAdded { id },
+                Some(post("/rest/config/devices", body)),
+                message,
+            )
         }
         Request::RemoveDevice { id } => {
-            let id = valid_device_id(&id)?;
-            require_device(&devices(api)?, &id)?;
-            api.call(
-                Method::Delete,
-                &format!("/rest/config/devices/{}", encode(&id)),
-                None,
-            )?;
-            ctx.log(Level::Info, &format!("Removed device {id}"));
-            Response::DeviceRemoved { id }
+            let id = device_id(api, &id)?;
+            let current = devices(api)?
+                .into_iter()
+                .find(|device| device["deviceID"].as_str() == Some(&id))
+                .ok_or_else(|| Error::NotFound(format!("device {id}")))?;
+            let change = delete(format!("/rest/config/devices/{}", encode(&id)), current);
+            let message = format!("Removed device {id}");
+            (Response::DeviceRemoved { id }, Some(change), message)
         }
-        Request::Share { folder, device } => {
-            let device = valid_device_id(&device)?;
+        Request::Share { folder, device } | Request::Unshare { folder, device } => {
+            let share = matches!(request, Request::Share { .. });
+            let device = device_id(api, &device)?;
             let current = find_folder(folders(api)?, &folder)?;
-            require_device(&devices(api)?, &device)?;
-            let mut list = current["devices"].as_array().cloned().unwrap_or_default();
-            if !folder_devices(&current).contains(&device) {
-                list.push(json!({ "deviceID": device }));
-                patch_devices(api, &folder, list)?;
-                ctx.log(
-                    Level::Info,
-                    &format!("Shared folder {folder:?} with {device}"),
-                );
+            if share {
+                require_device(&devices(api)?, &device)?;
             }
-            Response::Shared { folder, device }
-        }
-        Request::Unshare { folder, device } => {
-            let device = valid_device_id(&device)?;
-            let current = find_folder(folders(api)?, &folder)?;
-            if folder_devices(&current).contains(&device) {
-                let list: Vec<Value> = current["devices"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|item| item["deviceID"].as_str() != Some(&device))
-                    .cloned()
-                    .collect();
-                patch_devices(api, &folder, list)?;
-                ctx.log(
-                    Level::Info,
-                    &format!("Stopped sharing {folder:?} with {device}"),
-                );
-            }
-            Response::Unshared { folder, device }
+            let mut members = current["devices"]
+                .as_array()
+                .cloned()
+                .ok_or(Error::InvalidReply("folder devices"))?;
+            let already_shared = folder_devices(&current).contains(&device);
+            let mutation = if share == already_shared {
+                None
+            } else {
+                if share {
+                    members.push(json!({"deviceID": device}));
+                } else {
+                    members.retain(|member| member["deviceID"].as_str() != Some(&device));
+                }
+                Some(Mutation {
+                    method: Method::Patch,
+                    path: format!("/rest/config/folders/{}", encode(&folder)),
+                    before: Some(current),
+                    body: Some(json!({"devices": members})),
+                })
+            };
+            let (response, message) = if share {
+                let message = format!("Shared folder {folder:?} with {device}");
+                (Response::Shared { folder, device }, message)
+            } else {
+                let message = format!("Stopped sharing {folder:?} with {device}");
+                (Response::Unshared { folder, device }, message)
+            };
+            (response, mutation, message)
         }
         Request::List | Request::Status { .. } | Request::Conflicts { .. } => {
             return Err(Error::InvalidArgument("not a change".into()));
         }
     };
-    ctx.progress();
-    Ok(response)
-}
-
-fn patch_devices(api: &Api, folder: &str, list: Vec<Value>) -> Result<(), Error> {
-    api.call(
-        Method::Patch,
-        &format!("/rest/config/folders/{}", encode(folder)),
-        Some(&json!({ "devices": list })),
-    )?;
-    Ok(())
+    Ok(Plan {
+        api_url,
+        response,
+        message,
+        mutation,
+    })
 }
 
 fn record_key(id: &str) -> String {
+    format!("job-v2-{}", blake3::hash(id.as_bytes()).to_hex())
+}
+
+fn legacy_key(id: &str) -> String {
     let hex: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
     format!("job-{hex}")
 }
 
 fn is_record(name: &str) -> bool {
+    if let Some(hex) = name.strip_prefix("job-v2-") {
+        return hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit());
+    }
     name.strip_prefix("job-").is_some_and(|hex| {
-        !hex.is_empty()
-            && hex.len().is_multiple_of(2)
-            && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+        hex.len().is_multiple_of(2) && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
     })
 }
 
-fn read_record(jobs: &Path, key: &str) -> Result<Option<Response>, Error> {
-    match fs::read(jobs.join(key)) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|_| Error::InvalidRecord),
+fn legacy_record(jobs: &Path, id: &str, request: &Request) -> Result<Option<Response>, Error> {
+    // A legacy filename over NAME_MAX could never have been written.
+    if id.len() > (255 - "job-".len()) / 2 {
+        return Ok(None);
+    }
+    let response = read_record::<Response>(&jobs.join(legacy_key(id)))?;
+    match (&response, request) {
+        (None, _) => Ok(None),
+        (Some(Response::FolderRemoved { id: old }), Request::RemoveFolder { id }) if old == id => {
+            Ok(response)
+        }
+        // Other old replies omit input fields or replace the device ID with its canonical form.
+        (Some(_), _) => Err(Error::LegacyJob),
+    }
+}
+
+fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, Error> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(invalid),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+
+fn save_record(path: &Path, request: &Request, state: JobState) -> Result<(), Error> {
+    let job = Job {
+        request: request.clone(),
+        state,
+    };
+    atomic_write(path, &serde_json::to_vec(&job).map_err(invalid)?)?;
+    File::open(path.parent().ok_or(Error::InvalidRecord)?)?.sync_all()?;
+    Ok(())
 }
 
 fn is_temp(name: &str) -> bool {
@@ -747,7 +1060,7 @@ fn old_files(
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let name = entry.file_name();
-        let Some(name) = name.to_str().filter(|name| matches(name)) else {
+        let Some(name) = name.to_str() else {
             continue;
         };
         if !entry.file_type()?.is_file() {
@@ -757,6 +1070,7 @@ fn old_files(
         if now
             .duration_since(modified)
             .is_ok_and(|elapsed| elapsed > age)
+            && matches(name)
         {
             match fs::remove_file(entry.path()) {
                 Ok(()) => removed(name),
@@ -780,7 +1094,21 @@ fn clean_temp(folder: &Path, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
 }
 
 fn prune_records(jobs: &Path, retention: Duration) -> io::Result<()> {
-    old_files(jobs, retention, is_record, |_| {})
+    old_files(
+        jobs,
+        retention,
+        |name| {
+            is_record(name)
+                && !matches!(
+                    read_record::<Job>(&jobs.join(name)),
+                    Ok(Some(Job {
+                        state: JobState::Pending(_),
+                        ..
+                    }))
+                )
+        },
+        |_| {},
+    )
 }
 
 fn atomic_write(target: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -792,7 +1120,12 @@ fn atomic_write(target: &Path, bytes: &[u8]) -> io::Result<()> {
     loop {
         let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
         let temp = target.with_file_name(format!(".{name}.tmp-{}-{sequence}", std::process::id()));
-        let mut file = match OpenOptions::new().write(true).create_new(true).open(&temp) {
+        let mut file = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temp)
+        {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             result => result?,
         };

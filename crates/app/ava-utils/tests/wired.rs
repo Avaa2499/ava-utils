@@ -863,7 +863,12 @@ type Seen = (String, String, String);
 
 /// A local fake Syncthing API: answers exactly `count` requests, then returns what it saw as
 /// (request line, X-API-Key header, body).
-fn fake_syncthing(count: usize) -> (String, std::thread::JoinHandle<Vec<Seen>>) {
+fn fake_syncthing(
+    count: usize,
+    local: &'static str,
+    peer: &'static str,
+) -> (String, std::thread::JoinHandle<Vec<Seen>>) {
+    use serde_json::json;
     use std::io::Read;
     use std::net::TcpListener;
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -892,16 +897,30 @@ fn fake_syncthing(count: usize) -> (String, std::thread::JoinHandle<Vec<Seen>>) 
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
             let request = request.trim().to_string();
-            let reply = match request.split(' ').nth(1).unwrap() {
-                "/rest/config/folders" if request.starts_with("GET") => "[]",
-                "/rest/config/devices" => {
-                    r#"[{"deviceID":"AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA","name":"phone"}]"#
+            let mut parts = request.split_whitespace();
+            let (status, reply) = match (parts.next().unwrap(), parts.next().unwrap()) {
+                ("GET", "/rest/config/folders") => ("200 OK", "[]".into()),
+                ("GET", "/rest/config/devices") => (
+                    "200 OK",
+                    json!([{"deviceID": local, "name": "local"}, {"deviceID": peer, "name": "phone"}])
+                        .to_string(),
+                ),
+                ("GET", "/rest/config/defaults/folder") => (
+                    "200 OK",
+                    json!({
+                        "type": "sendreceive",
+                        "devices": [{"deviceID": local, "introducedBy": "", "encryptionPassword": ""}],
+                    })
+                    .to_string(),
+                ),
+                ("GET", path) if path.strip_prefix("/rest/svc/deviceid?id=") == Some(peer) => {
+                    ("200 OK", json!({"id": peer}).to_string())
                 }
-                "/rest/config/defaults/folder" => r#"{"type":"sendreceive"}"#,
-                _ => "",
+                ("POST", "/rest/config/folders") => ("200 OK", String::new()),
+                _ => ("404 Not Found", String::new()),
             };
             let reply = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
                 reply.len()
             );
             stream.write_all(reply.as_bytes()).unwrap();
@@ -914,7 +933,9 @@ fn fake_syncthing(count: usize) -> (String, std::thread::JoinHandle<Vec<Seen>>) 
 
 #[test]
 fn syncer_add_folder_against_a_fake_syncthing() {
-    let (url, server) = fake_syncthing(4);
+    let local = "AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAQQ";
+    let device = "P56IOI7-MZJNU2Y-IQGDREY-DM2MGTI-MGL3BXN-PQ6W5BM-TBBZ4TJ-XZWICQ2";
+    let (url, server) = fake_syncthing(5, local, device);
     let home = Home::new("syncer", "");
     fs::write(home.dir.join("key"), "wired-test-key\n").unwrap();
     let config = format!(
@@ -922,7 +943,6 @@ fn syncer_add_folder_against_a_fake_syncthing() {
         home.dir.display()
     );
     fs::write(home.dir.join("config.toml"), config).unwrap();
-    let device = "AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA";
     let added = home.ok(&[
         "syncer",
         "add-folder",
@@ -936,13 +956,23 @@ fn syncer_add_folder_against_a_fake_syncthing() {
     let seen = server.join().unwrap();
     assert_eq!(added["FolderAdded"]["id"], "docs", "{added}");
     assert!(seen.iter().all(|(_, key, _)| key == "wired-test-key"));
+    assert_eq!(
+        seen[3].0,
+        format!("GET /rest/svc/deviceid?id={device} HTTP/1.1")
+    );
     let (request, _, body) = seen.last().unwrap();
     assert_eq!(request, "POST /rest/config/folders HTTP/1.1");
     let body: Value = serde_json::from_str(body).unwrap();
     assert_eq!(body["id"], "docs");
     assert_eq!(body["label"], "Docs");
     assert_eq!(body["path"], "/srv/docs");
-    assert_eq!(body["devices"][0]["deviceID"], device);
+    assert_eq!(
+        body["devices"],
+        serde_json::json!([
+            {"deviceID": local, "introducedBy": "", "encryptionPassword": ""},
+            {"deviceID": device}
+        ])
+    );
     assert!(home.dir.join("syncer/jobs").is_dir());
     let log = fs::read_to_string(home.dir.join("syncer/logs/syncer.log")).unwrap_or_default();
     assert!(!log.contains("wired-test-key"));

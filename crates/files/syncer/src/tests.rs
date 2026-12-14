@@ -8,9 +8,17 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 const KEY: &str = "test-key-0123456789";
+const LEGACY_B: &str = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA";
 
 fn dev(c: char) -> String {
-    vec![c.to_string().repeat(7); 8].join("-")
+    match c {
+        'A' => "AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAQQ",
+        'B' => "BBBBBBB-BBBBBBN-BBBBBBB-BBBBBBN-BBBBBBB-BBBBBBN-BBBBBBB-BBBBBAO",
+        'C' => "CCCCCCC-CCCCCC2-CCCCCCC-CCCCCC2-CCCCCCC-CCCCCC2-CCCCCCC-CCCCCA4",
+        'D' => "DDDDDDD-DDDDDDH-DDDDDDD-DDDDDDH-DDDDDDD-DDDDDDH-DDDDDDD-DDDDDAK",
+        _ => panic!("no device fixture for {c}"),
+    }
+    .into()
 }
 
 struct Seen {
@@ -28,6 +36,8 @@ struct State {
     connections: Value,
     seen: Vec<Seen>,
     broken: Option<(u16, String)>,
+    lose_write_reply: bool,
+    expected_intent: Option<PathBuf>,
 }
 
 struct Fake {
@@ -65,9 +75,52 @@ fn route(state: &mut State, method: &str, path: &str, body: &Value) -> (u16, Str
         ("GET", ["rest", "config", "folders"]) => ok(Value::Array(state.folders.clone())),
         ("GET", ["rest", "config", "devices"]) => ok(Value::Array(state.devices.clone())),
         ("GET", ["rest", "config", "defaults", "folder"]) => ok(
-            json!({"type": "sendreceive", "rescanIntervalS": 3600, "devices": [{"deviceID": "X"}]}),
+            json!({"type": "sendreceive", "rescanIntervalS": 3600, "devices": [
+                {"deviceID": dev('A'), "introducedBy": dev('C'), "encryptionPassword": ""}
+            ]}),
         ),
         ("GET", ["rest", "config", "defaults", "device"]) => ok(json!({"compression": "metadata"})),
+        ("GET", ["rest", "system", "status"]) => ok(json!({"myID": dev('A')})),
+        ("GET", ["rest", "svc", "deviceid"]) => {
+            let raw = decode(query.strip_prefix("id=").unwrap());
+            let compact = raw
+                .to_ascii_uppercase()
+                .replace('0', "O")
+                .replace('1', "I")
+                .replace('8', "B")
+                .replace([' ', '-'], "");
+            // Serve the known test IDs and the legacy spelling used below.
+            if compact == LEGACY_B {
+                ok(json!({"id": dev('B')}))
+            } else if let Some(id) = ['A', 'B', 'C', 'D']
+                .into_iter()
+                .map(dev)
+                .find(|id| id.replace('-', "") == compact)
+            {
+                ok(json!({"id": id}))
+            } else if compact.is_empty() {
+                ok(json!({"id": ""}))
+            } else if compact.len() == 56 {
+                ok(json!({"error": format!("{compact:?}: check digit incorrect")}))
+            } else {
+                ok(json!({"error": format!("{raw:?}: device ID invalid: incorrect length")}))
+            }
+        }
+        ("GET", ["rest", "db", "completion"]) => {
+            let (folder, id) = query.split_once("&device=").unwrap();
+            let folder = decode(folder.strip_prefix("folder=").unwrap());
+            let id = decode(id);
+            ok(state
+                .statuses
+                .get(&format!("{folder}/{id}"))
+                .cloned()
+                .unwrap_or_else(|| {
+                    json!({
+                        "completion": 100, "needBytes": 0, "needItems": 0,
+                        "needDeletes": 0, "remoteState": "valid"
+                    })
+                }))
+        }
         ("GET", ["rest", "system", "connections"]) => ok(state.connections.clone()),
         ("GET", ["rest", "db", "status"]) => {
             let id = decode(query.strip_prefix("folder=").unwrap_or_default());
@@ -139,11 +192,21 @@ fn serve_one(stream: TcpStream, state: &Mutex<State>) {
         serde_json::from_slice(&raw).unwrap()
     };
     let mut state = state.lock().unwrap();
+    if matches!(method.as_str(), "POST" | "PATCH" | "DELETE")
+        && let Some(path) = &state.expected_intent
+    {
+        assert!(matches!(
+            read_record::<Job>(path).unwrap().unwrap().state,
+            JobState::Pending(_)
+        ));
+    }
     let (code, text) = if key.as_deref() == Some(KEY) {
         route(&mut state, &method, &path, &body)
     } else {
         (403, "CSRF Error".into())
     };
+    let lose_reply = matches!(method.as_str(), "POST" | "PATCH" | "DELETE")
+        && std::mem::take(&mut state.lose_write_reply);
     state.seen.push(Seen {
         method,
         path,
@@ -151,6 +214,9 @@ fn serve_one(stream: TcpStream, state: &Mutex<State>) {
         body,
     });
     drop(state);
+    if lose_reply {
+        return;
+    }
     let _ = write!(
         writer,
         "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
@@ -363,15 +429,17 @@ fn status_reports_every_folder() {
     s.fake.with(|st| {
         st.statuses.insert(
             "docs".into(),
-            json!({"state": "idle", "globalBytes": 1000, "inSyncBytes": 1000, "needBytes": 0, "needFiles": 0, "errors": 0, "pullErrors": 0}),
+            json!({"state": "idle", "globalBytes": 1000, "inSyncBytes": 1000, "needBytes": 0, "needFiles": 0, "needTotalItems": 0, "errors": 9, "pullErrors": 0}),
         );
         st.statuses.insert(
             "photos".into(),
-            json!({"state": "syncing", "globalBytes": 400, "inSyncBytes": 100, "needBytes": 300, "needFiles": 3, "errors": 1, "pullErrors": 2}),
+            json!({"state": "syncing", "globalBytes": 400, "inSyncBytes": 100, "needBytes": 300, "needFiles": 3, "needTotalItems": 3, "errors": 1, "pullErrors": 2}),
         );
         st.connections = json!({"connections": {dev('B'): {"connected": true}, dev('A'): {"connected": false}}});
     });
-    let Response::Status { folders, warnings } = s.run(Request::Status { folder: None }).unwrap()
+    let Response::Status {
+        folders, warnings, ..
+    } = s.run(Request::Status { folder: None }).unwrap()
     else {
         panic!("wrong response");
     };
@@ -384,18 +452,12 @@ fn status_reports_every_folder() {
     );
     assert_eq!(
         docs.devices,
-        vec![
-            DeviceState {
-                id: dev('A'),
-                name: "this".into(),
-                connected: false
-            },
-            DeviceState {
-                id: dev('B'),
-                name: "phone".into(),
-                connected: true
-            },
-        ]
+        vec![DeviceState {
+            id: dev('B'),
+            name: "phone".into(),
+            connected: true,
+            has_everything: Some(true),
+        },]
     );
     let photos = &folders[1];
     assert!(!photos.in_sync);
@@ -408,7 +470,7 @@ fn status_reports_every_folder() {
             photos.need_files,
             photos.errors
         ),
-        (400, 100, 300, 3, 3)
+        (400, 100, 300, 3, 2)
     );
     assert_eq!(photos.path, "/srv/photos");
 }
@@ -419,7 +481,7 @@ fn status_of_an_idle_folder_with_needs_is_not_in_sync() {
     s.fake.with(|st| {
         st.statuses.insert(
             "docs".into(),
-            json!({"state": "idle", "globalBytes": 0, "inSyncBytes": 0, "needBytes": 0, "needFiles": 1}),
+            json!({"state": "idle", "globalBytes": 0, "inSyncBytes": 0, "needBytes": 0, "needFiles": 0, "needTotalItems": 1, "pullErrors": 0}),
         );
     });
     let Response::Status { folders, .. } = s
@@ -439,8 +501,7 @@ fn status_of_an_idle_folder_with_needs_is_not_in_sync() {
 fn status_of_one_folder_and_errors() {
     let mut s = seeded();
     s.fake.with(|st| {
-        st.statuses
-            .insert("photos".into(), json!({"state": "idle"}));
+        st.statuses.insert("photos".into(), idle_status());
     });
     let Response::Status { folders, .. } = s
         .run(Request::Status {
@@ -471,10 +532,11 @@ fn status_of_one_folder_and_errors() {
 fn status_skips_an_unreadable_folder_and_warns() {
     let mut s = seeded();
     s.fake.with(|st| {
-        st.statuses
-            .insert("photos".into(), json!({"state": "idle"}));
+        st.statuses.insert("photos".into(), idle_status());
     });
-    let Response::Status { folders, warnings } = s.run(Request::Status { folder: None }).unwrap()
+    let Response::Status {
+        folders, warnings, ..
+    } = s.run(Request::Status { folder: None }).unwrap()
     else {
         panic!("wrong response");
     };
@@ -489,7 +551,7 @@ fn status_folder_id_is_percent_encoded() {
     let mut s = Scratch::new();
     s.fake.with(|st| {
         st.folders = vec![folder("a b/c", "/x", &[])];
-        st.statuses.insert("a b/c".into(), json!({"state": "idle"}));
+        st.statuses.insert("a b/c".into(), idle_status());
     });
     s.run(Request::Status { folder: None }).unwrap();
     let state = s.fake.state.lock().unwrap();
@@ -501,19 +563,35 @@ fn status_folder_id_is_percent_encoded() {
     );
 }
 
+fn idle_status() -> Value {
+    json!({
+        "state": "idle", "globalBytes": 0, "inSyncBytes": 0,
+        "needBytes": 0, "needFiles": 0, "needTotalItems": 0, "pullErrors": 0
+    })
+}
+
 fn conflict_tree(root: &Path) {
     fs::create_dir_all(root.join("sub/deeper")).unwrap();
     fs::create_dir_all(root.join(".stfolder")).unwrap();
     fs::create_dir_all(root.join(".stversions")).unwrap();
     fs::write(root.join("a.txt"), "").unwrap();
+    fs::write(root.join("a.sync-conflict-fake.txt"), "").unwrap();
     fs::write(root.join("a.sync-conflict-20261203-101500-AAAAAAA.txt"), "").unwrap();
     fs::write(
         root.join("sub/deeper/b.sync-conflict-20261203-101501-BBBBBBB.md"),
         "",
     )
     .unwrap();
-    fs::write(root.join(".stfolder/x.sync-conflict-1"), "").unwrap();
-    fs::write(root.join(".stversions/y.sync-conflict-1"), "").unwrap();
+    fs::write(
+        root.join(".stfolder/x.sync-conflict-20261203-101500-AAAAAAA"),
+        "",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".stversions/y.sync-conflict-20261203-101500-AAAAAAA"),
+        "",
+    )
+    .unwrap();
 }
 
 #[test]
@@ -678,7 +756,13 @@ fn add_folder_posts_defaults_with_our_fields() {
     assert_eq!(body["label"], "Music");
     assert_eq!(body["path"], "/srv/music");
     assert_eq!(body["type"], "sendreceive");
-    assert_eq!(body["devices"], json!([{"deviceID": dev('B')}]));
+    assert_eq!(
+        body["devices"],
+        json!([
+            {"deviceID": dev('A'), "introducedBy": dev('C'), "encryptionPassword": ""},
+            {"deviceID": dev('B')}
+        ])
+    );
     assert!(s.logged(Level::Info, "music"));
     assert_eq!(s.records(), 1);
 }
@@ -696,7 +780,7 @@ fn add_folder_label_defaults_to_the_id_and_lowercase_devices_are_accepted() {
     let (_, body) = s.fake.last("POST");
     assert_eq!(body["label"], "music");
     assert_eq!(body["path"], "~/Music");
-    assert_eq!(body["devices"][0]["deviceID"], dev('B'));
+    assert_eq!(body["devices"][1]["deviceID"], dev('B'));
 }
 
 #[test]
@@ -982,7 +1066,7 @@ fn reading_commands_are_never_replayed() {
     };
     assert_eq!(folders.len(), 1);
     s.fake.with(|st| {
-        st.statuses.insert("docs".into(), json!({"state": "idle"}));
+        st.statuses.insert("docs".into(), idle_status());
     });
     s.run(Request::Status { folder: None }).unwrap();
     s.run(Request::Conflicts { folder: None }).unwrap();
@@ -1085,6 +1169,7 @@ fn bad_settings_are_errors() {
         ("api_key_command", "   "),
         ("request_timeout_seconds", "0"),
         ("request_timeout_seconds", "soon"),
+        ("request_timeout_seconds", "18446744073709551615"),
         ("job_memory_days", "-1"),
         ("job_memory_days", "many"),
         ("job_memory_days", "18446744073709551615"),
@@ -1117,24 +1202,22 @@ fn defaults_are_used_when_settings_are_missing() {
 #[test]
 fn api_url_may_end_with_a_slash_or_use_https() {
     assert_eq!(
-        web_base("http://127.0.0.1:8384/").as_deref(),
-        Some("http://127.0.0.1:8384")
+        web_base("http://127.0.0.1:8384/").unwrap(),
+        "http://127.0.0.1:8384"
     );
     assert_eq!(
-        web_base("https://example.org").as_deref(),
-        Some("https://example.org")
+        web_base("https://example.org").unwrap(),
+        "https://example.org"
     );
-    assert_eq!(
-        web_base("http://[::1]:8384").as_deref(),
-        Some("http://[::1]:8384")
-    );
+    assert_eq!(web_base("http://[::1]:8384").unwrap(), "http://[::1]:8384");
 }
 
 #[test]
 fn the_key_comes_from_the_command_and_is_never_logged_or_in_errors() {
     let mut s = seeded();
     s.run(Request::List).unwrap();
-    s.fake.with(|st| st.broken = Some((500, "x".into())));
+    s.fake
+        .with(|st| st.broken = Some((500, format!("reflected {KEY}"))));
     let text = err_text(s.run(Request::List));
     assert!(!text.contains(KEY));
     assert!(s.ctx.logs.iter().all(|l| !l.message.contains(KEY)));
@@ -1192,7 +1275,7 @@ fn api_failures_are_errors() {
         .with(|st| st.broken = Some((503, "starting up".into())));
     let text = err_text(s.run(Request::List));
     assert!(
-        text.contains("503") && text.contains("starting up"),
+        text.contains("503") && !text.contains("starting up"),
         "{text}"
     );
 
@@ -1255,7 +1338,7 @@ fn every_error_has_a_message_and_sources_are_kept() {
         Error::AlreadyExists("a".into()),
         Error::NotFound("a".into()),
         Error::Key("a".into()),
-        Error::Status(500, "a".into()),
+        Error::Status(500),
         Error::InvalidReply("a"),
         Error::InvalidRecord,
         Error::Stopped,
@@ -1279,4 +1362,298 @@ fn requests_and_responses_round_trip_through_json() {
     };
     let text = serde_json::to_string(&response).unwrap();
     assert_eq!(serde_json::from_str::<Response>(&text).unwrap(), response);
+}
+
+#[test]
+fn plain_http_requires_loopback() {
+    for url in ["http://localhost:8384", "http://127.1.2.3", "http://[::1]"] {
+        assert!(web_base(url).is_ok(), "{url}");
+    }
+    for url in [
+        "http://example.org",
+        "http://192.168.0.1",
+        "http://localhost.example.org",
+    ] {
+        assert!(matches!(web_base(url), Err(Error::InsecureUrl)), "{url}");
+    }
+}
+
+#[test]
+fn enormous_timeout_settings_are_refused_before_running_the_command() {
+    let ctx = TestCtx::<Response>::new("unused")
+        .with_setting("request_timeout_seconds", &u64::MAX.to_string());
+    assert!(matches!(
+        Settings::read(&ctx),
+        Err(Error::InvalidSetting {
+            name: "request_timeout_seconds",
+            ..
+        })
+    ));
+    assert_eq!(api::read_key("printf key", Duration::MAX).unwrap(), "key");
+}
+
+#[test]
+fn key_reader_refuses_excess_output_without_waiting_for_timeout() {
+    let started = Instant::now();
+    let error = api::read_key("head -c 1048576 /dev/zero", Duration::from_secs(10)).unwrap_err();
+    assert!(error.to_string().contains("too much output"), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn key_reader_times_out_when_a_descendant_holds_stdout_open() {
+    let started = Instant::now();
+    let error = api::read_key(
+        "sh -c sleep${IFS}3&printf${IFS}key",
+        Duration::from_millis(200),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("timed out"), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn long_paths_and_documented_device_spellings_reach_syncthing() {
+    let mut s = seeded();
+    let part = "x".repeat(130);
+    let path = format!("/{part}/{part}");
+    let legacy_id = LEGACY_B.replace('B', "8");
+    let spelling = format!("{}- {}", &legacy_id[..7], &legacy_id[7..]);
+    // The service response is authoritative, including for a legacy ID with substitutions.
+    s.run(add_folder(
+        "music",
+        &path,
+        None,
+        std::slice::from_ref(&spelling),
+    ))
+    .unwrap();
+    let (_, body) = s.fake.last("POST");
+    assert_eq!(body["path"], path);
+    assert_eq!(body["devices"][1]["deviceID"], dev('B'));
+    assert_eq!(
+        s.fake
+            .state
+            .lock()
+            .unwrap()
+            .seen
+            .iter()
+            .filter(|r| { r.path == format!("/rest/svc/deviceid?id={}", encode(&spelling)) })
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn counts_in_folder_status_are_required() {
+    for field in [
+        "globalBytes",
+        "inSyncBytes",
+        "needBytes",
+        "needFiles",
+        "needTotalItems",
+        "pullErrors",
+    ] {
+        let mut reply = idle_status();
+        reply.as_object_mut().unwrap().remove(field);
+        let info = || folder_info(&folder("docs", "/x", &[])).unwrap();
+        assert!(
+            matches!(local_status(&reply, info()), Err(Error::InvalidReply(name)) if name == field)
+        );
+        reply[field] = json!("0");
+        assert!(local_status(&reply, info()).is_err(), "{field}");
+    }
+}
+
+#[test]
+fn status_uses_peer_counts_even_at_one_hundred_percent() {
+    let mut s = seeded();
+    let request = Request::Status {
+        folder: Some("docs".into()),
+    };
+    for (remote_state, need_items, need_deletes, expected) in [
+        ("valid", json!(1), 0, Some(false)),
+        ("valid", json!(0), 1, Some(false)),
+        ("unknown", json!(0), 0, None),
+        ("valid", json!("0"), 0, None),
+    ] {
+        s.fake.with(|st| {
+            st.statuses.insert("docs".into(), idle_status());
+            st.statuses.insert(
+                format!("docs/{}", dev('B')),
+                json!({
+                    "completion": 100, "needBytes": 0, "needItems": need_items,
+                    "needDeletes": need_deletes, "remoteState": remote_state
+                }),
+            );
+        });
+        let Response::Status {
+            local_device_id,
+            folders,
+            warnings,
+        } = s.run(request.clone()).unwrap()
+        else {
+            panic!("wrong response")
+        };
+        assert_eq!(local_device_id, dev('A'));
+        assert!(folders[0].in_sync);
+        assert_eq!(folders[0].devices.len(), 1);
+        assert_eq!(folders[0].devices[0].has_everything, expected);
+        assert_eq!(warnings.len(), usize::from(need_items.is_string()));
+    }
+}
+
+#[test]
+fn conflict_names_have_a_timestamp_and_short_device_id() {
+    for name in [
+        "plain.sync-conflict-20261203-101500-ABC2345",
+        "a.tar.sync-conflict-20261203-101500-ABC2345.gz",
+        ".sync-conflict-20261203-101500-ABC2345.gitignore",
+    ] {
+        assert!(is_conflict(name), "{name}");
+    }
+    for name in [
+        "plain.sync-conflict-fake.txt",
+        "plain.sync-conflict-20261203-10150-ABC2345",
+        "plain.sync-conflict-20261203-101500-ABC2341",
+        "plain.sync-conflict-20261203-101500-ABC2345-extra.txt",
+        "plain.sync-conflict-20261203-101500-ABC2345.tar.gz",
+    ] {
+        assert!(!is_conflict(name), "{name}");
+    }
+}
+
+#[test]
+fn an_applied_change_with_a_lost_reply_is_recovered() {
+    for request in [
+        add_folder("music", "/srv/music", None, &[dev('B')]),
+        Request::AddDevice {
+            id: dev('C'),
+            name: "laptop".into(),
+        },
+        Request::RemoveFolder {
+            id: "photos".into(),
+        },
+        Request::RemoveDevice { id: dev('B') },
+        Request::Share {
+            folder: "photos".into(),
+            device: dev('B'),
+        },
+        Request::Unshare {
+            folder: "docs".into(),
+            device: dev('B'),
+        },
+    ] {
+        let mut s = seeded();
+        let path = s.jobs().join(record_key(&s.ctx.job_id));
+        s.fake.with(|st| {
+            st.lose_write_reply = true;
+            st.expected_intent = Some(path.clone());
+        });
+        assert!(s.run(request.clone()).is_err(), "{request:?}");
+        let job = read_record::<Job>(&path).unwrap().unwrap();
+        let JobState::Pending(plan) = job.state else {
+            panic!("intent was not saved")
+        };
+        let reply = s.run(request).unwrap();
+        assert_eq!(reply, plan.response);
+        assert_eq!(s.fake.writes(), 1);
+    }
+}
+
+#[test]
+fn an_unapplied_intent_is_used_only_for_its_original_request() {
+    let mut s = seeded();
+    fs::create_dir_all(s.jobs()).unwrap();
+    let request = add_folder("music", "/srv/music", None, &[]);
+    let settings = Settings::read(&s.ctx).unwrap();
+    let plan = plan_change(
+        &Api::connect(&settings).unwrap(),
+        &request,
+        settings.api_url,
+    )
+    .unwrap();
+    s.ctx.job_id = "long".repeat(1_000);
+    let key = record_key(&s.ctx.job_id);
+    assert_eq!(key.len(), record_key("short").len());
+    save_record(&s.jobs().join(key), &request, JobState::Pending(plan)).unwrap();
+    let different = add_folder("music", "/srv/other", None, &[]);
+    assert!(matches!(s.run(different.clone()), Err(Error::JobMismatch)));
+    assert_eq!(s.fake.writes(), 0);
+    s.run(request).unwrap();
+    assert!(matches!(s.run(different), Err(Error::JobMismatch)));
+    assert!(matches!(s.run(Request::List), Err(Error::JobMismatch)));
+    assert_eq!(s.fake.writes(), 1);
+}
+
+#[test]
+fn replay_refuses_a_folder_with_different_settings() {
+    let mut s = seeded();
+    let request = add_folder("music", "/srv/music", None, &[]);
+    s.fake.with(|st| st.lose_write_reply = true);
+    assert!(s.run(request.clone()).is_err());
+    s.fake
+        .with(|st| st.folders.last_mut().unwrap()["rescanIntervalS"] = json!(99));
+    assert!(matches!(s.run(request), Err(Error::ChangedSinceIntent)));
+    assert_eq!(s.fake.writes(), 1);
+}
+
+#[test]
+fn reads_old_job_records_and_requires_a_verifiable_request() {
+    let root = unique_dir("au-syncer-legacy");
+    let path = root.join(legacy_key("old"));
+    for (reply, request, result) in [
+        (
+            Response::FolderRemoved { id: "docs".into() },
+            Request::RemoveFolder { id: "docs".into() },
+            true,
+        ),
+        (
+            Response::FolderAdded { id: "docs".into() },
+            add_folder("docs", "/x", None, &[]),
+            false,
+        ),
+    ] {
+        fs::write(&path, serde_json::to_vec(&reply).unwrap()).unwrap();
+        if result {
+            assert_eq!(legacy_record(&root, "old", &request).unwrap(), Some(reply));
+        } else {
+            assert!(matches!(
+                legacy_record(&root, "old", &request),
+                Err(Error::LegacyJob)
+            ));
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn stopping_interrupts_a_wait_for_the_job_lock() {
+    let root = unique_dir("au-syncer-lock");
+    let mut ctx = TestCtx::<Response>::new(root.clone());
+    let lock = lock_jobs(&root, &ctx, true).unwrap().unwrap();
+    ctx.stop_after_emits = Some(0);
+    assert!(matches!(lock_jobs(&root, &ctx, true), Err(Error::Stopped)));
+    drop(lock);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn paths_can_exceed_one_component_limit() {
+    let part = "x".repeat(130);
+    assert!(valid_path(&format!("/{part}/{part}")).is_ok());
+    assert!(valid_path("/bad\0path").is_err());
+}
+
+#[test]
+fn replay_accepts_syncthing_folder_member_order_and_zero_fields() {
+    let wanted = json!({"path": "/music", "devices": [
+        {"deviceID": dev('A'), "introducedBy": dev('C')}, {"deviceID": dev('B')}
+    ]});
+    let mut actual = json!({"path": "/music", "devices": [
+        {"deviceID": dev('B'), "introducedBy": "", "encryptionPassword": ""},
+        {"deviceID": dev('A'), "introducedBy": dev('C'), "encryptionPassword": ""}
+    ]});
+    assert!(folder_matches(&actual, &wanted));
+    actual["devices"][1]["introducedBy"] = json!(dev('D'));
+    assert!(!folder_matches(&actual, &wanted));
 }
