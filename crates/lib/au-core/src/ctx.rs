@@ -28,7 +28,7 @@ pub const LOG_OLDER_PIECES: u32 = 14;
 
 static LOG_WRITE: Mutex<()> = Mutex::new(());
 
-/// Append `YYYY-MM-DD HH:MM:SS level crate: message` to `<crate folder>/logs/<crate>.log`.
+/// Append `YYYY-MM-DD HH:MM:SS.mmm level crate: message` to `<crate folder>/logs/<crate>.log`.
 /// A full file (1 MiB) is renamed to `.log.1`, older pieces move up, `.log.14` is dropped.
 /// A failure to log is returned, never raised.
 pub fn append_log(crate_dir: &Path, name: &str, level: Level, message: &str) -> io::Result<()> {
@@ -52,7 +52,7 @@ fn append_log_with(
 ) -> io::Result<()> {
     let logs = crate_dir.join("logs");
     fs::create_dir_all(&logs)?;
-    let time = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S");
+    let time = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S%.3f");
     let line = format!("{time} {} {name}: {message}\n", level_name(level));
     let _guard = LOG_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let current = logs.join(format!("{name}.log"));
@@ -252,9 +252,10 @@ mod tests {
         let text = fs::read_to_string(dir.join("notes/logs/notes.log")).unwrap();
         let mut lines = text.lines();
         let first = lines.next().unwrap();
-        // "2026-12-03 09:41:07 orange notes: hello"
-        let (time, rest) = first.split_at(19);
-        assert_eq!(time.len(), 19);
+        // "2026-12-03 09:41:07.123 orange notes: hello"
+        let (time, rest) = first.split_at(23);
+        assert_eq!(&time[19..20], ".");
+        assert!(time[20..].bytes().all(|byte| byte.is_ascii_digit()));
         assert_eq!(&time[4..5], "-");
         assert_eq!(&time[13..14], ":");
         assert_eq!(rest, " orange notes: hello");

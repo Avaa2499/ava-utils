@@ -21,20 +21,25 @@ impl CrateAdapter for AudioControl {
                 ("volume", [percent]) => Request::Volume {
                     percent: percent_of(percent)?,
                 },
-                ("mute", [state]) => Request::Mute {
-                    muted: match state.as_str() {
+                ("mute" | "mic-mute", [state]) => {
+                    let muted = match state.as_str() {
                         "on" => true,
                         "off" => false,
-                        other => return Err(format!("mute needs on or off, not {other:?}")),
-                    },
-                },
+                        other => return Err(format!("{command} needs on or off, not {other:?}")),
+                    };
+                    if command == "mute" {
+                        Request::Mute { muted }
+                    } else {
+                        Request::MicMute { muted }
+                    }
+                }
                 ("output", [device]) => Request::Output {
                     device: device.clone(),
                 },
                 ("input", [device]) => Request::Input {
                     device: device.clone(),
                 },
-                ("state" | "volume" | "mute" | "output" | "input", _) => {
+                ("state" | "volume" | "mute" | "mic-mute" | "output" | "input", _) => {
                     return Err(format!("wrong number of arguments for {command}"));
                 }
                 _ => return Err(format!("unknown command {command:?}")),
@@ -78,8 +83,8 @@ mod tests {
             json_of(Request::Volume { percent: 45 })
         );
         assert_eq!(
-            parse(&["volume", "100%"]).unwrap(),
-            json_of(Request::Volume { percent: 100 })
+            parse(&["volume", "150%"]).unwrap(),
+            json_of(Request::Volume { percent: 150 })
         );
         assert_eq!(
             parse(&["mute", "on"]).unwrap(),
@@ -89,6 +94,12 @@ mod tests {
             parse(&["mute", "off"]).unwrap(),
             json_of(Request::Mute { muted: false })
         );
+        for (state, muted) in [("on", true), ("off", false)] {
+            assert_eq!(
+                parse(&["mic-mute", state]).unwrap(),
+                json_of(Request::MicMute { muted })
+            );
+        }
         assert_eq!(
             parse(&["output", "headphones"]).unwrap(),
             json_of(Request::Output {
@@ -115,6 +126,8 @@ mod tests {
         assert!(parse(&["volume", "1", "2"]).is_err());
         assert!(parse(&["mute"]).is_err());
         assert!(parse(&["mute", "toggle"]).is_err());
+        assert!(parse(&["mic-mute"]).is_err());
+        assert!(parse(&["mic-mute", "toggle"]).is_err());
         assert!(parse(&["output"]).is_err());
         assert!(parse(&["output", "a", "b"]).is_err());
         assert!(parse(&["input"]).is_err());

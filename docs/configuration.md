@@ -61,7 +61,9 @@ favourites = ["notes", "downloader"]
 
 Each crate lists its settings, with defaults and help text, in the `[[settings]]` entries of its own `manifest.toml`. Set them in that crate's section of `config.toml`.
 
-Planned settings include the [web-searcher provider](../crates/network/web-searcher/README.md) and [audio-control volume boost](../crates/media/audio-control/README.md).
+In `[audio-control]`, `allow_volume_boost` defaults to `false`. Set it to `true` to raise the output volume limit from 100% to 150%.
+
+A [web-searcher provider](../crates/network/web-searcher/README.md) setting is planned.
 
 ## GUI settings
 

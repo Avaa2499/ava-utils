@@ -23,17 +23,17 @@ impl CrateAdapter for Clipboard {
                 ("set", [kind, text]) if kind == "text" => {
                     Request::Set(Content::Text(text.clone()))
                 }
-                ("set", [kind, media_type, file]) if kind == "image" => {
+                ("set", [kind, file]) if kind == "image" => {
                     let file = path(file)?;
                     let bytes =
                         std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-                    Request::Set(Content::Image {
-                        media_type: media_type.clone(),
-                        bytes,
-                    })
+                    Request::Set(
+                        Content::image_from_bytes(bytes)
+                            .map_err(|e| format!("{}: {e}", file.display()))?,
+                    )
                 }
                 ("set", _) => {
-                    return Err("set needs: text <text>, or image <media-type> <file>".into());
+                    return Err("set needs: text <text>, or image <file>".into());
                 }
                 ("read", _) => return Err(format!("wrong number of arguments for {command}")),
                 _ => return Err(format!("unknown command {command:?}")),
@@ -69,17 +69,32 @@ mod tests {
             parse(&["set", "text", "hi"]).unwrap(),
             json_of(Request::Set(Content::Text("hi".into())))
         );
-        let file = std::env::temp_dir().join(format!("au-clip-adapter-{}", std::process::id()));
-        std::fs::write(&file, [1u8, 2, 3]).unwrap();
-        let parsed = parse(&["set", "image", "image/png", file.to_str().unwrap()]);
+    }
+
+    #[test]
+    fn detects_image_from_content_and_rejects_non_images() {
+        let file = std::env::temp_dir().join(format!("au-clip-adapter-{}.txt", std::process::id()));
+        let bytes = b"P6\n1 1\n255\n\xff\x00\x00";
+        let args = ["set", "image", file.to_str().unwrap()];
+        std::fs::write(&file, bytes).unwrap();
+        let parsed = parse(&args);
+        std::fs::write(&file, b"plain text").unwrap();
+        let rejected = parse(&args);
+        std::fs::write(&file, b"P6\n1 1\n255\n").unwrap();
+        let truncated = parse(&args);
         std::fs::remove_file(&file).unwrap();
         assert_eq!(
             parsed.unwrap(),
             json_of(Request::Set(Content::Image {
-                media_type: "image/png".into(),
-                bytes: vec![1, 2, 3],
+                media_type: "image/x-portable-anymap".into(),
+                bytes: bytes.to_vec(),
             }))
         );
+        for result in [rejected, truncated] {
+            let error = result.unwrap_err();
+            assert!(error.contains(file.to_str().unwrap()));
+            assert!(error.contains("not a supported image"));
+        }
     }
 
     #[test]
@@ -90,7 +105,8 @@ mod tests {
         assert!(parse(&["set"]).is_err());
         assert!(parse(&["set", "text"]).is_err());
         assert!(parse(&["set", "text", "a", "b"]).is_err());
-        assert!(parse(&["set", "image", "image/png"]).is_err());
+        assert!(parse(&["set", "image"]).is_err());
+        assert!(parse(&["set", "image", "/nonexistent/au-file"]).is_err());
         assert!(parse(&["set", "image", "image/png", "/nonexistent/au-file"]).is_err());
         assert!(parse(&["set", "video", "x"]).is_err());
     }

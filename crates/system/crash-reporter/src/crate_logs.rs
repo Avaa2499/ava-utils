@@ -132,8 +132,16 @@ fn read_piece(
 }
 
 fn parse<'a>(line: &'a str, tag: &str, zone: &TimeZone) -> Option<(i64, u8, &'a str)> {
-    let (date, rest) = line.split_at_checked(19)?;
-    let (level, message) = rest.strip_prefix(' ')?.split_once(' ')?;
+    let (_, rest) = line.split_at_checked(19)?;
+    let (fraction, rest) = rest.split_once(' ')?;
+    if !matches!(
+        fraction.as_bytes(),
+        [] | [b'.', b'0'..=b'9', b'0'..=b'9', b'0'..=b'9']
+    ) {
+        return None;
+    }
+    let date = &line[..19 + fraction.len()];
+    let (level, message) = rest.split_once(' ')?;
     let priority = match level {
         "info" => 6,
         "yellow" => 4,

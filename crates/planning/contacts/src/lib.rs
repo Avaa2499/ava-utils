@@ -15,6 +15,7 @@ mod tests;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
+    List,
     Find {
         query: String,
     },
@@ -160,7 +161,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     prune(&jobs, jobs::is_reply, retention, false, ctx)?;
 
     let key = jobs::key(ctx.job_id());
-    if !matches!(request, Request::Find { .. })
+    if !matches!(request, Request::List | Request::Find { .. })
         && let Some(reply) = jobs::reply(&jobs, &key)?
     {
         return Ok(reply);
@@ -171,6 +172,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     let mut source = read_book(&file, ctx)?;
     let book = book::Book::read(&source, ctx)?;
     let outcome = match request {
+        Request::List => return Ok(book.find("")),
         Request::Find { query } => return Ok(book.find(&query)),
         Request::Add {
             name,

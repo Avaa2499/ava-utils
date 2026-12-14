@@ -273,10 +273,55 @@ fn volume_above_100_is_refused_before_any_tool_runs() {
     let mut scratch = Scratch::new();
     assert!(matches!(
         scratch.run(Request::Volume { percent: 101 }),
-        Err(Error::InvalidVolume(101))
+        Err(Error::InvalidVolume {
+            percent: 101,
+            max: 100
+        })
     ));
     assert_eq!(scratch.calls(), "");
     scratch.run(Request::Volume { percent: 100 }).unwrap();
+}
+
+#[test]
+fn volume_boost_is_opt_in_and_capped_at_150() {
+    let mut scratch = Scratch::new();
+    for (value, max) in [("false", 100), ("true", 150)] {
+        scratch
+            .0
+            .settings
+            .insert("allow_volume_boost".into(), value.into());
+        assert!(matches!(
+            scratch.run(Request::Volume { percent: max + 1 }),
+            Err(Error::InvalidVolume { max: limit, .. }) if limit == max
+        ));
+    }
+    assert_eq!(scratch.calls(), "");
+    assert_eq!(
+        scratch.run(Request::Volume { percent: 150 }).unwrap(),
+        Response::Volume { percent: 150 }
+    );
+    assert_eq!(scratch.calls(), "set-volume @DEFAULT_AUDIO_SINK@ 150%\n");
+}
+
+#[test]
+fn mutes_and_unmutes_the_mic_once_per_job() {
+    let mut scratch = Scratch::new();
+    scratch.0.job_id = "mic-on".into();
+    for muted in [true, false] {
+        assert_eq!(
+            scratch.run(Request::MicMute { muted }).unwrap(),
+            Response::MicMute { muted: true }
+        );
+    }
+    scratch.0.job_id = "mic-off".into();
+    assert_eq!(
+        scratch.run(Request::MicMute { muted: false }).unwrap(),
+        Response::MicMute { muted: false }
+    );
+    assert_eq!(
+        scratch.calls(),
+        "set-mute @DEFAULT_AUDIO_SOURCE@ 1\nset-mute @DEFAULT_AUDIO_SOURCE@ 0\n"
+    );
 }
 
 #[test]

@@ -261,6 +261,9 @@ fn contacts_add_and_find() {
     assert_eq!(added["outcome"]["Added"]["name"], "Ann Lee");
     let found = home.ok(&["contacts", "find", "ann"]);
     assert_eq!(found["outcome"]["Found"][0]["emails"][0], "ann@example.org");
+    let listed = home.ok(&["contacts", "list"]);
+    assert_eq!(listed, found);
+    assert_eq!(listed, home.ok(&["contacts", "find", ""]));
     assert!(home.dir.join("contacts/book.vcf").exists());
 }
 
@@ -554,7 +557,7 @@ fn clipboard_set_and_read() {
     let home = Home::new("clipboard", "");
     write_script(
         &home.dir.join("wl-copy"),
-        "#!/bin/sh\ncd -- \"$(dirname -- \"$0\")\"\ncat > selection\n",
+        "#!/bin/sh\ncd -- \"$(dirname -- \"$0\")\"\nprintf '%s\\n' \"$*\" > selection-type\ncat > selection\n",
     );
     write_script(
         &home.dir.join("wl-paste"),
@@ -577,6 +580,18 @@ esac
     assert_eq!(fs::read(home.dir.join("selection")).unwrap(), b"hello");
     let read = home.ok(&["clipboard", "read"]);
     assert_eq!(read["Read"]["Text"], "hello", "{read}");
+    let image = home.dir.join("picture.data");
+    let bytes = b"P6\n1 1\n255\n\xff\x00\x00";
+    fs::write(&image, bytes).unwrap();
+    assert_eq!(
+        home.ok(&["clipboard", "set", "image", image.to_str().unwrap()]),
+        "Set"
+    );
+    assert_eq!(fs::read(home.dir.join("selection")).unwrap(), bytes);
+    assert_eq!(
+        fs::read_to_string(home.dir.join("selection-type")).unwrap(),
+        "--type image/x-portable-anymap\n"
+    );
 }
 
 #[test]
@@ -593,6 +608,7 @@ cd -- "$(dirname -- "$0")"
 case "$1" in
 get-volume) echo 'Volume: 0.25 [MUTED]' ;;
 set-volume) echo "$3" > volume-set ;;
+set-mute) echo "$2 $3" > mute-set ;;
 *) exit 27 ;;
 esac
 "#,
@@ -606,7 +622,7 @@ esac
     )
     .unwrap();
     let config = format!(
-        "[audio-control]\nwpctl = \"{0}/wpctl\"\npw_dump = \"{0}/pw-dump\"\n",
+        "[audio-control]\nallow_volume_boost = true\nwpctl = \"{0}/wpctl\"\npw_dump = \"{0}/pw-dump\"\n",
         home.dir.display()
     );
     fs::write(home.dir.join("config.toml"), config).unwrap();
@@ -616,12 +632,25 @@ esac
     assert_eq!(output["volume_percent"], 25, "{state}");
     assert_eq!(output["muted"], true, "{state}");
     assert!(state["State"]["input"].is_null(), "{state}");
-    let set = home.ok(&["audio-control", "volume", "60"]);
-    assert_eq!(set["Volume"]["percent"], 60, "{set}");
+    let set = home.ok(&["audio-control", "volume", "150"]);
+    assert_eq!(set["Volume"]["percent"], 150, "{set}");
     assert_eq!(
         fs::read_to_string(home.dir.join("volume-set")).unwrap(),
-        "60%\n"
+        "150%\n"
     );
+    for (command, target, reply) in [
+        ("mute", "@DEFAULT_AUDIO_SINK@", "Mute"),
+        ("mic-mute", "@DEFAULT_AUDIO_SOURCE@", "MicMute"),
+    ] {
+        for (state, muted) in [("on", true), ("off", false)] {
+            let result = home.ok(&["audio-control", command, state]);
+            assert_eq!(result[reply]["muted"], muted);
+            assert_eq!(
+                fs::read_to_string(home.dir.join("mute-set")).unwrap(),
+                format!("{target} {}\n", u8::from(muted))
+            );
+        }
+    }
 }
 
 #[test]

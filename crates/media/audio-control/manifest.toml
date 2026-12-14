@@ -14,11 +14,15 @@ help = "Report volume, mute, active output and input, and the devices available:
 
 [[commands]]
 name = "volume"
-help = "Set the output volume from 0 to 100 percent: volume <percent>"
+help = "Set the output volume from 0 to 100 percent (up to 150 with allow_volume_boost): volume <percent>"
 
 [[commands]]
 name = "mute"
 help = "Mute or unmute the output: mute <on|off>"
+
+[[commands]]
+name = "mic-mute"
+help = "Mute or unmute the active microphone: mic-mute <on|off>"
 
 [[commands]]
 name = "output"
@@ -27,6 +31,11 @@ help = "Switch the output device by id, name or part of its description: output 
 [[commands]]
 name = "input"
 help = "Switch the input device by id, name or part of its description: input <device>"
+
+[[settings]]
+name = "allow_volume_boost"
+default = false
+help = "Allow output volume up to 150 percent instead of 100 percent"
 
 [[settings]]
 name = "wpctl"

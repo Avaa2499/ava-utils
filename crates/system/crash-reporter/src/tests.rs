@@ -304,10 +304,16 @@ fn attaches_rotated_logs_from_the_crashed_crate() {
     let mut fixture = Fixture::new();
     let dir = fixture.dir.join("crate-logs/demo/logs");
     fs::create_dir_all(&dir).unwrap();
-    let time = jiff::ZonedDateTime::now();
+    let time = jiff::ZonedDateTime::now()
+        .checked_sub(jiff::Span::new().seconds(1))
+        .unwrap();
     let time = time.strftime("%Y-%m-%d %H:%M:%S");
     fs::write(dir.join("demo.log.1"), format!("{time} info demo: first\n")).unwrap();
-    fs::write(dir.join("demo.log"), format!("{time} red demo: second\n")).unwrap();
+    fs::write(
+        dir.join("demo.log"),
+        format!("{time}.123 red demo: second\n"),
+    )
+    .unwrap();
     let reply = fixture
         .run(crash(
             u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap(),
@@ -320,4 +326,8 @@ fn attaches_rotated_logs_from_the_crashed_crate() {
         .map(|line| line.message.as_str())
         .collect();
     assert_eq!(messages, ["first", "second"]);
+    assert_eq!(
+        reply.report.logs[1].time_ms - reply.report.logs[0].time_ms,
+        123
+    );
 }

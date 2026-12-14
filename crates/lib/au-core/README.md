@@ -14,7 +14,7 @@ The rules themselves live in the [architecture doc](../../../docs/architecture.m
 4. **Keep until done:** today the visitor sends the job again after the crate restarts. See [Running](../../../docs/architecture.md#running) for the planned alive signal and [Messages](../../../docs/architecture.md#messages) for the planned recovery from the crate's saved job.
 5. **Starting and restarting:** the alive lock and restart lock, starting a needed crate, visitor restarts with the 1, 2, 4, 8 s waits, the crash file, giving up after 5 crashes in 10 minutes. ([Running](../../../docs/architecture.md#running))
 6. **Auto-eject and goodbye (planned):** exits an unused crate after the set time (never a listener, never with work in hand).
-7. **Logs:** the crate's own log in 15 × 1 MiB pieces, the journald copy when present, logging a crash on restart. ([Logs](../../../docs/architecture.md#logs))
+7. **Logs:** the crate's own log in 15 × 1 MiB pieces, with local times to the millisecond, the journald copy when present, logging a crash on restart. ([Logs](../../../docs/architecture.md#logs))
 8. **Flows (planned):** reads the flows a crate starts, attaches the route, passes each parcel to its next stop, checks branches. ([Wiring](../../../docs/architecture.md#wiring))
 9. **Upgrades:** stops taking jobs, finishes within the limit, says goodbye. ([Upgrades](../../../docs/architecture.md#upgrades))
 10. **Other devices (later):** forwards anything addressed `device:crate`. ([Other devices](../../../docs/roadmap.md#later-other-devices))

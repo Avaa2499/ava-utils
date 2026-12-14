@@ -14,7 +14,7 @@ help = "Read UTF-8 text or an image from the clipboard"
 
 [[commands]]
 name = "set"
-help = "Put UTF-8 text or an image with its media type on the clipboard"
+help = "Put UTF-8 text or an image on the clipboard: set text <text> or set image <file>"
 
 [[settings]]
 name = "backend"

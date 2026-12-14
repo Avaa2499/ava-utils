@@ -40,7 +40,7 @@ The rule from [architecture.md](architecture.md): the GUI is only a front end fo
 
 ### 4. Logs: done
 
-- Reads each crate's `logs/` files directly (plain files, anyone may read).
+- Reads each crate's `logs/` files directly. Shows local times with milliseconds when the line includes them.
 - All crates merged by time, filters by level (yellow, orange, red) and by crate, following new lines live.
 - Does not wait for `au log`; both read the same files.
 - Shows the newest 5 000 lines, newest first, from the end of each crate's current log piece. Older pieces are not read; `au log` will cover the full history.

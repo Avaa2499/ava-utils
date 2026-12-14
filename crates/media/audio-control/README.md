@@ -8,5 +8,5 @@ Sets the volume, mutes, and switches the sound output (speakers or headphones) a
   - It talks to PipeWire, never to the hardware directly.
   - It changes only what it is asked to; it never adjusts volume by itself.
   - It also reports the current state: volume, mute, active output and input.
-  - `mute` controls speakers. A separate command to mute the mic is planned.
-  - Today volume is capped at 100%. A setting to allow up to 150% is planned, off by default.
+  - Use `mute <on|off>` for the active output. Use `mic-mute <on|off>` for the active input.
+  - The volume limit is 100%. Set `allow_volume_boost = true` in `[audio-control]` to raise it to 150%.

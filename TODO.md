@@ -395,10 +395,10 @@ Fix after P0. Medium first.
     temps, atomic write, capped reads (36) and child processes (37) in au-core first fixes most
     of 31–37 and 46 in one pattern.
 
-72. **Use milliseconds in local log times.** Today the log shows seconds.
+72. **Done 2026-12-14.** Log lines use local time with milliseconds. The GUI and crash-reporter also read older lines.
 73. **Add a stop signal to `ctx` that a crate can sleep on.**
-74. **Group git-reader summaries by local day.**
-75. **Use `clipboard set image <file>`.** Get the image type from the file.
+74. **Done 2026-12-14.** git-reader groups summaries by local day across clock changes.
+75. **Done 2026-12-14.** `clipboard set image <file>` detects the media type from the file and refuses unsupported images.
 
 ## P1 — Docs that lie or contradict themselves
 
@@ -558,9 +558,9 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     if binary fails or cannot be loaded. Choose the binary format when building this.
 84. **Add a web-searcher provider setting.** Keep SearXNG as the default. Offer a paid API.
     Allow more providers to be added.
-85. **Extend audio-control.** Keep speaker mute and add a separate mic mute command.
-    Add a setting to allow volume up to 150%. Default off.
-86. **Add `contacts list`.** Keep supporting `find` with empty text.
+85. **Done 2026-12-14.** `mute` controls speakers. `mic-mute` controls the active input.
+    Set `allow_volume_boost = true` to raise the limit to 150%. The default limit is 100%.
+86. **Done 2026-12-14.** `contacts list` and `contacts find ""` list all contacts.
 87. **Give GUI arguments separate fields.** First make manifests describe their arguments.
 
 ## Suggested order of attack

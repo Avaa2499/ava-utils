@@ -66,10 +66,14 @@ impl Tools {
             .map(drop)
     }
 
-    pub(super) fn set_mute(&self, muted: bool, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
+    pub(super) fn set_mute(
+        &self,
+        target: &str,
+        muted: bool,
+        ctx: &mut dyn Ctx<Response>,
+    ) -> Result<(), Error> {
         let flag = if muted { "1" } else { "0" };
-        self.wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", flag], ctx)
-            .map(drop)
+        self.wpctl(&["set-mute", target, flag], ctx).map(drop)
     }
 
     pub(super) fn switch(

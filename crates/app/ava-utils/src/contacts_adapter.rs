@@ -19,6 +19,7 @@ impl CrateAdapter for Contacts {
         let request = match args {
             [] => return Err("no command given".into()),
             [command, rest @ ..] => match (command.as_str(), rest) {
+                ("list", []) => Request::List,
                 ("find", [query]) => Request::Find {
                     query: query.clone(),
                 },
@@ -46,7 +47,7 @@ impl CrateAdapter for Contacts {
                     }
                 }
                 ("delete", [uid]) => Request::Delete { uid: uid.clone() },
-                ("find" | "add" | "change" | "delete", _) => {
+                ("list" | "find" | "add" | "change" | "delete", _) => {
                     return Err(format!("wrong number of arguments for {command}"));
                 }
                 _ => return Err(format!("unknown command {command:?}")),
@@ -104,6 +105,11 @@ mod tests {
 
     #[test]
     fn parses_each_command() {
+        assert_eq!(parse(&["list"]).unwrap(), json(Request::List));
+        assert_eq!(
+            parse(&["find", ""]).unwrap(),
+            json(Request::Find { query: "".into() })
+        );
         assert_eq!(
             parse(&["find", "ann"]).unwrap(),
             json(Request::Find {
@@ -148,6 +154,7 @@ mod tests {
     fn bad_args_are_messages() {
         assert!(parse(&[]).is_err());
         assert!(parse(&["bogus"]).is_err());
+        assert!(parse(&["list", "extra"]).is_err());
         assert!(parse(&["find"]).is_err());
         assert!(parse(&["find", "a", "b"]).is_err());
         assert!(parse(&["add"]).is_err());

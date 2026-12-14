@@ -3,12 +3,16 @@ description = "contact cards → names, emails, phone numbers"
 
 uses = []
 
-takes = ["person to find", "contact to add or change", "contact to delete"]
+takes = ["list", "person to find", "contact to add or change", "contact to delete"]
 gives = ["contacts found", "added contact", "changed contact", "deleted contact UID", "card problems"]
 
 output = "one"
 
 listener = false
+
+[[commands]]
+name = "list"
+help = "List all contacts: list"
 
 [[commands]]
 name = "find"

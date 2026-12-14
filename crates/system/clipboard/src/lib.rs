@@ -18,6 +18,18 @@ pub enum Content {
     Image { media_type: String, bytes: Vec<u8> },
 }
 
+impl Content {
+    /// Detect and validate an image, preserving its original encoded bytes.
+    pub fn image_from_bytes(bytes: Vec<u8>) -> Result<Self, Error> {
+        let format = image::guess_format(&bytes).map_err(Error::UnsupportedImageFile)?;
+        image::load_from_memory_with_format(&bytes, format).map_err(Error::UnsupportedImageFile)?;
+        Ok(Self::Image {
+            media_type: format.to_mime_type().into(),
+            bytes,
+        })
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Read,
@@ -34,6 +46,7 @@ pub enum Response {
 pub enum Error {
     InvalidSetting { name: &'static str, value: String },
     InvalidImage,
+    UnsupportedImageFile(image::ImageError),
     UnsupportedContent,
     InvalidText(std::string::FromUtf8Error),
     ToolFailed { tool: String, status: ExitStatus },
@@ -48,6 +61,7 @@ impl fmt::Display for Error {
         match self {
             Self::InvalidSetting { name, value } => write!(f, "invalid setting {name} = {value:?}"),
             Self::InvalidImage => f.write_str("image needs a valid image media type and data"),
+            Self::UnsupportedImageFile(error) => write!(f, "not a supported image: {error}"),
             Self::UnsupportedContent => f.write_str("clipboard offers no supported text or image"),
             Self::InvalidText(error) => write!(f, "invalid UTF-8 from clipboard: {error}"),
             Self::ToolFailed { tool, status } => write!(f, "{tool} failed: {status}"),
@@ -63,6 +77,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::InvalidText(error) => Some(error),
+            Self::UnsupportedImageFile(error) => Some(error),
             Self::Io(error) => Some(error),
             _ => None,
         }

@@ -1050,6 +1050,7 @@ name = "clipboard"
 version = "0.1.0"
 dependencies = [
  "au-core",
+ "image",
  "serde",
 ]
 
@@ -2428,6 +2429,7 @@ version = "0.1.0"
 dependencies = [
  "au-core",
  "gix",
+ "jiff",
  "serde",
 ]
 

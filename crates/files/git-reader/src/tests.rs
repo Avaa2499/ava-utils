@@ -214,22 +214,60 @@ fn summary_counts_changed_paths_by_utc_day_and_file() {
         0,
     );
     fixture.commit("HEAD", fixture.tree(&[("b", "one")]), &[second], 60);
-    let response = run(
-        Request::Summary {
-            repo: fixture.path(),
-            since: Some(-1000),
-            until: Some(0),
-        },
+    let summary = history::summary(
+        &fixture.repo,
+        history::TimeRange::new(Some(-1000), Some(0)).unwrap(),
+        &jiff::tz::TimeZone::UTC,
         &mut fixture.ctx,
+        &mut Vec::new(),
     )
     .unwrap();
     assert_eq!(
-        response.result,
-        ResultData::Summary(Summary {
+        summary,
+        Summary {
             total: 3,
             by_day: BTreeMap::from([(-86_400_000, 1), (0, 2)]),
             by_file: BTreeMap::from([(b"a".to_vec(), 2), (b"b".to_vec(), 1)]),
-        })
+        }
+    );
+}
+
+#[test]
+fn summary_uses_local_day_boundaries_across_clock_changes() {
+    let mut fixture = Fixture::new();
+    let stamp = |time: &str| time.parse::<jiff::Timestamp>().unwrap();
+    let mut parent = None;
+    for time in [
+        "2026-03-29T00:59:59Z",
+        "2026-03-29T22:59:59Z",
+        "2026-03-29T23:00:00Z",
+        "2026-10-25T00:30:00Z",
+        "2026-10-25T01:30:00Z",
+        "2026-10-25T23:59:59Z",
+        "2026-10-26T00:00:00Z",
+    ] {
+        let tree = fixture.tree(&[("a", time)]);
+        parent = Some(fixture.commit("HEAD", tree, parent.as_slice(), stamp(time).as_second()));
+    }
+    let mut warnings = Vec::new();
+    let summary = history::summary(
+        &fixture.repo,
+        history::TimeRange::new(None, None).unwrap(),
+        &jiff::tz::TimeZone::get("Europe/London").unwrap(),
+        &mut fixture.ctx,
+        &mut warnings,
+    )
+    .unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(summary.total, 7);
+    assert_eq!(
+        summary.by_day,
+        BTreeMap::from([
+            (stamp("2026-03-29T00:00:00Z").as_millisecond(), 2),
+            (stamp("2026-03-29T23:00:00Z").as_millisecond(), 1),
+            (stamp("2026-10-24T23:00:00Z").as_millisecond(), 3),
+            (stamp("2026-10-26T00:00:00Z").as_millisecond(), 1),
+        ])
     );
 }
 

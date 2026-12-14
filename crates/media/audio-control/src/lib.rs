@@ -17,6 +17,7 @@ pub enum Request {
     State,
     Volume { percent: u8 },
     Mute { muted: bool },
+    MicMute { muted: bool },
     Output { device: String },
     Input { device: String },
 }
@@ -48,6 +49,7 @@ pub enum Response {
     State(State),
     Volume { percent: u8 },
     Mute { muted: bool },
+    MicMute { muted: bool },
     Output(Device),
     Input(Device),
 }
@@ -55,7 +57,7 @@ pub enum Response {
 #[derive(Debug)]
 pub enum Error {
     InvalidSetting { name: &'static str, value: String },
-    InvalidVolume(u8),
+    InvalidVolume { percent: u8, max: u8 },
     NoDevice(String),
     AmbiguousDevice { query: String, matches: Vec<String> },
     ToolMissing { tool: String, error: io::Error },
@@ -70,8 +72,8 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidSetting { name, value } => write!(f, "invalid setting {name} = {value:?}"),
-            Self::InvalidVolume(percent) => {
-                write!(f, "volume must be from 0 to 100 percent, not {percent}")
+            Self::InvalidVolume { percent, max } => {
+                write!(f, "volume must be from 0 to {max} percent, not {percent}")
             }
             Self::NoDevice(query) => write!(f, "no audio device matches {query:?}"),
             Self::AmbiguousDevice { query, matches } => {
@@ -121,10 +123,16 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         })?;
     let tools = pipewire::Tools::from_settings(ctx)?;
     let jobs = jobs::Jobs::open(ctx, retention)?;
-    if let Request::Volume { percent } = request
-        && percent > 100
-    {
-        return Err(Error::InvalidVolume(percent));
+    if let Request::Volume { percent } = request {
+        let name = "allow_volume_boost";
+        let value = setting(ctx, name, "false");
+        let boost = value
+            .parse::<bool>()
+            .map_err(|_| Error::InvalidSetting { name, value })?;
+        let max = if boost { 150 } else { 100 };
+        if percent > max {
+            return Err(Error::InvalidVolume { percent, max });
+        }
     }
     if request == Request::State {
         drop(jobs);
@@ -142,8 +150,12 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
             Response::Volume { percent }
         }
         Request::Mute { muted } => {
-            tools.set_mute(muted, ctx)?;
+            tools.set_mute("@DEFAULT_AUDIO_SINK@", muted, ctx)?;
             Response::Mute { muted }
+        }
+        Request::MicMute { muted } => {
+            tools.set_mute("@DEFAULT_AUDIO_SOURCE@", muted, ctx)?;
+            Response::MicMute { muted }
         }
         Request::Output { device } => Response::Output(tools.switch(true, &device, ctx)?),
         Request::Input { device } => Response::Input(tools.switch(false, &device, ctx)?),

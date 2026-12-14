@@ -119,7 +119,7 @@ pub enum ChangeKind {
 pub struct Summary {
     /// Each changed path counts once per commit. Merge commits use their first parent.
     pub total: u64,
-    /// Keys are UTC day start times in Unix milliseconds.
+    /// Keys are local day start times in Unix milliseconds.
     pub by_day: BTreeMap<i64, u64>,
     pub by_file: BTreeMap<Vec<u8>, u64>,
 }
@@ -215,6 +215,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         Request::Summary { since, until, .. } => ResultData::Summary(history::summary(
             &repo,
             history::TimeRange::new(since, until)?,
+            &jiff::tz::TimeZone::system(),
             ctx,
             &mut warnings,
         )?),

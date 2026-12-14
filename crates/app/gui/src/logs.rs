@@ -11,7 +11,7 @@ const TAIL: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
-    /// `2026-12-03 09:41:07`
+    /// `2026-12-03 09:41:07.123` (older lines stop at seconds)
     pub time: String,
     /// info, yellow, orange or red
     pub level: String,
@@ -26,7 +26,12 @@ impl Line {
         let (clock, rest) = rest.split_once(' ')?;
         let (level, rest) = rest.split_once(' ')?;
         let (name, message) = rest.split_once(": ")?;
-        if date.len() != 10 || clock.len() != 8 {
+        let valid_clock = clock.len() == 8
+            || matches!(
+                clock.as_bytes().get(8..),
+                Some([b'.', b'0'..=b'9', b'0'..=b'9', b'0'..=b'9'])
+            );
+        if date.len() != 10 || !valid_clock {
             return None;
         }
         Some(Self {
@@ -140,14 +145,19 @@ mod tests {
         write(
             &install,
             "a",
-            "2026-12-03 09:00:01 info a: one\n2026-12-03 09:00:03 red a: three\n",
+            "2026-12-03 09:00:01 info a: one\n2026-12-03 09:00:01.230 red a: three\n",
         );
-        write(&install, "b", "2026-12-03 09:00:02 info b: two\nbroken\n");
+        write(
+            &install,
+            "b",
+            "2026-12-03 09:00:01.023 info b: two\nbroken\n",
+        );
         let names = ["a", "b", "missing"].map(String::from);
         let mut reader = Reader::default();
         let lines = reader.newest(&install, &names, 10);
         let messages: Vec<&str> = lines.iter().map(|l| l.message.as_str()).collect();
         assert_eq!(messages, ["one", "two", "three"]);
+        assert_eq!(lines[1].time, "2026-12-03 09:00:01.023");
         let newest = reader.newest(&install, &names, 2);
         assert_eq!(newest.len(), 2);
         assert_eq!(newest[1].message, "three");

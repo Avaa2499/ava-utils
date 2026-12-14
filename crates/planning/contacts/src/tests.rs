@@ -75,6 +75,35 @@ fn find_matches_names_emails_and_phone_digits() {
 }
 
 #[test]
+fn list_returns_all_contacts_like_empty_find() {
+    let dir = Scratch::new();
+    let mut ctx = TestCtx::new(&dir.0);
+    assert_eq!(
+        run(Request::List, &mut ctx).unwrap().outcome,
+        Outcome::Found(vec![])
+    );
+    run(add("zoë"), &mut ctx).unwrap();
+    let file = dir.0.join("contacts.vcf");
+    let source = format!("{}{}", fs::read_to_string(&file).unwrap(), EXISTING);
+    fs::write(&file, &source).unwrap();
+
+    // A list ignores the saved reply for the add, even with the same job ID.
+    let listed = run(Request::List, &mut ctx).unwrap();
+    assert_eq!(listed, find("", &mut ctx));
+    let Outcome::Found(cards) = listed.outcome else {
+        panic!("expected contacts");
+    };
+    assert_eq!(
+        cards
+            .iter()
+            .map(|card| card.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Ada", "zoë"]
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), source);
+}
+
+#[test]
 fn add_round_trips_and_replays_after_reopen() {
     let dir = Scratch::new();
     let mut ctx = TestCtx::new(&dir.0).with_job_id("../job/1");

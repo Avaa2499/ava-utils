@@ -1,5 +1,6 @@
 use super::*;
 use gix::{ObjectId, Repository, bstr::BStr, diff::tree, objs::TreeRefIter};
+use jiff::{Timestamp, tz::TimeZone};
 
 pub(super) struct TimeRange {
     since: Option<i64>,
@@ -125,10 +126,10 @@ pub(super) fn commits(
 pub(super) fn summary(
     repo: &Repository,
     range: TimeRange,
+    zone: &TimeZone,
     ctx: &mut dyn Ctx<Response>,
     warnings: &mut Vec<String>,
 ) -> Result<Summary, Error> {
-    const DAY_MS: i64 = 86_400_000;
     let mut summary = Summary::default();
     visit(
         repo,
@@ -137,7 +138,9 @@ pub(super) fn summary(
         ctx,
         warnings,
         |commit, ms, ctx, warnings| {
-            let Some(day) = ms.checked_sub(ms.rem_euclid(DAY_MS)) else {
+            let Ok(day) = Timestamp::from_millisecond(ms)
+                .and_then(|stamp| stamp.to_zoned_datetime(zone.clone()).start_of_day())
+            else {
                 warn(
                     ctx,
                     warnings,
@@ -145,6 +148,7 @@ pub(super) fn summary(
                 );
                 return;
             };
+            let day = day.timestamp().as_millisecond();
             if let Some(files) = read_files(repo, commit.id, ctx, warnings) {
                 for file in files {
                     summary.total += 1;
