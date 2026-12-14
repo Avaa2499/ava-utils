@@ -5,11 +5,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+mod common;
 
 #[path = "../../../system/bluetooth/src/fake_bluez.rs"]
 mod fake_bluez;
@@ -22,7 +24,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_ava-utils");
 /// can hold a script's write handle when it is executed (Linux ETXTBSY).
 static SCRIPT_ACCESS: Mutex<()> = Mutex::new(());
 
-/// A fresh install folder; on drop the crate process is killed by its `run/pid`.
+/// A fresh install folder with its own crate process.
 struct Home {
     dir: PathBuf,
     krate: &'static str,
@@ -30,16 +32,12 @@ struct Home {
 
 impl Home {
     fn new(krate: &'static str, config: &str) -> Self {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "au-wired-{krate}-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("config.toml"), config).unwrap();
-        Home { dir, krate }
+        let home = Home {
+            dir: common::fresh_home(&format!("au-wired-{krate}")),
+            krate,
+        };
+        fs::write(home.dir.join("config.toml"), config).unwrap();
+        home
     }
 
     /// Run the command and return the reply JSON.
@@ -57,8 +55,9 @@ impl Home {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
+        let written = child.stdin.take().unwrap().write_all(input);
         let output = child.wait_with_output().unwrap();
+        written.unwrap();
         let out = String::from_utf8_lossy(&output.stdout).into_owned();
         let err = String::from_utf8_lossy(&output.stderr).into_owned();
         assert!(output.status.success(), "{out} {err}");
@@ -155,6 +154,17 @@ impl Stream {
     }
 }
 
+impl Drop for Stream {
+    fn drop(&mut self) {
+        // Stop the visitor before Home can scan for servers. It could otherwise restart one.
+        if let Err(error) = self.child.kill().and_then(|()| self.child.wait())
+            && !self.child.try_wait().is_ok_and(|status| status.is_some())
+        {
+            eprintln!("stop streaming visitor {}: {error}", self.child.id());
+        }
+    }
+}
+
 /// Write an executable fake tool script.
 fn write_script(path: &std::path::Path, body: &str) {
     use std::os::unix::fs::PermissionsExt;
@@ -165,11 +175,7 @@ fn write_script(path: &std::path::Path, body: &str) {
 
 impl Drop for Home {
     fn drop(&mut self) {
-        let pid = fs::read_to_string(self.dir.join(self.krate).join("run/pid"));
-        if let Ok(pid) = pid {
-            let _ = Command::new("kill").args(["-9", pid.trim()]).status();
-        }
-        let _ = fs::remove_dir_all(&self.dir);
+        common::clean_home(&self.dir, self.krate);
     }
 }
 

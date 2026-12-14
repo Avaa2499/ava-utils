@@ -4,7 +4,8 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+
+mod common;
 
 const BIN: &str = env!("CARGO_BIN_EXE_ava-utils");
 
@@ -12,15 +13,7 @@ struct Home(PathBuf);
 
 impl Home {
     fn new() -> Self {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "au-crash-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Home(dir)
+        Home(common::fresh_home("au-crash"))
     }
 
     fn run(&self, args: &[&str]) -> Output {
@@ -42,14 +35,7 @@ impl Home {
 
 impl Drop for Home {
     fn drop(&mut self) {
-        let pid = self.file("run/pid");
-        if !pid.trim().is_empty() {
-            let _ = Command::new("kill")
-                .args(["-9", pid.trim()])
-                .stderr(Stdio::null())
-                .status();
-        }
-        let _ = fs::remove_dir_all(&self.0);
+        common::clean_home(&self.0, "__crashtest");
     }
 }
 

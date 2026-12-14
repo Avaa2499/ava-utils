@@ -8,6 +8,8 @@ use std::process::Child;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use crate::serve::answers_hello;
+
 /// The longest socket path a Unix socket takes (108 bytes with the closing NUL).
 const MAX_SOCKET_PATH: usize = 107;
 
@@ -348,7 +350,7 @@ fn crash_note_text(paths: &CratePaths, now: u64) -> String {
 /// A visitor's connection to `name` dropped while it waited for a reply. Get the crate
 /// running again, or say why not.
 ///
-/// 1. Alive lock held: if the socket answers the crate is fine, return. Otherwise (the lock
+/// 1. Alive lock held: if the crate answers hello, return. Otherwise (the lock
 ///    may be freed late) wait the next backoff step and look again, at most 4 times.
 /// 2. Alive lock free: take the restart lock (if taken, someone else is restarting: wait for
 ///    the socket). Under the lock, add the crash to `run/crashes` (only the last 10 minutes are
@@ -372,8 +374,12 @@ fn recover_with(
     fs::create_dir_all(&paths.run_dir).map_err(|e| format!("create run folder: {e}"))?;
     let mut waited = 0;
     while alive_held(paths)? {
-        if UnixStream::connect(&paths.socket).is_ok() {
+        let probed_at = Instant::now();
+        if answers_hello(paths, POLL) {
             return Ok(());
+        }
+        if !alive_held(paths)? {
+            break;
         }
         if waited == 4 {
             return Err(format!(
@@ -381,7 +387,7 @@ fn recover_with(
             ));
         }
         waited += 1;
-        sleep(backoff(waited));
+        sleep(backoff(waited).saturating_sub(probed_at.elapsed()));
     }
 
     let restart = open_lock_file(&paths.restart_lock).map_err(|e| format!("restart lock: {e}"))?;
@@ -556,6 +562,28 @@ mod tests {
         assert!(reached.get() && error.contains("stop here"), "{error}");
         assert_eq!(read_crashes(&paths.crashes_file, now_ms()).len(), 4);
         let error = recover_with(&paths, "notes", &no_spawn, &fast).unwrap_err();
+        assert_eq!(
+            error,
+            "red: notes crashed 5 times in 10 minutes, not restarted"
+        );
+        assert_eq!(read_crashes(&paths.crashes_file, now_ms()).len(), 5);
+    }
+
+    #[test]
+    fn a_listener_without_a_hello_reply_does_not_hide_the_fifth_crash() {
+        let dir = scratch("dying");
+        let paths = CratePaths::new(&dir, "notes").unwrap();
+        let alive = take_alive_lock(&paths).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(&paths.socket).unwrap();
+        write_crashes(&paths.crashes_file, &[now_ms(); 4]).unwrap();
+        // The kernel accepts the probe, but no crate will answer it. Finish the simulated
+        // shutdown when recovery first waits for the alive lock to be released.
+        let dying = std::cell::RefCell::new(Some((listener, alive)));
+        let backoff = |_| {
+            drop(dying.borrow_mut().take());
+            Duration::ZERO
+        };
+        let error = recover_with(&paths, "notes", &no_spawn, &backoff).unwrap_err();
         assert_eq!(
             error,
             "red: notes crashed 5 times in 10 minutes, not restarted"

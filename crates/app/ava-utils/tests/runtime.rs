@@ -3,18 +3,16 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+mod common;
+
 const BIN: &str = env!("CARGO_BIN_EXE_ava-utils");
 
-/// A fresh install folder. On drop the crate process is killed by the pid in `run/pid`
-/// and the folder is removed.
+/// A fresh install folder with its own notes process.
 struct Home(PathBuf);
 
 impl Home {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("au-it-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Home(dir)
+        Home(common::fresh_home(&format!("au-it-{name}")))
     }
 
     fn pid_file(&self) -> PathBuf {
@@ -40,22 +38,16 @@ impl Home {
 
     fn run(&self, answer: &str, args: &[&str]) -> Output {
         let mut child = self.command(args).spawn().unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(answer.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
+        let written = child.stdin.take().unwrap().write_all(answer.as_bytes());
+        let output = child.wait_with_output().unwrap();
+        written.unwrap();
+        output
     }
 }
 
 impl Drop for Home {
     fn drop(&mut self) {
-        if let Some(pid) = self.pid() {
-            let _ = Command::new("kill").args(["-9", &pid]).status();
-        }
-        let _ = fs::remove_dir_all(&self.0);
+        common::clean_home(&self.0, "notes");
     }
 }
 
@@ -163,8 +155,12 @@ fn two_visitors_at_once_start_one_crate() {
             (title, child)
         })
         .collect();
-    for (title, child) in children {
-        let output = child.wait_with_output().unwrap();
+    let outputs: Vec<_> = children
+        .into_iter()
+        .map(|(title, child)| (title, child.wait_with_output()))
+        .collect();
+    for (title, output) in outputs {
+        let output = output.unwrap();
         assert!(
             output.status.success(),
             "{title}: {} {}",

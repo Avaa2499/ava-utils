@@ -336,6 +336,20 @@ fn paths_limits(paths: &CratePaths) -> Limits {
         .map_or_else(Limits::default, Limits::load)
 }
 
+/// A dying crate's listener can still accept a connection in the kernel after an existing
+/// connection closes. Only a reply to hello shows that the crate can still serve a visitor.
+pub(crate) fn answers_hello(paths: &CratePaths, timeout: Duration) -> bool {
+    let Ok(mut stream) = UnixStream::connect(&paths.socket) else {
+        return false;
+    };
+    let wire = wire_limit(paths_limits(paths).size_limit);
+    stream.set_read_timeout(Some(timeout)).is_ok()
+        && stream.set_write_timeout(Some(timeout)).is_ok()
+        && Frame::hello("au").write_to(&mut stream, wire).is_ok()
+        && Frame::read_from(&mut stream, wire)
+            .is_ok_and(|reply| matches!(reply.kind, Kind::Hello | Kind::Goodbye))
+}
+
 /// [`send_job`] with an explicit build id (for tests of the build-id check).
 pub fn send_job_as_build(
     socket: &Path,
