@@ -509,8 +509,8 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     crate's clothes. 37 folders today. The Codex scripts (`run-codex.sh`, `prep-codex.sh` in
     `.claude/agents-kit/`) look for a crate's spec in `crates/*/<name>/`, so update them in the
     same change.
-24. **Answer the two remaining [open questions](openquestions.md).** Move each answer into its
-    doc and remove the resolved entry.
+24. **Answer the last [open question](openquestions.md).** Move the answer into its doc and
+    remove the entry.
 25. **Defer (explicitly, in roadmap.md):** flows, MCP server,_device pairing, GUI polish
     beyond current state, `au log`, tab completion. Write down "not now" so they stop
     re-growing in your head.
