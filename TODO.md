@@ -227,6 +227,7 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     own saved job and finishes it without repeating any work it already did. If the crate
     crashed before it saved the job, the sender is told that the job did not run.
     Do this with items 31, 32, 33 and 62.
+    Proposed plan, waiting for Ava: [never-sent-twice-plan.md](docs/never-sent-twice-plan.md).
 
 ## P0b — Medium and low bugs (from the 2026-12-09 reviews)
 
