@@ -20,13 +20,13 @@ help = "Send files to the trash: trash <file>..."
 
 [[commands]]
 name = "delete"
-help = "Permanently delete selected trash files after user approval: delete --confirm <file>..."
+help = "Permanently delete entries in the trash files/ folder and their matching info files after user approval: delete --confirm <trash-file>..."
 permanent = true
 
 [[settings]]
 name = "trash_folder"
 default = "auto"
-help = "Home trash root (auto uses XDG_DATA_HOME or HOME), or an absolute path to a trash root with files and info folders"
+help = "Absolute trash root, or auto: XDG_DATA_HOME/Trash, HOME/.local/share/Trash, then the crate data folder’s trash/ folder"
 
 [[settings]]
 name = "job_memory_days"

@@ -75,6 +75,7 @@ pub enum Error {
     EmptyFiles,
     ConfirmationRequired,
     JobMismatch,
+    AllSkipped(Vec<Skipped>),
     Record(serde_json::Error),
     Io(io::Error),
 }
@@ -86,6 +87,13 @@ impl fmt::Display for Error {
             Self::EmptyFiles => f.write_str("select at least one file"),
             Self::ConfirmationRequired => f.write_str("permanent deletion requires user approval"),
             Self::JobMismatch => f.write_str("job ID already belongs to a different request"),
+            Self::AllSkipped(skipped) => {
+                f.write_str("all files were skipped")?;
+                for item in skipped {
+                    write!(f, "\nSkipped {}: {}", item.path.display(), item.reason)?;
+                }
+                Ok(())
+            }
             Self::Record(error) => write!(f, "file-mover record: {error}"),
             Self::Io(error) => error.fmt(f),
         }

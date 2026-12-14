@@ -14,6 +14,17 @@ struct Job {
     done: bool,
 }
 
+impl Job {
+    fn into_result(self) -> Result<Response, Error> {
+        if self.response.operations.is_empty()
+            && self.response.skipped.len() == self.request.paths().len()
+        {
+            return Err(Error::AllSkipped(self.response.skipped));
+        }
+        Ok(self.response)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Plan {
     operation: Operation,
@@ -42,7 +53,7 @@ pub(super) fn run(
     let path = jobs.join(key.as_str());
     let mut job = match load(&path)? {
         Some(job) if job.request != request => return Err(Error::JobMismatch),
-        Some(job) if job.done => return Ok(job.response),
+        Some(job) if job.done => return job.into_result(),
         Some(job) => job,
         None => Job {
             request,
@@ -155,7 +166,7 @@ pub(super) fn run(
     atomic_write(&job.record, &serde_json::to_vec(&job.response)?)?;
     job.done = true;
     save(&path, &job)?;
-    Ok(job.response)
+    job.into_result()
 }
 
 fn skip(

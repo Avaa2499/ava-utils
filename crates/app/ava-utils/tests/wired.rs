@@ -1173,6 +1173,47 @@ fn file_mover_trashes_a_file() {
 }
 
 #[test]
+fn file_mover_reports_all_skips_as_a_terminal_failure() {
+    let home = Home::new("file-mover", "");
+    let input = home.dir.join("input.txt");
+    let missing = home.dir.join("missing.txt");
+    fs::write(&input, b"selected file").unwrap();
+    let args = [
+        "file-mover",
+        "copy",
+        home.dir.to_str().unwrap(),
+        input.to_str().unwrap(),
+        missing.to_str().unwrap(),
+    ];
+    let output = Command::new(BIN)
+        .args(args)
+        .env("AU_HOME", &home.dir)
+        .output()
+        .unwrap();
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{error}");
+    assert!(output.stdout.is_empty());
+    assert!(
+        error.contains("file-mover: all files were skipped"),
+        "{error}"
+    );
+    assert!(
+        error.contains(&format!(
+            "Skipped {}: destination already exists",
+            input.display()
+        )),
+        "{error}"
+    );
+    assert!(
+        error.contains(&format!(
+            "Skipped {}: No such file or directory",
+            missing.display()
+        )),
+        "{error}"
+    );
+}
+
+#[test]
 fn bulk_renamer_previews_applies_and_undoes_a_local_rename() {
     let home = Home::new("bulk-renamer", "[bulk-renamer]\njob_memory_days = 1\n");
     let old = home.dir.join("old.txt");

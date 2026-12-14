@@ -12,11 +12,11 @@ listener = false
 
 [[commands]]
 name = "between"
-help = "Events overlapping a time range, sorted by start: between <from-ms> <to-ms>"
+help = "Events overlapping a time range, sorted by start: between <from> <to>. Use Unix milliseconds or RFC 3339. The end must be after the start."
 
 [[commands]]
 name = "add"
-help = "Add an event at whole-second precision: add <title> <start-ms> [<end-ms>] [--place <place>]"
+help = "Add an event: add <title> <start> [<end>] [--place <place>]. Use whole-second Unix milliseconds or RFC 3339 times. With no end, the event has zero length."
 
 [[settings]]
 name = "file"

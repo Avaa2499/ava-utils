@@ -223,11 +223,14 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     lets the crate run again.
 71. **Refuse repeats of completed jobs.** Report "already done".
 88. **Recover saved jobs after a crash.** Never send the same job twice, even after a crash.
-    The crate saves the job before it starts work. After a restart, the crate reads its
-    own saved job and finishes it without repeating any work it already did. If the crate
-    crashed before it saved the job, the sender is told that the job did not run.
+    The crate saves the job before it starts work. After a restart, only work that changes
+    nothing visible may start again from the beginning. Keep proven checkpoints. Report
+    unprovable outside actions as `outcome unknown`. If the crate crashed before it saved the
+    job, tell the sender the job did not run once absence is confirmed.
+    Keep the ID, request hash and outcome for the life of the crate's data. Expire large
+    replies after `job_memory_days`.
     Do this with items 31, 32, 33 and 62.
-    Proposed plan, waiting for Ava: [never-sent-twice-plan.md](docs/never-sent-twice-plan.md).
+    Ava approved the [plan](docs/never-sent-twice-plan.md) on 2026-12-14. Implementation pending.
 
 ## P0b — Medium and low bugs (from the 2026-12-09 reviews)
 
@@ -430,8 +433,8 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     - [README.md:12](README.md#L12): the quick start runs from `target/release`, where data sits
       next to the program and `cargo clean` deletes it. Add one line: for trying only.
 64. **Crate READMEs and manifests that don't match the code** (do with the README rewrite).
-    - [file-mover/README.md:11](crates/files/file-mover/README.md#L11) says records let anything be
-      undone; there is no undo, and delete is permanent.
+    - Done 2026-12-14. Removed the undo promise and documented permanent deletion in the
+      [file-mover README](crates/files/file-mover/README.md).
     - [encrypter/README.md:9](crates/files/encrypter/README.md#L9) offers keyring keys; only typed
       passphrases exist ([encrypter_adapter.rs:59](crates/app/ava-utils/src/encrypter_adapter.rs#L59)).
     - [usb-watcher/README.md:8](crates/system/usb-watcher/README.md#L8) names udisks; the code

@@ -69,6 +69,7 @@ Each section ends with what is built today. Everything else in it is the plan.
 ## Messages
 
 - Today messages carry JSON. A job is `{job_id, request}`. A reply is `{"ok": ...}` or `{"error": "..."}`.
+- For notes, contacts, calendar, todo-list and file-mover, terminal exit code `0` means a JSON reply on stdout. Check it for empty lists, data problems or skipped files. Exit code `2` means bad arguments or an unknown crate. Exit code `1` means a crate or runtime error, or no approval. An all-skipped file-mover job reports each path and reason as a crate error.
 - Planned: binary messages by default, with a setting to turn them off. Fall back to JSON if binary fails or cannot be loaded. The binary format is open.
 - Each message starts with its length (4 bytes), then its kind: hello, data, received, still working, done or goodbye.
 - The sender numbers each data message. Each reply carries the number of the message it is for.
@@ -87,6 +88,8 @@ Each section ends with what is built today. Everything else in it is the plan.
 - Neither setting can go above 4 GiB, the most the 4-byte length allows.
 
 **Built today:** JSON, message framing, chunking and result files. After a crash and restart, the visitor sends the job again with the same ID. Crates that remember completed IDs can return the saved reply. **Not built yet:** binary messages, recovery from the crate's saved job without a resend, refusal of completed job repeats and the disk-full check. Leftover temp files: the helper library deletes its own that are over an hour old on start; resuming or keeping one is up to each crate. Job IDs are remembered by each crate that changes something, in its own code.
+
+Each CLI invocation makes a fresh job ID. The CLI has no option to supply one. [`job_memory_days`](configuration.md#crate-settings) sets how long notes, contacts, calendar, todo-list and file-mover keep completed write replies. File-mover checks that a repeated ID has the same request. It currently saves a stopped reply as completed. See [TODO items 32 and 33](../TODO.md).
 
 ## Upgrades
 

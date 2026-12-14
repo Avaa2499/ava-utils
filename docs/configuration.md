@@ -61,6 +61,8 @@ favourites = ["notes", "downloader"]
 
 Each crate lists its settings, with defaults and help text, in the `[[settings]]` entries of its own `manifest.toml`. Set them in that crate's section of `config.toml`.
 
+Notes, contacts, calendar, todo-list and file-mover set `job_memory_days` to 7 by default. Later commands prune expired completed write replies from the crate's `jobs/` folder. A retry with the same ID can reuse a saved reply while that reply is kept. This setting expires replies only. User data stays.
+
 In `[audio-control]`, `allow_volume_boost` defaults to `false`. Set it to `true` to raise the output volume limit from 100% to 150%.
 
 A [web-searcher provider](../crates/network/web-searcher/README.md) setting is planned.

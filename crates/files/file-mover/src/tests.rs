@@ -79,9 +79,20 @@ fn move_keeps_original_on_collision_and_reports_missing_files() {
     let target = scratch.destination.join("file");
     fs::write(&target, b"existing").unwrap();
     let missing = source.with_file_name("missing");
-    let request = scratch.move_files(vec![missing, source.clone()]);
-    let reply = run(request, &mut scratch.ctx).unwrap();
-    assert_eq!(reply.skipped.len(), 2);
+    let request = || Request::Move {
+        files: vec![missing.clone(), source.clone()],
+        destination: scratch.destination.clone(),
+        conflict: Conflict::Skip,
+    };
+    let error = run(request(), &mut scratch.ctx).unwrap_err();
+    let Error::AllSkipped(skipped) = &error else {
+        panic!("expected all files skipped, got {error}");
+    };
+    assert_eq!(skipped.len(), 2);
+    assert_eq!(skipped[0].path, missing);
+    assert!(skipped[0].reason.contains("No such file or directory"));
+    assert_eq!(skipped[1].path, source);
+    assert_eq!(skipped[1].reason, "destination already exists");
     assert!(
         scratch
             .ctx
@@ -91,6 +102,17 @@ fn move_keeps_original_on_collision_and_reports_missing_files() {
     );
     assert_eq!(fs::read(&target).unwrap(), b"existing");
     assert_eq!(fs::read(&source).unwrap(), b"original");
+
+    // The same ID still returns the original error after both skips are resolved.
+    fs::write(&missing, b"new").unwrap();
+    fs::remove_file(&target).unwrap();
+    assert_eq!(
+        run(request(), &mut scratch.ctx).unwrap_err().to_string(),
+        error.to_string()
+    );
+    assert_eq!(fs::read(missing).unwrap(), b"new");
+    assert!(!target.exists());
+    fs::write(&target, b"existing").unwrap();
 
     scratch.ctx.job_id = "move-new".into();
     let request = || Request::Move {
@@ -151,10 +173,12 @@ fn permanent_delete_requires_confirmation_and_trash() {
         run(request(false), &mut scratch.ctx),
         Err(Error::ConfirmationRequired)
     ));
-    assert_eq!(
-        run(request(true), &mut scratch.ctx).unwrap().skipped.len(),
-        1
-    );
+    assert!(matches!(
+        run(request(true), &mut scratch.ctx),
+        Err(Error::AllSkipped(skipped)) if skipped.len() == 1
+            && skipped[0].path == source
+            && skipped[0].reason.contains("requires a file in the configured trash")
+    ));
     assert!(source.exists());
 
     scratch.ctx.job_id = "trash".into();
@@ -281,12 +305,36 @@ fn reports_io_errors_and_refuses_links_and_directories() {
     let link = scratch.root.path().join("link");
     std::os::unix::fs::symlink(&source, &link).unwrap();
     let request = scratch.move_files(vec![link, scratch.destination.clone()]);
-    assert_eq!(run(request, &mut scratch.ctx).unwrap().skipped.len(), 2);
+    assert!(matches!(
+        run(request, &mut scratch.ctx),
+        Err(Error::AllSkipped(skipped)) if skipped.len() == 2
+    ));
     let jobs = scratch.ctx.data_dir.join("jobs");
     fs::remove_dir_all(&jobs).unwrap();
     fs::write(jobs, b"occupied").unwrap();
     let request = scratch.move_files(vec![source]);
     assert!(matches!(run(request, &mut scratch.ctx), Err(Error::Io(_))));
+}
+
+#[test]
+fn trash_fails_when_every_file_is_skipped_and_succeeds_with_a_partial_result() {
+    let mut scratch = Scratch::new();
+    let source = scratch.file("file", b"original");
+    let missing = source.with_file_name("missing");
+    let request = |files| Request::Trash { files };
+    assert!(matches!(
+        run(request(vec![missing.clone()]), &mut scratch.ctx),
+        Err(Error::AllSkipped(skipped)) if skipped.len() == 1 && skipped[0].path == missing
+    ));
+
+    scratch.ctx.job_id = "trash-mixed".into();
+    let mixed = || request(vec![missing.clone(), source.clone()]);
+    let reply = run(mixed(), &mut scratch.ctx).unwrap();
+    assert_eq!(reply.operations.len(), 1);
+    assert_eq!(reply.operations[0].action, Action::Trash);
+    assert_eq!(reply.skipped.len(), 1);
+    assert_eq!(reply.skipped[0].path, missing);
+    assert_eq!(run(mixed(), &mut scratch.ctx).unwrap(), reply);
 }
 
 #[test]

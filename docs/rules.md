@@ -45,6 +45,8 @@ A circle without a declared feedback arrow is refused. The tier check already ex
 
 - A crate can never pretend to be another crate. Every crate is Ava's own code in one program file, so the name a crate gives in hello is trusted; there is no extra identity check.
 - Today the terminal and GUI ask for Ava's yes only for `file-mover delete`, `notes delete`, `contacts delete` and `playback-log delete`. The visitor sends these jobs only after a yes. All other commands run at once.
+- At the terminal prompt, enter `y` or `yes`. Case and surrounding whitespace are ignored. End of input declines. Notes and contacts can read a redirected answer. File-mover delete requires terminal input and refuses redirected input before prompting. The GUI gets the answer from its own prompt.
+- File-mover also checks the `confirmed` field of a delete request.
 - Planned flow approval covers every run. If a flow includes a permanent delete, the approval must show exactly what will be deleted and make sure the user is certain. Where a phone asks is open.
 - Planned power actions also require a yes that makes sure the user is certain. Approving a flow counts as the yes for each power action in it. Runs do not ask again. Each power action still shows the 10 second visible warning. See [power-control](../crates/system/power-control/README.md).
 - A program running as the same user can send jobs directly to a crate's socket, without a yes.
