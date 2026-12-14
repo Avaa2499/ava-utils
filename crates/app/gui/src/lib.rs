@@ -217,7 +217,7 @@ struct State {
     favs: HashSet<String>,
     command: String,
     run_error: String,
-    pending: Option<Vec<String>>,
+    pending: Option<(String, Vec<String>)>,
     job: Option<Job>,
     page: String,
     log_level: i32,
@@ -443,8 +443,8 @@ fn refresh(ui: &AppWindow, s: &State) {
     ui.set_sel_cmd(s.command.as_str().into());
     ui.set_run_error(s.run_error.as_str().into());
     ui.set_confirm_open(s.pending.is_some());
-    if let Some(line) = &s.pending {
-        ui.set_confirm_crate(s.selected.as_str().into());
+    if let Some((name, line)) = &s.pending {
+        ui.set_confirm_crate(name.as_str().into());
         ui.set_confirm_command(line.first().map_or("", String::as_str).into());
         ui.set_confirm_args(
             if line.len() > 1 {
@@ -605,6 +605,7 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
     on!(on_pick_cat, |s, key| {
         s.cat = key.to_string();
         s.page = "crates".into();
+        s.pending = None;
     });
     on!(on_pick_tab, |s, tab| {
         s.tab = tab;
@@ -617,6 +618,7 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
             s.selected = name.to_string();
             s.command.clear();
             s.run_error.clear();
+            s.pending = None;
         }
     });
     {
@@ -626,6 +628,7 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
             let mut s = state.borrow_mut();
             s.command = command.to_string();
             s.run_error.clear();
+            s.pending = None;
             if let Some(ui) = weak.upgrade() {
                 ui.set_args_text("".into());
                 refresh(&ui, &s);
@@ -648,7 +651,7 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
             match checked {
                 Ok(line) => {
                     s.run_error.clear();
-                    s.pending = Some(line);
+                    s.pending = Some((s.selected.clone(), line));
                 }
                 Err(error) => s.run_error = error,
             }
@@ -660,10 +663,10 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
         let state = state.clone();
         ui.on_confirm_no(move || {
             let mut s = state.borrow_mut();
-            if let Some(line) = s.pending.take() {
+            if let Some((name, line)) = s.pending.take() {
                 s.job = Some(Job {
-                    crate_name: s.selected.clone(),
-                    title: title(&s.selected, &line),
+                    title: title(&name, &line),
+                    crate_name: name,
                     started: Instant::now(),
                     not_sent: true,
                     end_shown: true,
@@ -681,10 +684,12 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
         let state = state.clone();
         ui.on_confirm_yes(move || {
             let mut s = state.borrow_mut();
-            let Some(line) = s.pending.take() else { return };
+            let Some((name, line)) = s.pending.take() else {
+                return;
+            };
             let job = Job {
-                crate_name: s.selected.clone(),
-                title: title(&s.selected, &line),
+                crate_name: name.clone(),
+                title: title(&name, &line),
                 started: Instant::now(),
                 not_sent: false,
                 end_shown: false,
@@ -692,7 +697,6 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
                 shared: Arc::default(),
             };
             let backend = s.backend.clone();
-            let name = s.selected.clone();
             let stop = job.stop.clone();
             let shared = job.shared.clone();
             let started = job.started;
@@ -728,6 +732,7 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
     });
     on!(on_pick_page, |s, page| {
         s.page = page.to_string();
+        s.pending = None;
         if s.page == "logs" {
             s.read_logs();
         }

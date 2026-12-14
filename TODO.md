@@ -111,11 +111,11 @@ don't expand.** No new crates until P0–P2 are done.
    lines are kept without limit and re-joined every 250 ms
    ([lib.rs:505](crates/app/gui/src/lib.rs#L505)); keep a ring buffer.
 10. **GUI: a panic in a job thread wedges the job and can take the window down.** The job
-    thread ([app/gui/src/lib.rs:699](crates/app/gui/src/lib.rs#L699)) sets the outcome only on
+    thread ([app/gui/src/lib.rs:703](crates/app/gui/src/lib.rs#L703)) sets the outcome only on
     return, and "running" means "no outcome yet" ([lib.rs:80](crates/app/gui/src/lib.rs#L80)), so
     after a panic the job shows as running forever and Run/Stop are useless. Every job-lock site
     uses `.expect("job lock")` ([lib.rs:497](crates/app/gui/src/lib.rs#L497),
-    [:702](crates/app/gui/src/lib.rs#L702), [:704](crates/app/gui/src/lib.rs#L704)), so a panic
+    [:706](crates/app/gui/src/lib.rs#L706), [:708](crates/app/gui/src/lib.rs#L708)), so a panic
     while holding it poisons the lock and the window panics too. The refresh also holds that lock
     while it sets the Slint properties ([lib.rs:497-532](crates/app/gui/src/lib.rs#L497)); copy the
     values out first. Catch the panic in the job thread, set the outcome from a drop guard, and
@@ -123,12 +123,8 @@ don't expand.** No new crates until P0–P2 are done.
 
 Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
 
-29. **GUI: the yes is not tied to the crate it was asked for.** The pending confirm stores only
-    the argument line ([app/gui/src/lib.rs:220](crates/app/gui/src/lib.rs#L220)); the label
-    ([:446](crates/app/gui/src/lib.rs#L446)) and the dispatch
-    ([:684](crates/app/gui/src/lib.rs#L684)) use the live selection, and changing crate, command or
-    page never clears it. Changing the selection while the dialog is open sends crate A's
-    approved line to crate B. Store (crate, line), clear it on any change, re-check at yes-time.
+29. **Done 2026-12-14.** GUI confirmation stores the crate and command line. Changing the
+    crate, picking a command or navigating away cancels it.
 30. **Lost updates on notes, contacts, calendar and todo data.** "Did the file change since I
     read it?" is decided from device + inode only
     ([planning/notes/src/jobs.rs:11](crates/planning/notes/src/jobs.rs#L11),
@@ -558,7 +554,7 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
 
 1. ~~P2 housekeeping first~~ Done 2026-12-05.
 2. P1 docs rewrite, step by step with Ava (started 2026-12-05).
-3. P0 items 1–2 and 29 (safety), then the rest of P0. Consider item 62 (shared helpers in
+3. P0 items 1–2 (safety), then the rest of P0. Consider item 62 (shared helpers in
    au-core) before 31–37: it fixes most of them in one pattern.
 4. P0b, medium items first.
 5. P3 decision meeting, then silence: back to building only what "Now" says.

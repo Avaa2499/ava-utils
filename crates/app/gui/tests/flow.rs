@@ -20,7 +20,7 @@ impl Platform for Offscreen {
 
 struct Fake {
     install: std::path::PathBuf,
-    sent: Mutex<Vec<Vec<String>>>,
+    sent: Mutex<Vec<(String, Vec<String>)>>,
 }
 
 impl gui::Backend for Fake {
@@ -49,12 +49,15 @@ impl gui::Backend for Fake {
 
     fn run(
         &self,
-        _name: &str,
+        name: &str,
         line: &[String],
         stop: &AtomicBool,
         on_line: &mut dyn FnMut(String),
     ) -> Result<String, String> {
-        self.sent.lock().unwrap().push(line.to_vec());
+        self.sent
+            .lock()
+            .unwrap()
+            .push((name.to_string(), line.to_vec()));
         if line[0] == "watch" {
             on_line("{\"result\": \"/tmp/a\"}".into());
             while !stop.load(Ordering::Relaxed) {
@@ -105,9 +108,45 @@ fn yes_flow_and_saved_choices() {
     assert!(!ui.get_confirm_open());
     assert!(ui.get_run_error().contains("title and a body"));
 
+    let open_confirm = || {
+        ui.set_args_text("shopping \"eggs, milk\"".into());
+        ui.invoke_run_clicked();
+        assert!(ui.get_confirm_open());
+    };
+    let assert_cancelled = |action: &str| {
+        assert!(
+            !ui.get_confirm_open(),
+            "{action} left the confirmation open"
+        );
+        ui.invoke_confirm_yes();
+        assert!(
+            !ui.get_job_shown(),
+            "{action} allowed a job after cancellation"
+        );
+        assert!(backend.sent.lock().unwrap().is_empty());
+    };
+
+    open_confirm();
+    ui.invoke_select("file-watcher".into());
+    assert_cancelled("switching crate");
+    ui.invoke_select("notes".into());
+    ui.invoke_pick_cmd("create".into());
+
+    open_confirm();
+    ui.invoke_pick_cmd("create".into());
+    assert_cancelled("picking a command");
+
+    open_confirm();
+    ui.invoke_pick_page("about".into());
+    assert_cancelled("picking a page");
+
+    open_confirm();
+    ui.invoke_pick_cat("all".into());
+    assert_cancelled("picking a category from another page");
+
     // No at the yes: nothing sent.
-    ui.set_args_text("shopping \"eggs, milk\"".into());
-    ui.invoke_run_clicked();
+    open_confirm();
+    ui.invoke_select("notes".into());
     assert!(ui.get_confirm_open());
     assert_eq!(ui.get_confirm_args(), "[\"shopping\", \"eggs, milk\"]");
     ui.invoke_confirm_no();
@@ -117,6 +156,9 @@ fn yes_flow_and_saved_choices() {
 
     // Yes: sent once, the reply shows.
     ui.invoke_run_clicked();
+    assert!(ui.get_confirm_open());
+    let confirmed_crate = ui.get_confirm_crate();
+    assert_eq!(confirmed_crate, "notes");
     ui.invoke_confirm_yes();
     wait_until("the reply", || ui.get_job_state() == 1);
     assert!(
@@ -126,11 +168,10 @@ fn yes_flow_and_saved_choices() {
     );
     assert_eq!(
         *backend.sent.lock().unwrap(),
-        vec![vec![
-            "create".to_string(),
-            "shopping".into(),
-            "eggs, milk".into()
-        ]]
+        vec![(
+            confirmed_crate.to_string(),
+            vec!["create".to_string(), "shopping".into(), "eggs, milk".into()]
+        )]
     );
 
     // A job that gives results over time shows them, and Stop ends it.
