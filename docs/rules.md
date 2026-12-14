@@ -16,7 +16,7 @@ The rules everything is built on. How the program carries them out is in [archit
 ## Tiers
 
 - Tier 0 crates need nothing but the user or the machine.
-- Every other crate's tier is one below the deepest crate it uses. Arrows only point down, so there are no circles.
+- Every other crate's tier is one more than the highest tier it uses. Declared feedback arrows are exempt from the tier rule.
 - `just crates` checks this on [crate-list.md](crate-list.md) and refuses a crate whose tier is wrong.
 
 ## Circles
@@ -30,23 +30,23 @@ If neither works, the loop is real feedback (the crate requires data that depend
 
 - explicitly declared, so every loop is visible
 - one-way, never waits for an answer
-- fires only when the value changed
+- pushes feedback as soon as the value changes
 
-Every circle must contain a feedback arrow; an unmarked circle is refused.
-
-**Undecided:** whether a declared feedback arrow is exempt from "arrows only point down" ([openquestions.md](../openquestions.md) 1.2), and whether feedback is pushed when the value changes or read on a later run, as records are ([openquestions.md](../openquestions.md) 1.3).
+A circle without a declared feedback arrow is refused. The tier check already excludes declared feedback arrows. Sending feedback is planned.
 
 ## Records
 
 - What happened (plays, skips, searches) is kept as records.
 - Each record type has one owner crate, which keeps it in its own file. Only the owner writes; anyone reads.
-- Writing a record never triggers anything. A crate reads records when it runs. Feedback is therefore always a loop across time, never a spiral.
+- Writing a record never triggers anything. A crate reads records when it runs.
 - Sources never read where crates write, and a crate ignores its own output.
 
 ## Trust
 
 - A crate can never pretend to be another crate. Every crate is Ava's own code in one program file, so the name a crate gives in hello is trusted; there is no extra identity check.
-- The terminal and GUI ask for Ava's yes only for `file-mover delete`, `notes delete`, `contacts delete` and `playback-log delete`. The visitor sends these jobs only after a yes. All other commands run at once.
+- Today the terminal and GUI ask for Ava's yes only for `file-mover delete`, `notes delete`, `contacts delete` and `playback-log delete`. The visitor sends these jobs only after a yes. All other commands run at once.
+- Planned flow approval covers every run. If a flow includes a permanent delete, the approval must show exactly what will be deleted and make sure the user is certain. Where a phone asks is open.
+- Planned power actions also require a yes that makes sure the user is certain. Approving a flow counts as the yes for each power action in it. Runs do not ask again. Each power action still shows the 10 second visible warning. See [power-control](../crates/system/power-control/README.md).
 - A program running as the same user can send jobs directly to a crate's socket, without a yes.
 
 ## Git

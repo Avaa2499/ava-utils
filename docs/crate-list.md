@@ -115,4 +115,4 @@ The source for [crates.md](crates.md): one line per crate, `- **name**: what goe
 
 Declared loops, allowed by the README's circle rules: one-way, never wait for an answer, fire only when something changed. They don't count towards tiers.
 
-- helper library (any crate) ⇢ crash-reporter: "still working" stopped for a message this crate sent
+- helper library (any crate) ⇢ crash-reporter: a connected neighbour's "still alive" signal stopped

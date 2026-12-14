@@ -550,4 +550,4 @@ Each crate's name, what goes in → what comes out, and its dependencies. A crat
 
 Declared loops: one-way, never wait for an answer, fire only when something changed. They don't count towards tiers.
 
-- helper library (any crate) ⇢ crash-reporter: "still working" stopped for a message this crate sent
+- helper library (any crate) ⇢ crash-reporter: a connected neighbour's "still alive" signal stopped

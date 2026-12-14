@@ -47,31 +47,26 @@ don't expand.** No new crates until P0–P2 are done.
    keep it literal there. Either match shell semantics or document the subset. Also `hint()`
    strips the command prefix without a word boundary
    ([args.rs:50](crates/app/gui/src/args.rs#L50)): command `list` also strips from `listing …`.
-   The tests cover only `\"` inside double quotes; add a Windows path and a regex.
+   The tests cover only `\"` inside double quotes; add a path with backslashes and a regex.
 5. **Done 2026-12-10.** Unbounded name-conflict loops: `file-mover` `target()`
    ([files/file-mover/src/jobs.rs:306](crates/files/file-mover/src/jobs.rs#L306)) and `encrypter`'s
    output name ([files/encrypter/src/jobs.rs:74](crates/files/encrypter/src/jobs.rs#L74)) now stop
    after 10,000 names with their existing "no free … name" error.
-6. **Fix the flaky test** `the_fifth_crash_in_ten_minutes_is_not_restarted`
-   ([app/ava-utils/tests/crash.rs:106](crates/app/ava-utils/tests/crash.rs#L106)). Flaky tests
-   erode trust in the whole suite. Likely cause (unverified): `AU_TEST_FAST_BACKOFF=1` shrinks
-   the wait for the alive lock after SIGKILL to ~150 ms
-   ([lib/au-core/src/locks.rs:374-385](crates/lib/au-core/src/locks.rs#L374)), so the test sometimes
-   sees "connection dropped but the crate still holds its alive lock". Also: the tests'
-   `Home::drop` kills crates through their PID file
-   ([tests/crash.rs:46](crates/app/ava-utils/tests/crash.rs#L46),
-   [tests/wired.rs:168](crates/app/ava-utils/tests/wired.rs#L168),
-   [tests/runtime.rs:56](crates/app/ava-utils/tests/runtime.rs#L56)), fails silently if that file
-   is empty or stale (leaving a test crate running), and never checks that the pid is a
-   `__serve` process, so a reused pid can kill something unrelated. Seen again on 2026-12-05:
-   a `__serve mail-parser` left behind by a workspace test run.
-7. **Verify syncer against the real Syncthing REST API** (openquestions 4.10) — it was written
-   from memory. Either verify with a live Syncthing or mark the crate experimental in its
-   [README](crates/files/syncer/README.md) and manifest (neither says so today). Bugs that stand
-   regardless:
+6. **Done 2026-12-14.** While a crashed crate was shutting down, its socket could still accept a
+   connection. Recovery treated the crate as alive and skipped recording the crash. The job
+   failed with "connection refused" after 10 seconds. This could happen in normal use.
+   [Recovery](crates/lib/au-core/src/locks.rs#L359) now needs a reply to its hello before it
+   treats the crate as alive. [Test cleanup](crates/app/ava-utils/tests/common/mod.rs#L22)
+   now stops only the `__serve` process for that test. The test
+   [`the_fifth_crash_in_ten_minutes_is_not_restarted`](crates/app/ava-utils/tests/crash.rs#L92)
+   failed in 1 of 100 runs before the fix and 0 of 260 after it.
+7. **Verify syncer against the real Syncthing REST API.** Check Syncthing's official docs first.
+   Then test a temporary Syncthing with fake folders. Then use the test folder Ava offered on
+   her phone. See [syncer](crates/files/syncer/README.md). Bugs to fix:
    - The reply is recorded only after Syncthing has applied the change
-     ([files/syncer/src/lib.rs:287](crates/files/syncer/src/lib.rs#L287)); a crash in between makes
-     the retried job report AlreadyExists/NotFound instead of the first reply. Record intent first.
+     ([files/syncer/src/lib.rs:287](crates/files/syncer/src/lib.rs#L287)). Today, if the crate
+     crashes in between, the visitor sends the job again and gets AlreadyExists/NotFound
+     instead of the first reply. Record intent first.
    - The key command's stdout is drained only after it exits
      ([files/syncer/src/api.rs:140](crates/files/syncer/src/api.rs#L140)); a full pipe stalls it
      until the timeout kills it.
@@ -81,14 +76,14 @@ don't expand.** No new crates until P0–P2 are done.
      ([api.rs:49](crates/files/syncer/src/api.rs#L49)); require HTTPS except for loopback.
    - Paths are capped at 255 bytes, which is a per-component limit
      ([lib.rs:559](crates/files/syncer/src/lib.rs#L559)), so deep paths are refused.
-8. **Decide the sha2 story**: `hasher` and `todo-list` use different `sha2` majors (0.11 vs
+8. **Decide the sha2 story**: `hasher` and `todo-list` use different `sha2` versions (0.11 vs
    0.10). Today: 0.11 in [hasher](crates/files/hasher/Cargo.toml) and
    [attachment-saver](crates/mail/attachment-saver/Cargo.toml); 0.10 in
    [todo-list](crates/planning/todo-list/Cargo.toml), [encrypter](crates/files/encrypter/Cargo.toml),
    [camera-capture](crates/media/camera-capture/Cargo.toml) and
    [crash-reporter](crates/system/crash-reporter/Cargo.toml) and
    [downloader](crates/network/downloader/Cargo.toml). Downloader now uses `sha2` 0.10 for
-   fingerprints (Ava's decision, openquestions 4.5). Its TLS stack still uses `ring`.
+   fingerprints (Ava's decision). Its TLS stack still uses `ring`.
    Unify (workspace dependency). Same for `zip`: 8 in
    [compression](crates/files/compression/Cargo.toml), 9.9 in
    [text-extractor](crates/text/text-extractor/Cargo.toml); both are compiled in. In all,
@@ -141,16 +136,15 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     journal: log red, move it to `.pending.failed`, carry on; test that path.
 32. **Stopped jobs are recorded as done.** A stopped, partial run is saved as the job's reply
     ([files/file-mover/src/jobs.rs:156](crates/files/file-mover/src/jobs.rs#L156),
-    [mail/attachment-saver/src/lib.rs:195](crates/mail/attachment-saver/src/lib.rs#L195)), so a retry
-    with the same job id (including the automatic crash retry) returns the partial reply forever
-    and the rest never runs. Record "stopped" apart from "done" and resume on retry.
+    [mail/attachment-saver/src/lib.rs:195](crates/mail/attachment-saver/src/lib.rs#L195)).
+    Record "stopped" apart from "done". See item 88 for crash recovery.
 33. **A job id's saved reply is returned for a different request.** Records keep only the
     reply, keyed by job id: [syncer/src/lib.rs:283](crates/files/syncer/src/lib.rs#L283),
     [bulk-renamer/src/lib.rs:162](crates/files/bulk-renamer/src/lib.rs#L162),
     [compression/src/lib.rs:163](crates/files/compression/src/lib.rs#L163),
     [encrypter/src/lib.rs:113](crates/files/encrypter/src/lib.rs#L113). Only file-mover checks the
-    request. Store a hash of the request and refuse a mismatch. Use fixed-length hashed keys
-    too: the hex keys of compression
+    request. Store a hash of the request and refuse a mismatch. See item 71 for repeats of
+    completed jobs. Use fixed-length hashed keys too. The hex keys of compression
     ([compression/src/jobs.rs:47](crates/files/compression/src/jobs.rs#L47)) and syncer
     ([syncer/src/lib.rs:711](crates/files/syncer/src/lib.rs#L711)) grow with the id, so a long id
     makes a file name that is too long.
@@ -197,8 +191,8 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     [media-converter/src/tool.rs:81](crates/media/media-converter/src/tool.rs#L81).
     system-sensor sleeps the whole CPU window, any u64, unstoppably
     ([system-sensor/src/lib.rs:88](crates/system/system-sensor/src/lib.rs#L88)). One shared
-    spawn/wait/kill/cap helper in au-core. (`max_job_time` enforcement is a known unbuilt
-    piece; this is the in-crate side.)
+    spawn/wait/kill/cap helper in au-core. The role of `max_job_time` with the planned
+    "still alive" signal is open (item 69).
 38. **Clock records ticks as passed blindly.** A tick is recorded `passed: true` whether or not
     the emit got through
     ([system/clock/src/listener.rs:110](crates/system/clock/src/listener.rs#L110)), and the store lock is held across the emit
@@ -206,6 +200,7 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     blocking add/remove/list. Also, when the system clock is set back, a schedule's last tick lies
     in the future and it sends nothing until the clock catches up
     ([:93](crates/system/clock/src/listener.rs#L93)); decide whether that is wanted.
+    Once flows exist, make `list` show whether the job the tick started passed.
 39. **Blocking file locks ignore `stopping()`.** A hung peer makes queued jobs unstoppable:
     [file-mover/src/lib.rs:149](crates/files/file-mover/src/lib.rs#L149),
     [bulk-renamer/src/lib.rs:149](crates/files/bulk-renamer/src/lib.rs#L149),
@@ -219,6 +214,19 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     [crash-reporter/src/lib.rs:167](crates/system/crash-reporter/src/lib.rs#L167). Poll `try_lock`
     and check `stopping()`, as downloader already does
     ([downloader/src/files.rs:32](crates/network/downloader/src/files.rs#L32)).
+
+69. **Signal that work is still alive.** Each crate keeps its own signal going while it
+    works or waits. The signal comes from the work itself. Connected neighbours notice
+    and report when it stops. Warn only when it stops. Decide how this affects
+    `max_job_time` and the yellow, orange and red times.
+70. **Reset the crash cutoff.** After 5 crashes in 10 minutes, a job the user starts by hand
+    lets the crate run again.
+71. **Refuse repeats of completed jobs.** Report "already done".
+88. **Recover saved jobs after a crash.** Never send the same job twice, even after a crash.
+    The crate saves the job before it starts work. After a restart, the crate reads its
+    own saved job and finishes it without repeating any work it already did. If the crate
+    crashed before it saved the job, the sender is told that the job did not run.
+    Do this with items 31, 32, 33 and 62.
 
 ## P0b — Medium and low bugs (from the 2026-12-09 reviews)
 
@@ -276,7 +284,8 @@ Fix after P0. Medium first.
     [planning/todo-list/src/calendar.rs:278](crates/planning/todo-list/src/calendar.rs#L278)), and
     RRULE/RDATE/EXDATE are never expanded ([ical.rs:93](crates/planning/calendar/src/ical.rs#L93)),
     so a weekly event that started before the window never shows, with no problem reported. The
-    decision is openquestions 4.1/4.2; until then, report a problem instead of failing silently.
+    plan is to expand repeating events in calendar. Both crates will read times without a zone
+    as local time.
 49. **todo-list duplicate UIDs.** Duplicate UIDs only warn and edits hit the first
     ([todo-list/src/calendar.rs:91](crates/planning/todo-list/src/calendar.rs#L91)); contacts
     refuses ambiguous UIDs, do the same. (Done 2026-12-10: an empty `.ics` reads as an empty
@@ -385,6 +394,11 @@ Fix after P0. Medium first.
     temps, atomic write, capped reads (36) and child processes (37) in au-core first fixes most
     of 31–37 and 46 in one pattern.
 
+72. **Use milliseconds in local log times.** Today the log shows seconds.
+73. **Add a stop signal to `ctx` that a crate can sleep on.**
+74. **Group git-reader summaries by local day.**
+75. **Use `clipboard set image <file>`.** Get the image type from the file.
+
 ## P1 — Docs that lie or contradict themselves
 
 **The docs rewrite (decided 2026-12-05):** rewrite the project docs (README, docs/*, openquestions) and the 51 built crates' READMEs, one doc at a time
@@ -394,9 +408,8 @@ moved from architecture.md to rules.md; architecture.md says per section what is
 crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
 
 11. **Done 2026-12-05.** README rewritten: no false claims, quick start that runs the program, next steps, every doc linked.
-12. **Resolve the docs' self-contradictions** (openquestions 1.1–1.4). The rules moved to
-    `docs/rules.md`; each contradiction is now marked "undecided" where it appears, with a link to
-    its question. Still needs Ava's answers, then the answers go into the docs.
+12. **Done 2026-12-14.** Ava settled visitor restarts, feedback and stop versus disable.
+    See [Rules](docs/rules.md) and [Architecture](docs/architecture.md).
 13. **Done 2026-12-05.** The crate list is now `docs/crate-list.md` (edited by hand), and
     `docs/crates.md` is generated from it by `just crates` (tier-check `--write`). A tier-check
     test fails if crates.md is out of date. Generating from the manifests instead is still open:
@@ -407,27 +420,12 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     later. The order to work in lives here in TODO.md.
 16. **Done 2026-12-05.** Delete or commit `audit.md`: its findings not already here became items 6 (test cleanup), 9 and 10; the file is deleted.
 63. **Project docs that still claim too much** (found 2026-12-09).
-    - [docs/architecture.md:117](docs/architecture.md#L117): "ctx already reads a flow's values
-      before config.toml". `RealCtx::setting` reads only config.toml
-      ([ctx.rs:168](crates/lib/au-core/src/ctx.rs#L168)); only TestCtx simulates flows.
-    - [docs/architecture.md:78](docs/architecture.md#L78) "the sender sends the result again from
-      memory", marked built at [:84](docs/architecture.md#L84): pending results are stored and acked
-      but never resent ([link.rs:239](crates/lib/au-core/src/link.rs#L239)); a resend is the
-      visitor retrying the whole job.
-    - [docs/architecture.md:21](docs/architecture.md#L21) describes `run(request, ctx)`; the
+    - [Declarations](docs/architecture.md#declarations) describes `run(request, ctx)`; the
       adapter trait takes and returns JSON ([adapter.rs:20](crates/lib/au-core/src/adapter.rs#L20)).
       [:19](docs/architecture.md#L19) lists `settings` as a manifest field, but barcode-reader,
       mail-parser and secret-finder have none.
-    - [docs/gui.md:3](docs/gui.md#L3) points at the deleted `.claude/agents-kit/gui-test/b`
-      prototype; gui.md also says the GUI starts every crate "that isn't disabled", but
-      disabling doesn't exist ([gui/src/lib.rs:580](crates/app/gui/src/lib.rs#L580)).
-      [docs/architecture.md:32](docs/architecture.md#L32) says the same.
     - The window says "Stopped: starts when a job needs it"
       ([app.slint:581](crates/app/gui/ui/app.slint#L581)), but the GUI starts every crate when it opens.
-    - [docs/architecture.md:65](docs/architecture.md#L65) says `just install` links `au`; it does so
-      only if that name is free.
-    - [docs/rules.md:19](docs/rules.md#L19): "one below the deepest crate it uses" reads as −1;
-      the math is +1 (one tier deeper). Reword.
     - [README.md:12](README.md#L12): the quick start runs from `target/release`, where data sits
       next to the program and `cargo clean` deletes it. Add one line: for trying only.
 64. **Crate READMEs and manifests that don't match the code** (do with the README rewrite).
@@ -435,8 +433,6 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       undone; there is no undo, and delete is permanent.
     - [encrypter/README.md:9](crates/files/encrypter/README.md#L9) offers keyring keys; only typed
       passphrases exist ([encrypter_adapter.rs:59](crates/app/ava-utils/src/encrypter_adapter.rs#L59)).
-    - [clock/README.md:10](crates/system/clock/README.md#L10) "never checks on a loop"; the
-      listener polls every 1 s ([listener.rs:142](crates/system/clock/src/listener.rs#L142)).
     - [usb-watcher/README.md:8](crates/system/usb-watcher/README.md#L8) names udisks; the code
       uses only udevadm, sysfs and mountinfo.
     - [cards/README.md:5](crates/lib/cards/README.md#L5) says three crates use it; metadata-probe
@@ -486,11 +482,12 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       `uses`, and `--write` with no value silently does nothing
       ([tools/tier-check/src/parse.rs:64](tools/tier-check/src/parse.rs#L64),
       [main.rs:19](tools/tier-check/src/main.rs#L19)); it marks only one path of a cycle, so other
-      members get extra tier errors ([check.rs:116](tools/tier-check/src/check.rs#L116)). It refuses
-      every circle, even one with a declared feedback arrow
-      ([check.rs:36](tools/tier-check/src/check.rs#L36)); what it should do waits on openquestions 1.2.
+      members get extra tier errors ([check.rs:116](tools/tier-check/src/check.rs#L116)).
+      The checker excludes declared feedback arrows from tier checks and refuses cycles
+      among ordinary uses. The runtime still needs to send feedback (item 76).
     - **Done 2026-12-14.** `just crate-map` generates the git-ignored `crate-map.html` from
-      the current list. `just crate-map-check` detects a stale copy.
+      the current list, including multi-digit tiers. `just crate-map-check` detects a stale
+      copy.
 67. **Benchmarks** (found 2026-12-09).
     - **Done 2026-12-10:** `ipc run` refuses to run in a folder with `Cargo.toml` or `.git`
       (it deletes `inbox`, `log` and the sockets where it runs); `run_all.sh` stops on a failed
@@ -498,7 +495,7 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       failed.
     - **Done 2026-12-14.** [ipc-summary](benchmarks/ipc/src/bin/ipc-summary.rs) uses nearest-rank
       p99 (the 99th of 100 or 990th of 1,000) and reads all sizes in both saved CSVs.
-      The main tables ran without the required machine check
+    - The main tables ran without the required machine check
       ([RESULTS.md:5](benchmarks/ipc/RESULTS.md#L5)). `run_all.sh` deletes the previous results
       before it starts ([run_all.sh:10](benchmarks/ipc/run_all.sh#L10)).
     - process-vs-thread clones 1 MiB per trip on the channel side but reuses the socket buffer
@@ -521,12 +518,28 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     crate's clothes. 37 folders today. The Codex scripts (`run-codex.sh`, `prep-codex.sh` in
     `.claude/agents-kit/`) look for a crate's spec in `crates/*/<name>/`, so update them in the
     same change.
-24. **Answer openquestions.md in one sitting.** It's the project's biggest drag: 43 decisions
-    all waiting. Batch-answer with your partner, move answers into docs, delete the file's
-    resolved entries. Target: empty.
+24. **Answer the two remaining [open questions](openquestions.md).** Move each answer into its
+    doc and remove the resolved entry.
 25. **Defer (explicitly, in roadmap.md):** flows, MCP server,_device pairing, GUI polish
     beyond current state, `au log`, tab completion. Write down "not now" so they stop
     re-growing in your head.
+
+76. **Send declared feedback.** Push the value as soon as it changes. Feedback is one-way
+    and never waits. Records still trigger nothing.
+77. **Add manual stop, enable and disable.** A crate stopped by hand stays stopped until a job
+    needs it. Opening the GUI skips it. A disabled crate stays off until enabled.
+78. **Approve flows.** One approval covers every run. For a permanent delete, show exactly
+    what will be deleted and make sure the user is certain. Where a phone asks is open.
+    For power actions, flow approval counts as the yes. See item 82 for the run warning.
+79. **Connect crates and set up flow branches.** Hello starts a neighbour that is not running.
+    It skips neighbours that are disabled or stopped by hand. In a flow the sending crate
+    opens the connection. Flag overlapping branch checks during setup. Let the user decide
+    what happens, including in if/else chains.
+80. **Keep live streams running.** A live stream is one long job and blocks auto-eject.
+81. **Add browser OAuth for mail.** Keep the login in the system keyring.
+82. **Build power-control with confirmation and a delay.** An approved flow does not ask
+    again. Every power action shows the 10 second visible warning. Follow the
+    [power-control rules](crates/system/power-control/README.md).
 
 ## P4 — Nice to have, only after P0–P3
 
@@ -540,6 +553,15 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     GUI-style `.expect()`/`unwrap_or_default` swallow patterns get caught in review. (Still
     none: no `[workspace.lints]` in [Cargo.toml](Cargo.toml) or any member.)
 
+83. **Use binary messages by default.** Add a setting to turn them off. Fall back to JSON
+    if binary fails or cannot be loaded. Choose the binary format when building this.
+84. **Add a web-searcher provider setting.** Keep SearXNG as the default. Offer a paid API.
+    Allow more providers to be added.
+85. **Extend audio-control.** Keep speaker mute and add a separate mic mute command.
+    Add a setting to allow volume up to 150%. Default off.
+86. **Add `contacts list`.** Keep supporting `find` with empty text.
+87. **Give GUI arguments separate fields.** First make manifests describe their arguments.
+
 ## Suggested order of attack
 
 1. ~~P2 housekeeping first~~ Done 2026-12-05.
@@ -547,4 +569,4 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
 3. ~~P0 items 1–2 (safety)~~ Done 2026-12-14. Continue with the rest of P0.
    Consider item 62 (shared helpers in au-core) before 31–37: it fixes most of them in one pattern.
 4. P0b, medium items first.
-5. P3 decision meeting, then silence: back to building only what "Now" says.
+5. Resolve the two remaining questions in item 24.

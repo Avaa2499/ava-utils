@@ -7,9 +7,10 @@ ava-utils/
   ava-utils          the program file (`au` for short, once that name exists)
   config.toml        all settings
   flows/             one TOML file per flow (flows are not built yet)
-  calendar/          one folder per crate: its data and its logs/
+  calendar/          one folder per crate for data, logs and runtime files
     calendar.ics
     logs/
+    run/
   downloader/
     downloads/
     logs/
@@ -47,6 +48,7 @@ favourites = ["notes", "downloader"]
 |---|---|---|---|
 | Size limit: data up to this goes as bytes in one message | `size_limit` | 64 KiB (at least 1 KiB, at most 4 GiB) | yes |
 | Disk size: a result in memory past this is written to a file | `disk_size` | 256 MiB (at most 4 GiB) | yes |
+| Use binary messages. JSON is the fallback | | on | no |
 | Name of the command | | `au` | no |
 | Start every crate at login (except disabled ones) | | off | no |
 | Auto-eject a crate unused for a while | | on | no |
@@ -58,6 +60,8 @@ favourites = ["notes", "downloader"]
 ## Crate settings
 
 Each crate lists its settings, with defaults and help text, in the `[[settings]]` entries of its own `manifest.toml`. Set them in that crate's section of `config.toml`.
+
+Planned settings include the [web-searcher provider](../crates/network/web-searcher/README.md) and [audio-control volume boost](../crates/media/audio-control/README.md).
 
 ## GUI settings
 

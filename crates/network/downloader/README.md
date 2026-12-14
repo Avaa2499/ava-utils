@@ -12,3 +12,4 @@ Downloads a file from a URL.
   - It never decides what to download: links come from the user.
   - Files go to one downloads folder that nothing watches.
   - A web page is just a file to it; reading it is text-extractor's job.
+  - The downloader hashes with `sha2`. It depends on `ring` only through the TLS library that `ureq` uses.

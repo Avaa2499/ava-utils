@@ -2,7 +2,9 @@
 
 Why the bigger choices in [rules.md](rules.md) and [architecture.md](architecture.md) were made.
 
-- **Two locks to start a crate (alive and restart), not one.** With one lock, two crates that both see a neighbour die can race to restart it. Handing one lock over doesn't work on Windows, where a lock belongs to a whole process. Two kernel-held locks give one clear winner on Linux and Windows alike.
+- **Two locks to start a crate (alive and restart), not one.** With one lock, two crates that both see a neighbour die can race to restart it. Two kernel-held locks give one clear winner.
+- **Planned crash recovery (3.2 and 3.11).** The sender never sends the same job twice. A crate that crashes mid-job is restarted (1.1). It finishes the job from its own saved copy. See [Messages](architecture.md#messages).
+- **Planned alive signal.** Each crate keeps its own signal going from the work itself. Connected neighbours notice and report when it stops. See [Running](architecture.md#running).
 - **Idle crates stay running; no sleep mode.** A crate waiting on its socket uses no CPU. Auto-eject (on by default) covers low-power machines by stopping crates unused for 2 hours.
 - **Nothing starts on its own.** Crates start only when you run the program; starting at login is a setting, off by default.
 - **systemd is optional.** It is only a second source for extra reliability. Everything works the same without it.
@@ -12,7 +14,9 @@ Why the bigger choices in [rules.md](rules.md) and [architecture.md](architectur
 - **Each crate has its own folder, logs included.** Everything a crate makes belongs to that crate; removing a crate's folder removes all of it.
 - **No logs crate.** It would be a single point of failure (no logging when it is down, which is when logs matter most), could not log its own problems, and would turn every log line into a message.
 - **Shared code goes in a library crate, not copies.** One copy to fix and test (e.g. `cards` for .ics and .vcf files).
-- **Only permanent deletes need a yes.** Ava decided on 2026-12-14 that the terminal and GUI ask only for the four permanent delete commands. The visitor waits for a yes before it sends one of these jobs. Other commands run at once.
+- **Direct commands that need a yes today.** Ava decided on 2026-12-14 that the terminal and GUI ask only for the four permanent delete commands. The visitor waits for a yes before it sends one of these jobs. Other commands run at once.
+- **Binary messages are planned.** In the 2026-12-14 test, encoding and decoding a 1 MiB image took about 33 ms as JSON through `serde_json::Value` and about 1 ms as typed postcard. Small jobs took under a microsecond either way. The format is open.
+- **Planned feedback.** Ava chose to push it as soon as the value changes. Records are still read when a crate runs.
 - **Answers don't depend on earlier callers.** A sensor reads fresh each time, so the same question always means the same thing.
 - **`au` is a visitor, not a crate.** It sends a command, waits for "done", prints the reply and exits, like the user.
 - **The relay crate is always off unless the user turns it on.** Never the AI or a flow.

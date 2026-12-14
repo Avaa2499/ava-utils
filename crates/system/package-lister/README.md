@@ -8,3 +8,4 @@ Lists installed software and versions.
   - It covers system packages (RPM on Fedora) and Flatpaks.
   - It reads the package databases directly and changes nothing.
   - It lists only. Checking for and installing updates are other crates.
+  - It uses SQLite to read Fedora's RPM database.
