@@ -17,7 +17,7 @@ JSON records in `<install>/file-mover/records/<epoch-ms>-<job-key>` keep the ope
 
 - **Depends on:** file-finder, usb-watcher, trash-lister (tier 1).
 - **Depended by:** storage-report.
-- Trash before delete. The AI or a schedule can only trash.
+- Trash before delete. A permanent delete needs Ava's yes. In a planned flow, approving the flow is that yes.
 - A failed copy never loses the file. It hashes with the same library hasher uses, not by calling hasher, so it stays tier 1.
 
 ## Sample reply
