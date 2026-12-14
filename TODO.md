@@ -60,9 +60,9 @@ don't expand.** No new crates until P0–P2 are done.
    now stops only the `__serve` process for that test. The test
    [`the_fifth_crash_in_ten_minutes_is_not_restarted`](crates/app/ava-utils/tests/crash.rs#L92)
    failed in 1 of 100 runs before the fix and 0 of 260 after it.
-7. **Waiting for the test with Ava's phone and three open points.** The official API review
-   and the isolated Syncthing 2.1.7 lab are complete. The two failed checks came from XML
-   attributes written as elements. See the [lab notes and corrected script](docs/syncer-check.md).
+7. **Syncer: three open points.** The official API review, the isolated Syncthing 2.1.7 lab
+   and the test with Ava's phone (2026-12-14) all passed. See the
+   [lab notes and script](docs/syncer-check.md).
    - Prevent lost changes when another program edits Syncthing config at the same time.
    - Read conflict names from the right filesystem when Syncthing runs on another computer.
    - Report when a config change needs a Syncthing restart.

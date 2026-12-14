@@ -28,7 +28,12 @@ that way.
 | Conflicts | Checks the timestamp and short device ID in the documented file name. |
 | Crash replay | Writes the request and intended change before making a write call. Checks the resulting config when the visitor resends a pending job. Refuses different requests with the same ID. Uses fixed-length record names. |
 
-The remaining work is the phone test, concurrent edits by other programs,
+The phone test passed on 2026-12-14, with a temporary Syncthing 2.1.7 on the computer and the
+Syncthing app on Ava's phone, on the same Wi-Fi. A 20 MB file came from the phone, and syncer reported
+that the phone had the text file sent back. `add-device` (ID without dashes), `add-folder`, `status`, `conflicts`,
+`share`, `unshare`, `remove-folder`, `remove-device` and `list` all gave the expected result.
+
+The remaining work is concurrent edits by other programs,
 conflict paths on remote servers, and restart reporting. See [TODO item 7](../TODO.md#L63).
 
 [Device ID API](https://docs.syncthing.net/rest/svc-deviceid-get)
