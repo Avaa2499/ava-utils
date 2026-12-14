@@ -20,6 +20,11 @@ don't expand.** No new crates until P0–P2 are done.
   them), clock firing every missed tick after suspend (Linux cancels the timer on resume, so the
   missed policy runs), crash-reporter's kernel tag mismatch, `cards` accepting `P1WT1H`, and the
   GUI's temp file colliding across processes (its name has the pid). Items 1–10 were not re-run, only re-read.
+- The same three reviews were compared with this file again on 2026-12-14, against `f4fc7a7`.
+  What the first pass missed is added to items 2–4, 8, 10, 33, 36, 38, 46, 57, 58, 63, 64, 66 and
+  67, and as item 68. Dropped as wrong: message-rate's `due - Instant::now()` panicking (it
+  gives 0 on rustc 1.100), and media-converter's output cap hanging ffmpeg (the pipe closes at
+  the cap; what is left of it is in item 58).
 
 ## P0 — Correctness and safety
 
@@ -38,11 +43,13 @@ don't expand.** No new crates until P0–P2 are done.
    `!io::stdin().is_terminal()` check lives in `visit()`
    ([app/ava-utils/src/main.rs:332](crates/app/ava-utils/src/main.rs#L332)); the GUI path bypasses
    it. Move the "destructive command needs a human present" rule into `visitor::run` (or into
-   the crate itself) so every front end inherits it.
+   the crate itself) so every front end inherits it. Decide first whether the GUI's yes counts as
+   the "user approval" that delete asks for
+   ([file-mover/manifest.toml:23](crates/files/file-mover/manifest.toml#L23)).
 3. **Silent drop of pending emitted results** (`PENDING_LIMIT`,
    [lib/au-core/src/link.rs:241](crates/lib/au-core/src/link.rs#L241)). When >1000 results wait for
    "done", the oldest are dropped with only a red log line. At minimum, surface it to the
-   visitor as a warning; better, apply backpressure (stop accepting new emits) instead of
+   visitor as a warning with the number dropped; better, apply backpressure (stop accepting new emits) instead of
    losing data. Also: `emit` holds the pending lock across the socket send
    ([link.rs:239-253](crates/lib/au-core/src/link.rs#L239)), so one slow send blocks every other
    emit and ack.
@@ -51,6 +58,7 @@ don't expand.** No new crates until P0–P2 are done.
    keep it literal there. Either match shell semantics or document the subset. Also `hint()`
    strips the command prefix without a word boundary
    ([args.rs:50](crates/app/gui/src/args.rs#L50)): command `list` also strips from `listing …`.
+   The tests cover only `\"` inside double quotes; add a Windows path and a regex.
 5. **Done 2026-12-10.** Unbounded name-conflict loops: `file-mover` `target()`
    ([files/file-mover/src/jobs.rs:306](crates/files/file-mover/src/jobs.rs#L306)) and `encrypter`'s
    output name ([files/encrypter/src/jobs.rs:74](crates/files/encrypter/src/jobs.rs#L74)) now stop
@@ -93,7 +101,9 @@ don't expand.** No new crates until P0–P2 are done.
    uses `ring`. Unify (workspace dependency), and do the planned `ring` → pure-Rust swap if
    decided (openquestions 4.5). Same for `zip`: 8 in
    [compression](crates/files/compression/Cargo.toml), 9.9 in
-   [text-extractor](crates/text/text-extractor/Cargo.toml); both are compiled in.
+   [text-extractor](crates/text/text-extractor/Cargo.toml); both are compiled in. In all,
+   `Cargo.lock` has 858 packages, 53 of them in more than one version, mostly through other
+   packages.
 9. **GUI: a status error shows as "Stopped".** `refresh_status`
    ([app/gui/src/lib.rs:234](crates/app/gui/src/lib.rs#L234), also
    [:243](crates/app/gui/src/lib.rs#L243)) uses `.unwrap_or(Status::Stopped)`, so a lock-file
@@ -106,8 +116,10 @@ don't expand.** No new crates until P0–P2 are done.
     after a panic the job shows as running forever and Run/Stop are useless. Every job-lock site
     uses `.expect("job lock")` ([lib.rs:497](crates/app/gui/src/lib.rs#L497),
     [:702](crates/app/gui/src/lib.rs#L702), [:704](crates/app/gui/src/lib.rs#L704)), so a panic
-    while holding it poisons the lock and the window panics too. Catch the panic in the job
-    thread, set the outcome from a drop guard, and recover the lock (`into_inner`).
+    while holding it poisons the lock and the window panics too. The refresh also holds that lock
+    while it sets the Slint properties ([lib.rs:497-532](crates/app/gui/src/lib.rs#L497)); copy the
+    values out first. Catch the panic in the job thread, set the outcome from a drop guard, and
+    recover the lock (`into_inner`).
 
 Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
 
@@ -152,8 +164,10 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     [compression/src/lib.rs:163](crates/files/compression/src/lib.rs#L163),
     [encrypter/src/lib.rs:113](crates/files/encrypter/src/lib.rs#L113). Only file-mover checks the
     request. Store a hash of the request and refuse a mismatch. Use fixed-length hashed keys
-    too: compression's hex keys grow with the id
-    ([compression/src/jobs.rs:47](crates/files/compression/src/jobs.rs#L47)).
+    too: the hex keys of compression
+    ([compression/src/jobs.rs:47](crates/files/compression/src/jobs.rs#L47)) and syncer
+    ([syncer/src/lib.rs:711](crates/files/syncer/src/lib.rs#L711)) grow with the id, so a long id
+    makes a file name that is too long.
 34. **Decompression bombs.** No size cap on what an archive expands to:
     [text/text-extractor/src/archive.rs:29](crates/text/text-extractor/src/archive.rs#L29) (docx,
     odt, EPUB members; its tool output is capped at 64 MiB) and
@@ -169,7 +183,8 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     Pass `--since/--until` down, filter while parsing, cap lines and bytes.
 36. **Other unbounded reads.** Whole files read with no cap:
     [mail-parser/src/lib.rs:116](crates/mail/mail-parser/src/lib.rs#L116) (and multipart nesting is
-    uncapped, [:306](crates/mail/mail-parser/src/lib.rs#L306)),
+    uncapped, [:306](crates/mail/mail-parser/src/lib.rs#L306); every attachment is copied again
+    into the reply, [:354](crates/mail/mail-parser/src/lib.rs#L354)),
     [calendar/src/lib.rs:228](crates/planning/calendar/src/lib.rs#L228),
     [contacts/src/lib.rs:246](crates/planning/contacts/src/lib.rs#L246),
     [todo-list/src/lib.rs:247](crates/planning/todo-list/src/lib.rs#L247),
@@ -202,7 +217,9 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     the emit got through
     ([system/clock/src/listener.rs:110](crates/system/clock/src/listener.rs#L110)), and the store lock is held across the emit
     ([:42](crates/system/clock/src/listener.rs#L42)–[:141](crates/system/clock/src/listener.rs#L141)),
-    blocking add/remove/list.
+    blocking add/remove/list. Also, when the system clock is set back, a schedule's last tick lies
+    in the future and it sends nothing until the clock catches up
+    ([:93](crates/system/clock/src/listener.rs#L93)); decide whether that is wanted.
 39. **Blocking file locks ignore `stopping()`.** A hung peer makes queued jobs unstoppable:
     [file-mover/src/lib.rs:149](crates/files/file-mover/src/lib.rs#L149),
     [bulk-renamer/src/lib.rs:149](crates/files/bulk-renamer/src/lib.rs#L149),
@@ -257,7 +274,8 @@ Fix after P0. Medium first.
     ([lib/cards/src/atomic.rs:34](crates/lib/cards/src/atomic.rs#L34)); its temp name has no pid,
     so two processes can collide ([atomic.rs:24](crates/lib/cards/src/atomic.rs#L24)). The GUI's
     config.toml save has the same mode problem, no fsync and an unlocked read-modify-write
-    ([app/gui/src/settings.rs:83](crates/app/gui/src/settings.rs#L83)); save errors go only to
+    ([app/gui/src/settings.rs:83](crates/app/gui/src/settings.rs#L83)), and leaves its temp file
+    behind when the rename fails; save errors go only to
     stderr ([app/gui/src/lib.rs:264](crates/app/gui/src/lib.rs#L264)), and an unparseable
     config.toml silently loads the defaults
     ([settings.rs:31](crates/app/gui/src/settings.rs#L31)).
@@ -310,9 +328,9 @@ Fix after P0. Medium first.
     `RENAME_NOREPLACE` as document-converter does. downloader also accepts a body without
     Content-Length that ends early as complete
     ([transfer.rs:177](crates/network/downloader/src/transfer.rs#L177)).
-56. **secret-finder labels `sk-ant-…` keys as OpenAI**: the generic `sk-` arm matches first
-    ([text/secret-finder/src/lib.rs:256](crates/text/secret-finder/src/lib.rs#L256)). Check the
-    specific prefixes first. (Stripe keys are fine: `sk_live_` does not match `sk-`.)
+56. **Done 2026-12-10 (`2e75541`).** secret-finder labelled `sk-ant-…` keys as OpenAI. It now uses
+    the gitleaks rules, which have one rule per key type; its test covers Anthropic, OpenAI and
+    Stripe keys.
 57. **Low, files crates.** (Done 2026-12-10: git-reader reads the `untracked` setting only for
     `changes`.) trash-lister validates
     mountinfo even when `drives` is a list ([trash-lister/src/lib.rs:85](crates/files/trash-lister/src/lib.rs#L85));
@@ -323,7 +341,10 @@ Fix after P0. Medium first.
     ([compression/src/formats.rs:90](crates/files/compression/src/formats.rs#L90)); encrypter's
     input open follows symlinks with no identity re-check
     ([encrypter/src/lib.rs:124](crates/files/encrypter/src/lib.rs#L124)); disk-usage never dedupes
-    filesystems with `f_fsid == 0` ([disk-usage/src/mounts.rs:78](crates/files/disk-usage/src/mounts.rs#L78)).
+    filesystems with `f_fsid == 0` ([disk-usage/src/mounts.rs:78](crates/files/disk-usage/src/mounts.rs#L78));
+    bulk-renamer's check for a free staged name misses a broken symlink
+    ([bulk-renamer/src/jobs.rs:342](crates/files/bulk-renamer/src/jobs.rs#L342)), unlikely to matter
+    because the name has the pid and a counter.
 58. **Low, other crates.** (Done 2026-12-10: keyword-extractor reads the model settings only
     when the model is used; document-converter refuses an output folder inside its jobs folder;
     notes treats renaming to the same title as a body change.)
@@ -337,7 +358,10 @@ Fix after P0. Medium first.
     converters accept `..` and absolute paths in config, calendar refuses only `..`
     ([todo-list/src/lib.rs:174](crates/planning/todo-list/src/lib.rs#L174)); the speed test's 5 s
     body timeout against a 10 MB download fails slow links if ureq's timeout is a total budget
-    ([network/network-sensor/src/speed.rs:29](crates/network/network-sensor/src/speed.rs#L29)).
+    ([network/network-sensor/src/speed.rs:29](crates/network/network-sensor/src/speed.rs#L29));
+    media-converter stops reading a tool's output at 4 MiB without saying so
+    ([media-converter/src/tool.rs:51](crates/media/media-converter/src/tool.rs#L51)): report "output
+    too large" instead of whatever error the cut-off tool gives.
 59. **Low, system crates.** The NM, udev and BlueZ watchers end with an error instead of
     reconnecting when the service restarts
     ([network-sensor/src/watch.rs:227](crates/network/network-sensor/src/watch.rs#L227),
@@ -411,6 +435,11 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     - [docs/gui.md:3](docs/gui.md#L3) points at the deleted `.claude/agents-kit/gui-test/b`
       prototype; gui.md also says the GUI starts every crate "that isn't disabled", but
       disabling doesn't exist ([gui/src/lib.rs:553](crates/app/gui/src/lib.rs#L553)).
+      [docs/architecture.md:32](docs/architecture.md#L32) says the same.
+    - The window says "Stopped: starts when a job needs it"
+      ([app.slint:581](crates/app/gui/ui/app.slint#L581)), but the GUI starts every crate when it opens.
+    - [docs/architecture.md:65](docs/architecture.md#L65) says `just install` links `au`; it does so
+      only if that name is free.
     - [docs/rules.md:19](docs/rules.md#L19): "one below the deepest crate it uses" reads as −1;
       the math is +1 (one tier deeper). Reword.
     - [README.md:12](README.md#L12): the quick start runs from `target/release`, where data sits
@@ -427,8 +456,10 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     - [cards/README.md:5](crates/lib/cards/README.md#L5) says three crates use it; metadata-probe
       is a fourth ([Cargo.toml:10](crates/files/metadata-probe/Cargo.toml#L10)).
     - [media-converter/README.md:12](crates/media/media-converter/README.md#L12) expects
-      loudness-meter "handed in by the wiring", but it isn't in the manifest's `uses`
-      ([manifest.toml:3](crates/media/media-converter/manifest.toml#L3)), so no flow could carry it.
+      loudness-meter and a subtitle file "handed in by the wiring", but neither loudness-meter nor
+      subtitle-sync is in the manifest's `uses`
+      ([manifest.toml:3](crates/media/media-converter/manifest.toml#L3)), so no flow could carry
+      their results.
     - `uses` that the code never exercises:
       [update-checker/manifest.toml:4](crates/system/update-checker/manifest.toml#L4)
       (package-lister), [process-watchdog/manifest.toml:4](crates/system/process-watchdog/manifest.toml#L4)
@@ -437,6 +468,9 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       [clock/manifest.toml:19](crates/system/clock/manifest.toml#L19)); four settings defaults
       are integers where the rest are strings (e.g.
       [camera-capture/manifest.toml:29](crates/media/camera-capture/manifest.toml#L29)).
+    - Setting defaults are written again in the code (e.g.
+      [notes/src/lib.rs:123](crates/planning/notes/src/lib.rs#L123)), and nothing checks that they
+      match the manifest. Fold into item 14's install check.
 65. **Needs a primary-source check** (the reviews could not settle these from the repo):
     - Slint licence: [design-decisions.md:21](docs/design-decisions.md#L21) says royalty-free;
       [gui/Cargo.toml:10](crates/app/gui/Cargo.toml#L10) doesn't record which terms apply.
@@ -454,6 +488,7 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     crate sections, `[gui]`) and which general settings are built.
 21. **Done 2026-12-05.** Repo hygiene: `git status` is clean. CHANGELOG.md and CONTRIBUTING.md are
     deleted (no releases; `git log` is the history); the git rules moved to `docs/development.md`.
+    (A new CONTRIBUTING.md, about the licence, was added in `17c4d24`.)
     `tiers.md` became `docs/crate-list.md` + the generated `docs/crates.md` (item 13).
 66. **`just` and tier-check gaps** (found 2026-12-09).
     - **Done 2026-12-10.** `just install` ([justfile](justfile)) builds `ava-utils` into
@@ -465,7 +500,9 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       `uses`, and `--write` with no value silently does nothing
       ([tools/tier-check/src/parse.rs:64](tools/tier-check/src/parse.rs#L64),
       [main.rs:19](tools/tier-check/src/main.rs#L19)); it marks only one path of a cycle, so other
-      members get extra tier errors ([check.rs:116](tools/tier-check/src/check.rs#L116)).
+      members get extra tier errors ([check.rs:116](tools/tier-check/src/check.rs#L116)). It refuses
+      every circle, even one with a declared feedback arrow
+      ([check.rs:36](tools/tier-check/src/check.rs#L36)); what it should do waits on openquestions 1.2.
     - The git-ignored `crate-map.html` lists 126 crates against 88 and nothing checks it.
       (Done 2026-12-10: the crate-map scripts read multi-digit tiers.)
 67. **Benchmarks** (found 2026-12-09).
@@ -475,10 +512,18 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       failed; RESULTS.md now says the 991st time, which is what `summary.py` takes.
     - "p99" in [ipc/summary.py:15](benchmarks/ipc/summary.py#L15) is the slowest run for the
       100-run rows. The main tables ran without the required machine check
-      ([RESULTS.md:5](benchmarks/ipc/RESULTS.md#L5)).
+      ([RESULTS.md:5](benchmarks/ipc/RESULTS.md#L5)). `run_all.sh` deletes the previous results
+      before it starts ([run_all.sh:10](benchmarks/ipc/run_all.sh#L10)).
     - process-vs-thread clones 1 MiB per trip on the channel side but reuses the socket buffer
       ([main.rs:100](benchmarks/process-vs-thread/src/main.rs#L100)); its statically linked block
       ([RESULTS.md:41](benchmarks/process-vs-thread/RESULTS.md#L41)) records no link flags.
+68. **Test gaps** (found 2026-12-09, added 2026-12-14). Write each with the fix it belongs to.
+    - No test for: `cards` keeping a file's permissions, or two writers at once (46); `run/` and
+      socket permissions (41); the yes being enforced for every front end (1); tier-check's parse
+      errors and `--write` (66).
+    - The parsers for NetworkManager, udev, fwupd, UDisks, dnf/flatpak and journalctl are tested on
+      made-up text only. Capture real output once per tool, so a format change is noticed.
+    - Few tests for their size: encrypter (6), bluetooth (7), package-lister (7).
 
 ## P3 — Scope: freeze and converge
 
