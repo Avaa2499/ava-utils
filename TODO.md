@@ -28,24 +28,13 @@ don't expand.** No new crates until P0–P2 are done.
 
 ## P0 — Correctness and safety
 
-1. **GUI approval path.** `GuiBackend::run`
-   ([app/ava-utils/src/main.rs:263](crates/app/ava-utils/src/main.rs#L263)) passes
-   `&mut |_| true` for approval, relying on the GUI having asked first; `visitor::run`'s
-   approve callback is the only gate. Make the yes a structural guarantee, not a convention:
-   either pass the real approval callback through, or have `visitor::run` refuse `over_yes`
-   claims from non-interactive callers. Related: a crate's server takes jobs from any
-   same-user client whose hello has the right name and build id
-   ([lib/au-core/src/serve.rs:175](crates/lib/au-core/src/serve.rs#L175)), and `__serve` can be
-   run directly ([main.rs:207](crates/app/ava-utils/src/main.rs#L207)), so a local process can skip
-   the yes by speaking the socket protocol. rules.md trusts hello names on purpose; decide
-   whether the yes needs more than that.
-2. **`file-mover delete` guard only covers the terminal path.** The
-   `!io::stdin().is_terminal()` check lives in `visit()`
-   ([app/ava-utils/src/main.rs:332](crates/app/ava-utils/src/main.rs#L332)); the GUI path bypasses
-   it. Move the "destructive command needs a human present" rule into `visitor::run` (or into
-   the crate itself) so every front end inherits it. Decide first whether the GUI's yes counts as
-   the "user approval" that delete asks for
-   ([file-mover/manifest.toml:23](crates/files/file-mover/manifest.toml#L23)).
+1. **Done 2026-12-14 (Ava's decision).** The visitor asks for a yes only for the four
+   commands marked permanent. The GUI passes the answer from its confirmation box.
+
+   A program running as the same user can send jobs directly to a crate's socket without a
+   yes. There is no guard against this.
+2. **Done 2026-12-14 (Ava's decision).** The GUI's yes is enough for `file-mover delete`.
+   The terminal still refuses it if stdin is not a terminal.
 3. **Silent drop of pending emitted results** (`PENDING_LIMIT`,
    [lib/au-core/src/link.rs:241](crates/lib/au-core/src/link.rs#L241)). When >1000 results wait for
    "done", the oldest are dropped with only a red log line. At minimum, surface it to the
@@ -64,14 +53,14 @@ don't expand.** No new crates until P0–P2 are done.
    output name ([files/encrypter/src/jobs.rs:74](crates/files/encrypter/src/jobs.rs#L74)) now stop
    after 10,000 names with their existing "no free … name" error.
 6. **Fix the flaky test** `the_fifth_crash_in_ten_minutes_is_not_restarted`
-   ([app/ava-utils/tests/crash.rs:109](crates/app/ava-utils/tests/crash.rs#L109)). Flaky tests
+   ([app/ava-utils/tests/crash.rs:106](crates/app/ava-utils/tests/crash.rs#L106)). Flaky tests
    erode trust in the whole suite. Likely cause (unverified): `AU_TEST_FAST_BACKOFF=1` shrinks
    the wait for the alive lock after SIGKILL to ~150 ms
    ([lib/au-core/src/locks.rs:374-385](crates/lib/au-core/src/locks.rs#L374)), so the test sometimes
    sees "connection dropped but the crate still holds its alive lock". Also: the tests'
    `Home::drop` kills crates through their PID file
-   ([tests/crash.rs:49](crates/app/ava-utils/tests/crash.rs#L49),
-   [tests/wired.rs:166](crates/app/ava-utils/tests/wired.rs#L166),
+   ([tests/crash.rs:46](crates/app/ava-utils/tests/crash.rs#L46),
+   [tests/wired.rs:168](crates/app/ava-utils/tests/wired.rs#L168),
    [tests/runtime.rs:56](crates/app/ava-utils/tests/runtime.rs#L56)), fails silently if that file
    is empty or stale (leaving a test crate running), and never checks that the pid is a
    `__serve` process, so a reused pid can kill something unrelated. Seen again on 2026-12-05:
@@ -105,19 +94,19 @@ don't expand.** No new crates until P0–P2 are done.
    `Cargo.lock` has 858 packages, 53 of them in more than one version, mostly through other
    packages.
 9. **GUI: a status error shows as "Stopped".** `refresh_status`
-   ([app/gui/src/lib.rs:234](crates/app/gui/src/lib.rs#L234), also
-   [:243](crates/app/gui/src/lib.rs#L243)) uses `.unwrap_or(Status::Stopped)`, so a lock-file
+   ([app/gui/src/lib.rs:261](crates/app/gui/src/lib.rs#L261), also
+   [:270](crates/app/gui/src/lib.rs#L270)) uses `.unwrap_or(Status::Stopped)`, so a lock-file
    error looks like a stopped crate. Show it as an error instead. While there: a job's output
    lines are kept without limit and re-joined every 250 ms
-   ([lib.rs:505](crates/app/gui/src/lib.rs#L505)); keep a ring buffer.
+   ([lib.rs:532](crates/app/gui/src/lib.rs#L532)); keep a ring buffer.
 10. **GUI: a panic in a job thread wedges the job and can take the window down.** The job
-    thread ([app/gui/src/lib.rs:703](crates/app/gui/src/lib.rs#L703)) sets the outcome only on
-    return, and "running" means "no outcome yet" ([lib.rs:80](crates/app/gui/src/lib.rs#L80)), so
+    thread ([app/gui/src/lib.rs:245](crates/app/gui/src/lib.rs#L245)) sets the outcome only on
+    return, and "running" means "no outcome yet" ([lib.rs:81](crates/app/gui/src/lib.rs#L81)), so
     after a panic the job shows as running forever and Run/Stop are useless. Every job-lock site
-    uses `.expect("job lock")` ([lib.rs:497](crates/app/gui/src/lib.rs#L497),
-    [:706](crates/app/gui/src/lib.rs#L706), [:708](crates/app/gui/src/lib.rs#L708)), so a panic
+    uses `.expect("job lock")` ([lib.rs:524](crates/app/gui/src/lib.rs#L524),
+    [:248](crates/app/gui/src/lib.rs#L248), [:250](crates/app/gui/src/lib.rs#L250)), so a panic
     while holding it poisons the lock and the window panics too. The refresh also holds that lock
-    while it sets the Slint properties ([lib.rs:497-532](crates/app/gui/src/lib.rs#L497)); copy the
+    while it sets the Slint properties ([lib.rs:524-559](crates/app/gui/src/lib.rs#L524)); copy the
     values out first. Catch the panic in the job thread, set the outcome from a drop guard, and
     recover the lock (`into_inner`).
 
@@ -256,7 +245,7 @@ Fix after P0. Medium first.
     2026-12-10: `size_limit` now has a 1 KiB minimum,
     [limits.rs](crates/lib/au-core/src/limits.rs).)
 43. **A crate's startup error never reaches the user.** The child's stderr goes to /dev/null
-    ([app/ava-utils/src/visitor.rs:106](crates/app/ava-utils/src/visitor.rs#L106)); a bad socket
+    ([app/ava-utils/src/visitor.rs:110](crates/app/ava-utils/src/visitor.rs#L110)); a bad socket
     path or folder permission shows only as "timed out waiting for … to start".
 44. **Every local build has build id `0.1.0`** unless `AU_BUILD_ID` is set
     ([lib/au-core/src/frame.rs:17](crates/lib/au-core/src/frame.rs#L17)), so "different builds
@@ -272,7 +261,7 @@ Fix after P0. Medium first.
     config.toml save has the same mode problem, no fsync and an unlocked read-modify-write
     ([app/gui/src/settings.rs:83](crates/app/gui/src/settings.rs#L83)), and leaves its temp file
     behind when the rename fails; save errors go only to
-    stderr ([app/gui/src/lib.rs:264](crates/app/gui/src/lib.rs#L264)), and an unparseable
+    stderr ([app/gui/src/lib.rs:291](crates/app/gui/src/lib.rs#L291)), and an unparseable
     config.toml silently loads the defaults
     ([settings.rs:31](crates/app/gui/src/settings.rs#L31)).
 47. **Partial lists returned as complete.** On stop these return Ok with no "stopped" flag:
@@ -374,7 +363,7 @@ Fix after P0. Medium first.
     itself, so a new group folder needs a clean build
     ([app/gui/build.rs:16](crates/app/gui/build.rs#L16)); the starter thread has no
     `catch_unwind`, so a panic would skip the remaining crates
-    ([lib.rs:551](crates/app/gui/src/lib.rs#L551)).
+    ([lib.rs:578](crates/app/gui/src/lib.rs#L578)).
 61. **Adapters flatten errors to strings** (`map_err(|e| e.to_string())`, e.g.
     [notes_adapter.rs:45](crates/app/ava-utils/src/notes_adapter.rs#L45)), losing the source chain.
     Fold into item 26.
@@ -404,7 +393,7 @@ moved from architecture.md to rules.md; architecture.md says per section what is
 crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
 
 11. **Done 2026-12-05.** README rewritten: no false claims, quick start that runs the program, next steps, every doc linked.
-12. **Resolve the docs' self-contradictions** (openquestions 1.1–1.5). The rules moved to
+12. **Resolve the docs' self-contradictions** (openquestions 1.1–1.4). The rules moved to
     `docs/rules.md`; each contradiction is now marked "undecided" where it appears, with a link to
     its question. Still needs Ava's answers, then the answers go into the docs.
 13. **Done 2026-12-05.** The crate list is now `docs/crate-list.md` (edited by hand), and
@@ -430,7 +419,7 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       mail-parser and secret-finder have none.
     - [docs/gui.md:3](docs/gui.md#L3) points at the deleted `.claude/agents-kit/gui-test/b`
       prototype; gui.md also says the GUI starts every crate "that isn't disabled", but
-      disabling doesn't exist ([gui/src/lib.rs:553](crates/app/gui/src/lib.rs#L553)).
+      disabling doesn't exist ([gui/src/lib.rs:580](crates/app/gui/src/lib.rs#L580)).
       [docs/architecture.md:32](docs/architecture.md#L32) says the same.
     - The window says "Stopped: starts when a job needs it"
       ([app.slint:581](crates/app/gui/ui/app.slint#L581)), but the GUI starts every crate when it opens.
@@ -515,8 +504,7 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       ([RESULTS.md:41](benchmarks/process-vs-thread/RESULTS.md#L41)) records no link flags.
 68. **Test gaps** (found 2026-12-09, added 2026-12-14). Write each with the fix it belongs to.
     - No test for: `cards` keeping a file's permissions, or two writers at once (46); `run/` and
-      socket permissions (41); the yes being enforced for every front end (1); tier-check's parse
-      errors and `--write` (66).
+      socket permissions (41); tier-check's parse errors and `--write` (66).
     - The parsers for NetworkManager, udev, fwupd, UDisks, dnf/flatpak and journalctl are tested on
       made-up text only. Capture real output once per tool, so a format change is noticed.
     - Few tests for their size: encrypter (6), bluetooth (7), package-lister (7).
@@ -531,7 +519,7 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     crate's clothes. 37 folders today. The Codex scripts (`run-codex.sh`, `prep-codex.sh` in
     `.claude/agents-kit/`) look for a crate's spec in `crates/*/<name>/`, so update them in the
     same change.
-24. **Answer openquestions.md in one sitting.** It's the project's biggest drag: 48 decisions
+24. **Answer openquestions.md in one sitting.** It's the project's biggest drag: 43 decisions
     all waiting. Batch-answer with your partner, move answers into docs, delete the file's
     resolved entries. Target: empty.
 25. **Defer (explicitly, in roadmap.md):** flows, MCP server,_device pairing, GUI polish
@@ -554,7 +542,7 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
 
 1. ~~P2 housekeeping first~~ Done 2026-12-05.
 2. P1 docs rewrite, step by step with Ava (started 2026-12-05).
-3. P0 items 1–2 (safety), then the rest of P0. Consider item 62 (shared helpers in
-   au-core) before 31–37: it fixes most of them in one pattern.
+3. ~~P0 items 1–2 (safety)~~ Done 2026-12-14. Continue with the rest of P0.
+   Consider item 62 (shared helpers in au-core) before 31–37: it fixes most of them in one pattern.
 4. P0b, medium items first.
 5. P3 decision meeting, then silence: back to building only what "Now" says.

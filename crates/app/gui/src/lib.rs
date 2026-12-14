@@ -33,14 +33,15 @@ pub trait Backend: Send + Sync + 'static {
     fn status(&self, name: &str) -> Result<Status, String>;
     /// Start the crate if it isn't running, with the two locks.
     fn start(&self, name: &str) -> Result<(), String>;
-    /// Check a command line (the command first) for the crate. Sends nothing.
-    fn check(&self, name: &str, line: &[String]) -> Result<(), String>;
-    /// Send the job. Called only after the yes. Blocks until the reply; each result given over
+    /// Check a command line and return whether it needs approval. Sends nothing.
+    fn check(&self, name: &str, line: &[String]) -> Result<bool, String>;
+    /// Send the job with any approval from the window. Blocks until the reply; each result given over
     /// time and each warning goes to `on_line`; setting `stop` ends the job.
     fn run(
         &self,
         name: &str,
         line: &[String],
+        approved: bool,
         stop: &AtomicBool,
         on_line: &mut dyn FnMut(String),
     ) -> Result<String, String>;
@@ -227,6 +228,32 @@ struct State {
 }
 
 impl State {
+    fn start_job(&mut self, name: String, line: Vec<String>, approved: bool) {
+        let job = Job {
+            crate_name: name.clone(),
+            title: title(&name, &line),
+            started: Instant::now(),
+            not_sent: false,
+            end_shown: false,
+            stop: Arc::new(AtomicBool::new(false)),
+            shared: Arc::default(),
+        };
+        let backend = self.backend.clone();
+        let stop = job.stop.clone();
+        let shared = job.shared.clone();
+        let started = job.started;
+        std::thread::spawn(move || {
+            let lines = shared.clone();
+            let outcome = backend.run(&name, &line, approved, &stop, &mut |text| {
+                lines.lock().expect("job lock").lines.push(text);
+            });
+            let mut shared = shared.lock().expect("job lock");
+            shared.outcome = Some(outcome);
+            shared.took = Some(started.elapsed());
+        });
+        self.job = Some(job);
+    }
+
     fn refresh_status(&mut self) {
         self.status = self
             .crates
@@ -646,12 +673,19 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
             }
             let checked = args::split(&ui.get_args_text()).and_then(|args| {
                 let line: Vec<String> = std::iter::once(s.command.clone()).chain(args).collect();
-                s.backend.check(&s.selected, &line).map(|()| line)
+                s.backend
+                    .check(&s.selected, &line)
+                    .map(|permanent| (line, permanent))
             });
             match checked {
-                Ok(line) => {
+                Ok((line, permanent)) => {
                     s.run_error.clear();
-                    s.pending = Some((s.selected.clone(), line));
+                    let name = s.selected.clone();
+                    if permanent {
+                        s.pending = Some((name, line));
+                    } else {
+                        s.start_job(name, line, false);
+                    }
                 }
                 Err(error) => s.run_error = error,
             }
@@ -687,29 +721,7 @@ pub fn build(backend: Arc<dyn Backend>) -> Result<Gui, String> {
             let Some((name, line)) = s.pending.take() else {
                 return;
             };
-            let job = Job {
-                crate_name: name.clone(),
-                title: title(&name, &line),
-                started: Instant::now(),
-                not_sent: false,
-                end_shown: false,
-                stop: Arc::new(AtomicBool::new(false)),
-                shared: Arc::default(),
-            };
-            let backend = s.backend.clone();
-            let stop = job.stop.clone();
-            let shared = job.shared.clone();
-            let started = job.started;
-            std::thread::spawn(move || {
-                let lines = shared.clone();
-                let outcome = backend.run(&name, &line, &stop, &mut |text| {
-                    lines.lock().expect("job lock").lines.push(text);
-                });
-                let mut shared = shared.lock().expect("job lock");
-                shared.outcome = Some(outcome);
-                shared.took = Some(started.elapsed());
-            });
-            s.job = Some(job);
+            s.start_job(name, line, true);
             if let Some(ui) = weak.upgrade() {
                 refresh(&ui, &s);
             }

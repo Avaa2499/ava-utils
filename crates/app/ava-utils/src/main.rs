@@ -241,14 +241,15 @@ impl gui::Backend for GuiBackend {
         visitor::start(&self.install, adapter)
     }
 
-    fn check(&self, name: &str, line: &[String]) -> Result<(), String> {
-        gui_job(name, line).map(|_| ())
+    fn check(&self, name: &str, line: &[String]) -> Result<bool, String> {
+        gui_job(name, line).map(|job| job.is_permanent())
     }
 
     fn run(
         &self,
         name: &str,
         line: &[String],
+        approved: bool,
         stop: &std::sync::atomic::AtomicBool,
         on_line: &mut dyn FnMut(String),
     ) -> Result<String, String> {
@@ -259,8 +260,7 @@ impl gui::Backend for GuiBackend {
             "gui",
             &job,
             stop,
-            // The window asked for the yes before calling this.
-            &mut |_| true,
+            &mut |_| approved,
             &mut |result| (on_line.borrow_mut())(result.to_string()),
             &mut |warning| (on_line.borrow_mut())(warning.to_string()),
         );

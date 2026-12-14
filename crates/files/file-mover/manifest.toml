@@ -21,6 +21,7 @@ help = "Send files to the trash: trash <file>..."
 [[commands]]
 name = "delete"
 help = "Permanently delete selected trash files after user approval: delete --confirm <file>..."
+permanent = true
 
 [[settings]]
 name = "trash_folder"

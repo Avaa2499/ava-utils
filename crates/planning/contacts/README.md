@@ -8,4 +8,4 @@ Looks up, adds and changes contacts.
   - Takes: "find this person", or a contact to add or change.
   - Gives: names, emails, phone numbers.
   - Standard contact cards (vCard), in a local file.
-  - It never deletes unless asked.
+  - `delete` needs a yes in the terminal or GUI.

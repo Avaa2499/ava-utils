@@ -34,6 +34,20 @@ pub fn manifest_listener(manifest: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// True if the manifest marks this command as permanent.
+pub fn command_is_permanent(manifest: &str, command: &str) -> bool {
+    let Ok(table) = manifest.parse::<toml::Table>() else {
+        return false;
+    };
+    let Some(toml::Value::Array(commands)) = table.get("commands") else {
+        return false;
+    };
+    commands.iter().any(|entry| {
+        entry.get("name").and_then(toml::Value::as_str) == Some(command)
+            && entry.get("permanent").and_then(toml::Value::as_bool) == Some(true)
+    })
+}
+
 /// The help lines of a manifest's commands: one command, or all if `command` is `None` or unknown.
 pub fn command_help(manifest: &str, command: Option<&str>) -> String {
     let Ok(table) = manifest.parse::<toml::Table>() else {
@@ -78,5 +92,52 @@ mod tests {
         assert_eq!(command_help(MANIFEST, Some("b")), "  b: do b");
         assert_eq!(command_help(MANIFEST, None), "  a: do a\n  b: do b");
         assert_eq!(command_help(MANIFEST, Some("zzz")), "  a: do a\n  b: do b");
+    }
+
+    #[test]
+    fn only_four_manifest_commands_are_permanent() {
+        use std::{fs, path::Path};
+
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut permanent = Vec::new();
+        for group in fs::read_dir(crates).unwrap() {
+            let group = group.unwrap();
+            if !group.file_type().unwrap().is_dir() {
+                continue;
+            }
+            for krate in fs::read_dir(group.path()).unwrap() {
+                let path = krate.unwrap().path().join("manifest.toml");
+                if !path.is_file() {
+                    continue;
+                }
+                let manifest = fs::read_to_string(&path).unwrap();
+                let table: toml::Table = manifest
+                    .parse()
+                    .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+                let name = table["name"].as_str().unwrap();
+                for entry in table["commands"].as_array().unwrap() {
+                    let command = entry["name"].as_str().unwrap();
+                    let marked = entry.get("permanent").and_then(toml::Value::as_bool);
+                    assert_eq!(
+                        command_is_permanent(&manifest, command),
+                        marked == Some(true),
+                        "{name} {command}"
+                    );
+                    if marked == Some(true) {
+                        permanent.push(format!("{name} {command}"));
+                    }
+                }
+            }
+        }
+        permanent.sort();
+        assert_eq!(
+            permanent,
+            [
+                "contacts delete",
+                "file-mover delete",
+                "notes delete",
+                "playback-log delete",
+            ]
+        );
     }
 }

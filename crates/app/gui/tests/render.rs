@@ -39,14 +39,15 @@ impl gui::Backend for Fake {
         Ok(())
     }
 
-    fn check(&self, _name: &str, _line: &[String]) -> Result<(), String> {
-        Ok(())
+    fn check(&self, _name: &str, _line: &[String]) -> Result<bool, String> {
+        Ok(false)
     }
 
     fn run(
         &self,
         _name: &str,
         _line: &[String],
+        _approved: bool,
         _stop: &std::sync::atomic::AtomicBool,
         _on_line: &mut dyn FnMut(String),
     ) -> Result<String, String> {

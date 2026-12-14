@@ -46,7 +46,8 @@ Every circle must contain a feedback arrow; an unmarked circle is refused.
 ## Trust
 
 - A crate can never pretend to be another crate. Every crate is Ava's own code in one program file, so the name a crate gives in hello is trusted; there is no extra identity check.
-- For now, every action a crate takes waits for Ava's yes, not only destructive ones. Later, only chosen actions will. The yes comes before the job is sent; without it, nothing is sent and nothing runs.
+- The terminal and GUI ask for Ava's yes only for `file-mover delete`, `notes delete`, `contacts delete` and `playback-log delete`. The visitor sends these jobs only after a yes. All other commands run at once.
+- A program running as the same user can send jobs directly to a crate's socket, without a yes.
 
 ## Git
 

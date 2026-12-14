@@ -30,6 +30,7 @@ help = "Show playback totals, a UTC yearly review and this day in past years: st
 [[commands]]
 name = "delete"
 help = "Delete one entry or all history: delete <id | --all>"
+permanent = true
 
 [[settings]]
 name = "job_memory_days"

@@ -4,9 +4,9 @@ What is built and what is planned. The order to work in is [TODO.md](../TODO.md)
 
 ## Built (2026-12-05)
 
-- **51 of the 88 crates** in [crates.md](crates.md), each written fresh, running as its own process through the program: `ava-utils <crate> <command> [arguments]` asks `Run? [y/N]`, starts the crate if needed, sends the job over its socket and prints the reply. 881 tests.
+- **51 of the 88 crates** in [crates.md](crates.md), each written fresh, running as its own process through the program: `ava-utils <crate> <command> [arguments]` starts the crate if needed, sends the job over its socket and prints the reply. It asks `Run? [y/N]` only for permanent deletes. 881 tests.
 - **The runtime:** messages and hello with build id, the two locks, results over time, "still working" with yellow/orange/red, stopping a job when the visitor leaves, crash restarts (1/2/4/8 s, 5 in 10 minutes), the panic hook, log rotation, and big results in 64 KiB pieces or as a temp file path. Section by section in [architecture.md](architecture.md).
-- **The GUI** (`ava-utils gui`): the crate list, running commands with the yes, saved choices, and Logs. Steps 1–4 of [gui.md](gui.md).
+- **The GUI** (`ava-utils gui`): the crate list, running commands with a yes only for permanent deletes, saved choices, and Logs. Steps 1–4 of [gui.md](gui.md).
 
 ## Not built yet
 

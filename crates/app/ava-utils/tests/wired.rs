@@ -40,9 +40,9 @@ impl Home {
         Home { dir, krate }
     }
 
-    /// Answer yes, run the command, and return the reply JSON.
+    /// Run the command and return the reply JSON.
     fn ok(&self, args: &[&str]) -> Value {
-        self.ok_with_input(args, b"y\n")
+        self.ok_with_input(args, b"")
     }
 
     fn ok_with_input(&self, args: &[&str], input: &[u8]) -> Value {
@@ -60,7 +60,11 @@ impl Home {
         let out = String::from_utf8_lossy(&output.stdout).into_owned();
         let err = String::from_utf8_lossy(&output.stderr).into_owned();
         assert!(output.status.success(), "{out} {err}");
-        let json = out.split_once("Run? [y/N] ").expect("prompt").1;
+        let json = if args.starts_with(&["playback-log", "delete"]) {
+            out.split_once("Run? [y/N] ").expect("prompt").1
+        } else {
+            &out
+        };
         serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}: {json}"))
     }
 }
@@ -72,18 +76,17 @@ struct Stream {
 }
 
 impl Home {
-    /// Answer yes and leave the visitor running.
+    /// Start the visitor and leave it running.
     fn stream(&self, args: &[&str]) -> Stream {
         let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
         let mut child = Command::new(BIN)
             .args(args)
             .env("AU_HOME", &self.dir)
-            .stdin(Stdio::piped())
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(b"y\n").unwrap();
         let stdout = child.stdout.take().unwrap();
         let (send, lines) = channel();
         std::thread::spawn(move || {
@@ -138,9 +141,8 @@ impl Stream {
                 .recv_timeout(left.min(Duration::from_millis(300)))
             {
                 Ok(line) => {
-                    // The prompt has no newline, so the first result shares its line.
-                    if let Some(start) = line.find("{\"job_id\"") {
-                        return serde_json::from_str(&line[start..])
+                    if line.starts_with("{\"job_id\"") {
+                        return serde_json::from_str(&line)
                             .unwrap_or_else(|e| panic!("{e}: {line}"));
                     }
                 }
@@ -1264,7 +1266,7 @@ fn playback_log_records_a_player_report_and_shows_where_to_resume() {
         serde_json::json!({"Unfinished": {"entries": [{"file": file, "position_ms": 41_200}]}})
     );
     assert_eq!(
-        home.ok(&["playback-log", "delete", "1"]),
+        home.ok_with_input(&["playback-log", "delete", "1"], b"y\n"),
         serde_json::json!({"Deleted": {"count": 1}})
     );
     assert_eq!(

@@ -13,7 +13,7 @@ mod link;
 pub mod locks;
 pub mod serve;
 mod test_ctx;
-pub use adapter::{CrateAdapter, command_help, manifest_listener};
+pub use adapter::{CrateAdapter, command_help, command_is_permanent, manifest_listener};
 pub use ctx::{RealCtx, append_log};
 pub use limits::Limits;
 pub use test_ctx::{LogLine, TestCtx};

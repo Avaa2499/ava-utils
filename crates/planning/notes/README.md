@@ -9,4 +9,4 @@ Saves, changes and finds notes.
   - Gives: the stored notes.
   - Each note is a plain Markdown file in one folder, so any editor can open them without this crate.
   - It finds notes by title only; searching inside them is document-index's job.
-  - It never deletes unless asked.
+  - `delete` needs a yes in the terminal or GUI.

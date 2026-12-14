@@ -1,6 +1,4 @@
 //! Sending one job to a crate, shared by every front end of `au` (the terminal and the GUI).
-//!
-//! Nothing is sent and nothing is started until `approve` says yes.
 
 use std::fs::File;
 use std::io::Read;
@@ -11,15 +9,21 @@ use std::sync::atomic::AtomicBool;
 
 use au_core::locks::{CratePaths, ensure_running};
 use au_core::serve::{Reply, send_job_restarting};
-use au_core::{CrateAdapter, command_help, manifest_listener};
+use au_core::{CrateAdapter, command_help, command_is_permanent, manifest_listener};
 use serde_json::Value;
 
-/// A job that has been parsed and waits for the yes.
+/// A job with parsed arguments.
 pub struct Job {
     pub adapter: &'static dyn CrateAdapter,
     pub command: String,
     pub arguments: Vec<String>,
     request: Value,
+}
+
+impl Job {
+    pub fn is_permanent(&self) -> bool {
+        command_is_permanent(self.adapter.manifest(), &self.command)
+    }
 }
 
 /// Why a command line could not become a job.
@@ -57,7 +61,7 @@ pub fn prepare(
     })
 }
 
-/// Ask `approve` for the yes, then start the crate if needed and send the job as `visitor`.
+/// Ask `approve` for permanent commands, then start the crate if needed and send the job.
 pub fn run(
     install: &Path,
     visitor: &str,
@@ -67,7 +71,7 @@ pub fn run(
     on_result: &mut dyn FnMut(&Value),
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<Outcome, String> {
-    if !approve(job) {
+    if job.is_permanent() && !approve(job) {
         return Ok(Outcome::NotApproved);
     }
     let name = job.adapter.name();
@@ -132,33 +136,76 @@ mod tests {
     }
 
     #[test]
-    fn no_yes_sends_nothing_and_starts_nothing() {
-        let install = scratch("no");
+    fn normal_command_skips_approval() {
+        let install = std::path::PathBuf::from("a".repeat(108));
         let job = prepare(crate::find("notes"), &args(&["create", "shopping", "eggs"])).unwrap();
-        let mut asked = 0;
-        let outcome = run(
+        let error = run(
             &install,
             "test",
             &job,
             &AtomicBool::new(false),
-            &mut |job| {
-                asked += 1;
-                assert_eq!(job.command, "create");
-                assert_eq!(job.arguments, ["shopping", "eggs"]);
-                false
-            },
+            &mut |_| panic!("normal command asked for approval"),
             &mut |_| panic!("no result expected"),
             &mut |_| panic!("no warning expected"),
         )
-        .unwrap();
-        assert_eq!(asked, 1);
-        assert!(matches!(outcome, Outcome::NotApproved));
-        assert!(!install.join("notes").exists());
-        let paths = CratePaths::new(&install, "notes").unwrap();
-        assert_eq!(
-            au_core::locks::status(&paths).unwrap(),
-            au_core::locks::Status::Stopped
-        );
+        .unwrap_err();
+        assert!(error.contains("byte limit"), "{error}");
+    }
+
+    #[test]
+    fn permanent_commands_ask_and_refuse_to_send_on_no() {
+        let install = scratch("no");
+        for (name, line) in [
+            ("contacts", &["delete", "u1"][..]),
+            ("file-mover", &["delete", "--confirm", "/a"]),
+            ("notes", &["delete", "shopping"]),
+            ("playback-log", &["delete", "1"]),
+        ] {
+            let job = prepare(crate::find(name), &args(line)).unwrap();
+            let mut asked = 0;
+            let outcome = run(
+                &install,
+                "test",
+                &job,
+                &AtomicBool::new(false),
+                &mut |job| {
+                    asked += 1;
+                    assert_eq!(job.adapter.name(), name);
+                    assert_eq!(job.command, "delete");
+                    assert_eq!(job.arguments, line[1..]);
+                    false
+                },
+                &mut |_| panic!("no result expected"),
+                &mut |_| panic!("no warning expected"),
+            )
+            .unwrap();
+            assert_eq!(asked, 1, "{name}");
+            assert!(matches!(outcome, Outcome::NotApproved), "{name}");
+            assert!(!install.join(name).exists(), "{name}");
+        }
+    }
+
+    #[test]
+    fn gui_delete_requires_the_yes() {
+        use gui::Backend;
+
+        let install = scratch("gui");
+        let backend = crate::GuiBackend {
+            install: install.clone(),
+        };
+        let line = args(&["delete", "--confirm", "/a"]);
+        assert!(backend.check("file-mover", &line).unwrap());
+        let error = backend
+            .run(
+                "file-mover",
+                &line,
+                false,
+                &AtomicBool::new(false),
+                &mut |_| panic!("no output expected"),
+            )
+            .unwrap_err();
+        assert_eq!(error, "not sent");
+        assert!(!install.join("file-mover").exists());
     }
 
     #[test]

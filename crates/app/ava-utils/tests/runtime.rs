@@ -96,10 +96,12 @@ fn serve_processes(home: &Path) -> usize {
 #[test]
 fn no_means_nothing_sent_nothing_started() {
     let home = Home::new("no");
-    let output = home.run("n\n", &["notes", "create", "shopping", "eggs"]);
+    let output = home.run("n\n", &["notes", "delete", "shopping"]);
     let out = text(&output.stdout);
-    assert!(out.contains("Run? [y/N]"), "{out}");
-    assert!(out.contains("Not sent."), "{out}");
+    assert_eq!(
+        out,
+        "crate:     notes\ncommand:   delete\narguments: [\"shopping\"]\nRun? [y/N] Not sent.\n"
+    );
     assert_eq!(output.status.code(), Some(1));
     assert!(!home.0.join("notes/run/socket").exists());
     assert!(!home.0.join("notes").exists());
@@ -109,27 +111,31 @@ fn no_means_nothing_sent_nothing_started() {
 #[test]
 fn empty_answer_is_a_no() {
     let home = Home::new("empty");
-    let output = home.run("", &["notes", "create", "shopping", "eggs"]);
+    let output = home.run("", &["notes", "delete", "shopping"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stdout).contains("Not sent."));
     assert!(!home.0.join("notes").exists());
 }
 
 #[test]
-fn yes_runs_the_job_and_second_call_reuses_the_process() {
+fn ordinary_commands_run_without_input_and_reuse_the_process() {
     let home = Home::new("yes");
-    let output = home.run("y\n", &["notes", "create", "shopping", "eggs, milk"]);
+    let output = home.run("", &["notes", "create", "shopping", "eggs, milk"]);
     let out = text(&output.stdout);
     assert!(output.status.success(), "{out} {}", text(&output.stderr));
-    assert!(out.contains("\"Created\""), "{out}");
-    assert!(out.contains("\"title\": \"shopping\""), "{out}");
+    let reply: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(reply["Created"]["title"], "shopping");
     assert_eq!(files_containing(&home.0.join("notes"), "eggs, milk"), 1);
     let pid = home.pid().expect("pid file");
     assert_eq!(serve_processes(&home.0), 1);
 
-    let output = home.run("yes\n", &["notes", "find-by-title", "shop"]);
+    let output = home.run("", &["notes", "find-by-title", "shop"]);
     let out = text(&output.stdout);
     assert!(output.status.success(), "{out} {}", text(&output.stderr));
+    assert!(
+        serde_json::from_str::<serde_json::Value>(&out).is_ok(),
+        "{out}"
+    );
     assert!(out.contains("eggs, milk"), "{out}");
     assert_eq!(home.pid().as_deref(), Some(pid.as_str()));
     assert_eq!(serve_processes(&home.0), 1);
@@ -146,21 +152,18 @@ fn crate_error_goes_to_stderr_with_exit_1() {
 #[test]
 fn two_visitors_at_once_start_one_crate() {
     let home = Home::new("two");
-    let mut children: Vec<_> = (0..2)
+    let children: Vec<_> = (0..2)
         .map(|i| {
             let title = format!("note{i}");
-            let mut child = home
+            let child = home
                 .command(&["notes", "create", &title, "body"])
+                .stdin(Stdio::null())
                 .spawn()
                 .unwrap();
-            (title, child.stdin.take().unwrap(), child)
+            (title, child)
         })
         .collect();
-    for (_, stdin, _) in &mut children {
-        stdin.write_all(b"y\n").unwrap();
-    }
-    for (title, stdin, child) in children {
-        drop(stdin);
+    for (title, child) in children {
         let output = child.wait_with_output().unwrap();
         assert!(
             output.status.success(),
@@ -183,4 +186,14 @@ fn unknown_crate_and_bad_args_exit_2_with_help() {
     let err = text(&output.stderr);
     assert!(err.contains("create: Save a new note"), "{err}");
     assert!(!home.0.join("notes").exists());
+}
+
+#[test]
+fn file_mover_delete_refuses_piped_approval() {
+    let home = Home::new("file-mover-delete");
+    let output = home.run("y\n", &["file-mover", "delete", "--confirm", "/a"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(text(&output.stderr).contains("requires approval at a terminal"));
+    assert!(!home.0.join("file-mover").exists());
 }

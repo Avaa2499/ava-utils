@@ -10,4 +10,4 @@ Records what the player did: what was played, when, how far, and where it was sk
   - An "unfinished" view lists what was stopped part-way, with where (continue watching). The wiring hands those resume times to player.
   - A "most skipped" view lists the songs the user keeps skipping. playlist-maker learns from it as a plain input from the last run.
   - A "stats" view gives most played, hours per week, a yearly review and "on this day". A written-up version comes from summariser or a GUI through the wiring.
-  - The user can delete any entry or all of it, and history-based crates forget it too.
+  - `delete` needs a yes in the terminal or GUI. The user can delete any entry or all of it, and history-based crates forget it too.

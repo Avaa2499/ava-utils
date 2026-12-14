@@ -25,6 +25,7 @@ help = "Change a contact by UID; a given list replaces all old values: change <u
 [[commands]]
 name = "delete"
 help = "Delete one contact by UID (only when asked): delete <uid>"
+permanent = true
 
 [[settings]]
 name = "file"

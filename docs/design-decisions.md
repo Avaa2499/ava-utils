@@ -12,7 +12,7 @@ Why the bigger choices in [rules.md](rules.md) and [architecture.md](architectur
 - **Each crate has its own folder, logs included.** Everything a crate makes belongs to that crate; removing a crate's folder removes all of it.
 - **No logs crate.** It would be a single point of failure (no logging when it is down, which is when logs matter most), could not log its own problems, and would turn every log line into a message.
 - **Shared code goes in a library crate, not copies.** One copy to fix and test (e.g. `cards` for .ics and .vcf files).
-- **The yes comes before a job is sent.** Without it nothing is sent and nothing runs, so waiting for an answer never looks like a stuck job.
+- **Only permanent deletes need a yes.** Ava decided on 2026-12-14 that the terminal and GUI ask only for the four permanent delete commands. The visitor waits for a yes before it sends one of these jobs. Other commands run at once.
 - **Answers don't depend on earlier callers.** A sensor reads fresh each time, so the same question always means the same thing.
 - **`au` is a visitor, not a crate.** It sends a command, waits for "done", prints the reply and exits, like the user.
 - **The relay crate is always off unless the user turns it on.** Never the AI or a flow.

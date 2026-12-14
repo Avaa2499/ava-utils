@@ -2,7 +2,6 @@
 //! The hidden `__crashtest` crate kills its process the first time it sees a job ID.
 
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,17 +24,15 @@ impl Home {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        let mut child = Command::new(BIN)
+        Command::new(BIN)
             .args(args)
             .env("AU_HOME", &self.0)
             .env("AU_TEST_FAST_BACKOFF", "1")
-            .stdin(Stdio::piped())
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(b"y\n").unwrap();
-        child.wait_with_output().unwrap()
+            .output()
+            .unwrap()
     }
 
     fn file(&self, relative: &str) -> String {

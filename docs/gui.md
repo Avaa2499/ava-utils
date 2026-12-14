@@ -18,7 +18,7 @@ Each is in [openquestions.md](../openquestions.md) section 7. If Ava picks diffe
 ### 1. Share the visitor code: done
 
 - Move `visit` and `send` out of `crates/app/ava-utils/src/main.rs` into a module both `au` and the GUI call.
-- The yes becomes a callback: the terminal asks `Run? [y/N]`, the GUI shows its "Run this?" card. Nothing is sent without it, as now.
+- For permanent commands, the terminal asks `Run? [y/N]` and the GUI shows "Run this?". The visitor requires a yes before it sends the job.
 - Results, "still working" warnings and over-time results come back through callbacks instead of `println!`.
 - Add a status check: running means the crate's alive lock is held. Read only, so it can't start anything.
 - Tests: the existing end-to-end tests still pass; new ones cover a refused yes (nothing sent) and the status check.
@@ -34,7 +34,7 @@ Each is in [openquestions.md](../openquestions.md) section 7. If Ava picks diffe
 
 ### 3. Running commands: done
 
-- Pick a command in the details, type its arguments, press Run. The "Run this?" card shows crate, command and arguments: Yes sends, No sends nothing.
+- Pick a command, type its arguments and press Run. Permanent delete commands open "Run this?" with the crate, command and arguments. Yes sends the job. No sends nothing. Changing the crate, command or page closes the box. Other commands run at once.
 - The job card shows "still working" and how long it has been running. The runtime's "still working" carries no percentage, so a progress bar with a real percentage needs a protocol change. That is not part of this plan.
 - Results show as formatted JSON; errors in red. Over-time results (file-watcher, clock) appear as they arrive, until stopped.
 - Theme choices are saved to `config.toml` `[gui]` and read on start.
@@ -52,7 +52,7 @@ Each is in [openquestions.md](../openquestions.md) section 7. If Ava picks diffe
 
 These screens stay out until the runtime has what they show:
 
-- **Approvals:** needs flows, and the answer to openquestions.md section 3, question 1 (where else the yes is asked).
+- **Approvals:** needs flows and a decision about the yes for flow runs (openquestions.md section 3, question 1).
 - **Flows:** the drag-and-drop flowchart needs flow files.
 - **Enable / Disable buttons:** need `au enable` and `au disable`.
 

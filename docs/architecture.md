@@ -14,7 +14,7 @@ Each section ends with what is built today. Everything else in it is the plan.
   - `output`: `one` result per job, or `over-time` results
   - `listener`: true or false (listeners are never auto-ejected)
   - `max_job_time` (optional): only for work that can't report progress
-  - `commands`: name and help text, for `au help` and tab completion
+  - `commands`: name and help text for `au help` and tab completion. Commands that need a yes have `permanent = true`.
   - `feedback`: its declared feedback arrows
   - `settings`: each setting with its default
 - Install checks each manifest against its crate's code, so the two can't drift apart.
@@ -29,8 +29,8 @@ Each section ends with what is built today. Everything else in it is the plan.
 
 - Nothing starts on its own. The user runs `au` (the name is set in the config file) to install, remove, list, start, stop and talk to crates: `install`, `remove`, `list`, `status`, `enable`, `disable`, `check`, `help`, and `au <crate> <args>`.
 - `au` is a visitor, not a crate: it says hello as "au", sends its command, waits for "done", prints the reply and exits. It sits outside the tiers, like the user. If the crate isn't running, `au` starts it with the two locks (unless it is disabled). It never restarts crates (**undecided:** today the visitor does restart a crate that dies mid-job, see [openquestions.md](../openquestions.md) 1.1). If `au` is stopped early, the crate finishes or drops the job and logs that nobody was waiting.
-- Starting at login is a setting, off by default. When it is on, every crate starts at login, except disabled ones (**undecided:** whether the setting counts as the yes, [openquestions.md](../openquestions.md) 1.4). The GUI also starts every crate except disabled ones.
-- A running crate with nothing to do stays running, waiting on its socket (no CPU). There is no sleep mode; it stops only when disabled, at logout, or by auto-eject (**undecided:** how a manual stop differs from disable, [openquestions.md](../openquestions.md) 1.5). Closing the GUI never stops crates.
+- Starting at login is a setting, off by default. When it is on, every crate starts at login, except disabled ones. The GUI also starts every crate except disabled ones.
+- A running crate with nothing to do stays running, waiting on its socket (no CPU). There is no sleep mode; it stops only when disabled, at logout, or by auto-eject (**undecided:** how a manual stop differs from disable, [openquestions.md](../openquestions.md) 1.4). Closing the GUI never stops crates.
 - Auto-eject (a setting, on by default): a crate unused for 2 hours (a setting) exits, and is started again when needed.
   - Listeners (crates that wait for something outside, like clock, file-watcher or hotkey-listener) are never ejected.
   - A crate is never ejected while it holds a message that isn't "done" or is in the middle of a job.
@@ -111,7 +111,7 @@ Each section ends with what is built today. Everything else in it is the plan.
 - A flow is carried out like a parcel with a route list. The first crate in a flow reads the flows that start with it, and sends its result with the remaining stops attached. Each crate does its part and its helper library passes the result to the next stop. No crate needs to know any other recipe, and there is no middleman. Changing a flow only affects new parcels; ones already on their way finish their old route.
 - Each stop in a flow file can carry values for that crate, e.g. `folder = "~/Photos"` for file-watcher. They apply to that flow only and travel with the parcel; `config.toml` holds the defaults. Only settings the crate's manifest lists are allowed.
 - A stop in a flow can branch with simple checks on the result, e.g. `if kind = "link"` → browser, `if kind = "contact"` → contacts. The helper library checks them at the hand-off. Checks can only look at fields the crate's manifest says it gives. A result that matches no check stops there and is logged; a flow can add an `else` stop to catch it.
-- The AI reaches crates three ways: `au mcp` (an MCP server that shows groups, then crates and their commands, runs crate commands, and makes or changes flows), plain `au` commands in a shell, and flow files that Ava approves for more automated work. Every action still waits for Ava's yes.
+- The AI reaches crates three ways: `au mcp` (an MCP server that shows groups, then crates and their commands, runs crate commands, and makes or changes flows), plain `au` commands in a shell, and flow files that Ava approves for more automated work. The visitor asks for a yes only for permanent delete commands.
 - The GUI is only a front end for `au`: each button saves typing a command. It also has a drag-and-drop flowchart view for making flows. Its plan: [gui.md](gui.md).
 
-**Built today:** the GUI's crate list, running commands with the yes, and Logs; `ctx` already reads a flow's values before `config.toml`. **Not built yet:** flows, `au mcp`, the GUI's flowchart.
+**Built today:** the GUI's crate list, running commands and asking for a yes only for permanent deletes, and Logs; `ctx` already reads a flow's values before `config.toml`. **Not built yet:** flows, `au mcp`, the GUI's flowchart.

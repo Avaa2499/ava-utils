@@ -25,6 +25,7 @@ help = "Notes whose title contains the text, ignoring case (empty finds all): fi
 [[commands]]
 name = "delete"
 help = "Delete one note by its exact title: delete <title>"
+permanent = true
 
 [[settings]]
 name = "folder"
