@@ -8,6 +8,7 @@ mod tests;
 
 use au_core::{Ctx, Level};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -254,9 +255,5 @@ fn wait(delay: Duration, ctx: &dyn Ctx<Response>) -> Result<(), Error> {
 }
 
 fn fingerprint(value: &str) -> String {
-    ring::digest::digest(&ring::digest::SHA256, value.as_bytes())
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    format!("{:x}", Sha256::digest(value.as_bytes()))
 }

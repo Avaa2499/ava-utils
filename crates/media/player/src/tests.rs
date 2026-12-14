@@ -1,11 +1,10 @@
 use super::*;
 use au_core::TestCtx;
 use std::fs::{File, FileTimes};
-use std::process::Command;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-static TOOL_ACCESS: Mutex<()> = Mutex::new(());
+#[path = "fake_mpv_build.rs"]
+mod fake_mpv_build;
 
 struct Scratch {
     ctx: TestCtx<Response>,
@@ -29,21 +28,7 @@ impl Scratch {
     }
 
     fn backend(&self) {
-        let _access = TOOL_ACCESS.lock().unwrap();
-        let source = self.ctx.data_dir.join("mpv.c");
-        fs::write(&source, include_str!("fake_mpv.c")).unwrap();
-        let output = Command::new("cc")
-            .env("CCACHE_DISABLE", "1")
-            .args(["-shared", "-fPIC", "-o"])
-            .arg(&self.ctx.settings["libmpv_path"])
-            .arg(source)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        fake_mpv_build::build(Path::new(&self.ctx.settings["libmpv_path"]));
     }
 
     fn play(&mut self, captions: Option<Captions>) -> Result<Response, Error> {

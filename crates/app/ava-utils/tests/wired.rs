@@ -13,6 +13,8 @@ use serde_json::Value;
 
 #[path = "../../../system/bluetooth/src/fake_bluez.rs"]
 mod fake_bluez;
+#[path = "../../../media/player/src/fake_mpv_build.rs"]
+mod fake_mpv_build;
 
 const BIN: &str = env!("CARGO_BIN_EXE_ava-utils");
 
@@ -1279,26 +1281,9 @@ fn playback_log_records_a_player_report_and_shows_where_to_resume() {
 fn player_reports_playback_activity_through_the_registered_command() {
     let home = Home::new("player", "");
     let library = home.dir.join("fake-mpv.so");
-    let source = home.dir.join("fake-mpv.c");
     {
         let _access = SCRIPT_ACCESS.lock().unwrap_or_else(|e| e.into_inner());
-        fs::write(
-            &source,
-            include_str!("../../../media/player/src/fake_mpv.c"),
-        )
-        .unwrap();
-        let result = Command::new("cc")
-            .env("CCACHE_DISABLE", "1")
-            .args(["-shared", "-fPIC", "-o"])
-            .arg(&library)
-            .arg(&source)
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
+        fake_mpv_build::build(&library);
     }
     fs::write(
         home.dir.join("config.toml"),

@@ -39,8 +39,12 @@ Shared code goes in a library crate in `crates/lib/`.
 Every crate is in [crates.md](crates.md), generated from [crate-list.md](crate-list.md). To see them as a map:
 
 ```
-python3 tools/crate-map/gen.py docs/crate-list.md tools/crate-map/template.html crate-map.html
+just crate-map
+just crate-map-check
+cargo run -q --manifest-path tools/tier-check/Cargo.toml --bin crate-map -- show docs/crate-list.md downloader
 ```
+
+Open `crate-map.html` in a browser. Use `just crate-map-check` to check whether an existing map is current. Use `show` to list a crate's direct dependencies and users in the terminal.
 
 ## Benchmarks
 

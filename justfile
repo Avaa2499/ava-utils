@@ -10,6 +10,12 @@ test:
 crates:
     cargo run -q --release --manifest-path tools/tier-check/Cargo.toml -- docs/crate-list.md --write docs/crates.md
 
+crate-map:
+    cargo run -q --manifest-path tools/tier-check/Cargo.toml --bin crate-map -- generate docs/crate-list.md tools/crate-map/template.html crate-map.html
+
+crate-map-check:
+    cargo run -q --manifest-path tools/tier-check/Cargo.toml --bin crate-map -- check docs/crate-list.md tools/crate-map/template.html crate-map.html
+
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
     cargo clippy --manifest-path tools/tier-check/Cargo.toml --all-targets -- -D warnings

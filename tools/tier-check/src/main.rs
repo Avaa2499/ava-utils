@@ -4,7 +4,7 @@
 //! crates.md.
 
 mod check;
-mod parse;
+use tier_check::parse;
 mod render;
 #[cfg(test)]
 mod tests;

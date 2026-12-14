@@ -86,9 +86,10 @@ don't expand.** No new crates until P0–P2 are done.
    [attachment-saver](crates/mail/attachment-saver/Cargo.toml); 0.10 in
    [todo-list](crates/planning/todo-list/Cargo.toml), [encrypter](crates/files/encrypter/Cargo.toml),
    [camera-capture](crates/media/camera-capture/Cargo.toml) and
-   [crash-reporter](crates/system/crash-reporter/Cargo.toml); [downloader](crates/network/downloader/Cargo.toml)
-   uses `ring`. Unify (workspace dependency), and do the planned `ring` → pure-Rust swap if
-   decided (openquestions 4.5). Same for `zip`: 8 in
+   [crash-reporter](crates/system/crash-reporter/Cargo.toml) and
+   [downloader](crates/network/downloader/Cargo.toml). Downloader now uses `sha2` 0.10 for
+   fingerprints (Ava's decision, openquestions 4.5). Its TLS stack still uses `ring`.
+   Unify (workspace dependency). Same for `zip`: 8 in
    [compression](crates/files/compression/Cargo.toml), 9.9 in
    [text-extractor](crates/text/text-extractor/Cargo.toml); both are compiled in. In all,
    `Cargo.lock` has 858 packages, 53 of them in more than one version, mostly through other
@@ -488,15 +489,16 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
       members get extra tier errors ([check.rs:116](tools/tier-check/src/check.rs#L116)). It refuses
       every circle, even one with a declared feedback arrow
       ([check.rs:36](tools/tier-check/src/check.rs#L36)); what it should do waits on openquestions 1.2.
-    - The git-ignored `crate-map.html` lists 126 crates against 88 and nothing checks it.
-      (Done 2026-12-10: the crate-map scripts read multi-digit tiers.)
+    - **Done 2026-12-14.** `just crate-map` generates the git-ignored `crate-map.html` from
+      the current list. `just crate-map-check` detects a stale copy.
 67. **Benchmarks** (found 2026-12-09).
     - **Done 2026-12-10:** `ipc run` refuses to run in a folder with `Cargo.toml` or `.git`
       (it deletes `inbox`, `log` and the sockets where it runs); `run_all.sh` stops on a failed
       build, puts `msgsize_max` back on any exit, and ends with DONE WITH FAILURES when a method
-      failed; RESULTS.md now says the 991st time, which is what `summary.py` takes.
-    - "p99" in [ipc/summary.py:15](benchmarks/ipc/summary.py#L15) is the slowest run for the
-      100-run rows. The main tables ran without the required machine check
+      failed.
+    - **Done 2026-12-14.** [ipc-summary](benchmarks/ipc/src/bin/ipc-summary.rs) uses nearest-rank
+      p99 (the 99th of 100 or 990th of 1,000) and reads all sizes in both saved CSVs.
+      The main tables ran without the required machine check
       ([RESULTS.md:5](benchmarks/ipc/RESULTS.md#L5)). `run_all.sh` deletes the previous results
       before it starts ([run_all.sh:10](benchmarks/ipc/run_all.sh#L10)).
     - process-vs-thread clones 1 MiB per trip on the channel side but reuses the socket buffer
