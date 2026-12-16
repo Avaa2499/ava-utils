@@ -455,6 +455,28 @@ fn stops_without_writing_a_task() {
 }
 
 #[test]
+fn a_held_lock_does_not_block_a_stopped_job() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.path("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    scratch.0.stop_after_emits = Some(0);
+    let started = std::time::Instant::now();
+    assert!(matches!(
+        scratch.call("add", add("Task", None)),
+        Err(Error::Stopped)
+    ));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    held.unlock().unwrap();
+}
+
+#[test]
 fn concurrent_retries_share_one_write_and_reply() {
     let scratch = Scratch::new();
     let mut other = TestCtx::new(scratch.0.data_dir.clone());

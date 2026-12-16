@@ -488,3 +488,25 @@ fn keeps_a_temp_file_named_by_a_failed_journal() {
     scratch.call("find", find_request("")).unwrap();
     assert!(temp.is_file());
 }
+
+#[test]
+fn a_held_lock_does_not_block_a_stopped_job() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    scratch.0.stop_after_emits = Some(0);
+    let started = std::time::Instant::now();
+    assert!(matches!(
+        scratch.call("create", create("First", "")),
+        Err(Error::Stopped)
+    ));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    held.unlock().unwrap();
+}

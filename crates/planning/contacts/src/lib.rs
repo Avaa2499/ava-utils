@@ -3,7 +3,7 @@
 use au_core::{Ctx, Level};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -130,12 +130,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     let data = ctx.data_dir().canonicalize()?;
     let jobs = data.join("jobs");
     fs::create_dir_all(&jobs)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(jobs.join(".lock"))?;
-    lock.lock()?;
+    let _lock = lock(&jobs, ctx)?;
     jobs::recover(&jobs, ctx)?;
 
     let file = data.join(file);
@@ -274,6 +269,26 @@ fn read_book(path: &Path, ctx: &mut dyn Ctx<Response>) -> Result<String, Error> 
         return Err(io::Error::new(io::ErrorKind::InvalidData, "NUL in vCard file").into());
     }
     Ok(source)
+}
+
+fn lock(jobs: &Path, ctx: &dyn Ctx<Response>) -> Result<File, Error> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(jobs.join(".lock"))?;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(TryLockError::WouldBlock) => {
+                if ctx.stopping() {
+                    return Err(Error::Stopped);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
 }
 
 fn check_stop(ctx: &dyn Ctx<Response>) -> Result<(), Error> {

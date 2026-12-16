@@ -4,7 +4,7 @@ use au_core::{Ctx, Level};
 use cards::{Problem, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -116,12 +116,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
             io::Error::new(io::ErrorKind::InvalidData, "expected a regular jobs folder").into(),
         );
     }
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(records.join(".lock"))?;
-    lock.lock()?;
+    let _lock = lock(&records, ctx)?;
     check_stop(ctx)?;
     jobs::recover(&records, ctx)?;
 
@@ -200,6 +195,26 @@ fn calendar_path(data: &Path, jobs: &Path, ctx: &dyn Ctx<Response>) -> Result<Pa
         Ok(parent) => Ok(parent.join(name)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(file),
         Err(error) => Err(error.into()),
+    }
+}
+
+fn lock(records: &Path, ctx: &dyn Ctx<Response>) -> Result<File, Error> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(records.join(".lock"))?;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(TryLockError::WouldBlock) => {
+                if ctx.stopping() {
+                    return Err(Error::Stopped);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
     }
 }
 

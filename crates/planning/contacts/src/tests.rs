@@ -259,6 +259,26 @@ fn stops_without_writing() {
 }
 
 #[test]
+fn a_held_lock_does_not_block_a_stopped_job() {
+    let dir = Scratch::new();
+    let jobs = dir.0.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    let mut ctx = TestCtx::new(&dir.0);
+    ctx.stop_after_emits = Some(0);
+    let started = std::time::Instant::now();
+    assert!(matches!(run(add("Ada"), &mut ctx), Err(Error::Stopped)));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    held.unlock().unwrap();
+}
+
+#[test]
 fn cleans_old_temps_and_prunes_jobs_by_setting() {
     let dir = Scratch::new();
     let jobs = dir.0.join("jobs");

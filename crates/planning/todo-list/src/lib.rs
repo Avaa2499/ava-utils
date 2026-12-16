@@ -3,7 +3,7 @@
 use au_core::{Ctx, Level};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -118,6 +118,26 @@ impl From<io::Error> for Error {
     }
 }
 
+fn lock(jobs: &Path, ctx: &dyn Ctx<Response>) -> Result<File, Error> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(jobs.join(".lock"))?;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(TryLockError::WouldBlock) => {
+                if ctx.stopping() {
+                    return Err(Error::Stopped);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
+}
+
 fn check_stop(ctx: &dyn Ctx<Response>) -> Result<(), Error> {
     if ctx.stopping() {
         Err(Error::Stopped)
@@ -192,12 +212,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         value: file,
     })?;
     let path = parent.join(name);
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(jobs.join(".lock"))?;
-    lock.lock()?;
+    let _lock = lock(&jobs, ctx)?;
     jobs::recover(&jobs, ctx)?;
     jobs::prune(&data, None, None, ctx)?;
     jobs::prune(&jobs, None, Some(retention), ctx)?;
