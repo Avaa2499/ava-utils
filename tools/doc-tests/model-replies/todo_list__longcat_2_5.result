@@ -1,0 +1,18 @@
+
+running 11 tests
+test add_without_title_is_an_error ... ok
+test file_setting_accepts_an_absolute_path ... ok
+test add_without_due_stores_task_as_not_done ... ok
+test due_and_all_on_empty_list_succeed ... ok
+test duplicate_titles_are_kept_as_two_tasks ... ok
+test change_updates_title_due_and_done_state ... ok
+test tick_marks_done_and_removes_from_due ... ok
+test unicode_and_odd_characters_survive_a_round_trip ... ok
+test tick_unknown_uid_reports_error_without_losing_data ... ok
+test all_sorts_by_due_date_with_undated_last ... ok
+test due_returns_undone_tasks_at_or_before_the_moment_only ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/todo_list__longcat_2_5.rs (target/debug/build/doc-tests/7b9875647ec70fc2/out/todo_list__longcat_2_5-7b9875647ec70fc2)

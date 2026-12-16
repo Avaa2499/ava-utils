@@ -1,0 +1,10 @@
+[package]
+name = "doc-tests"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde_json = "1"
+
+# Standalone: keep the repo's root workspace from claiming this project.
+[workspace]

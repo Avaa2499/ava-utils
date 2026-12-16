@@ -1,0 +1,19 @@
+
+running 12 tests
+test added_task_is_written_as_an_icalendar_vtodo_in_the_crate_data_file ... ok
+test adding_the_same_title_twice_keeps_two_separate_tasks ... ok
+test add_accepts_unicode_titles_and_reports_them_back ... ok
+test empty_title_and_missing_arguments_never_panic_the_crate ... ok
+test change_title_replaces_the_title_and_keeps_the_due_date ... ok
+test all_lists_tasks_sorted_by_due_date_with_undated_last ... ok
+test change_done_and_not_done_flags_move_the_task_between_due_lists ... ok
+test file_setting_honours_absolute_and_relative_paths ... ok
+test change_no_due_and_due_flags_set_and_clear_the_due_date ... ok
+test tick_marks_the_task_done_so_it_stops_showing_as_due ... ok
+test due_returns_only_not_done_tasks_due_at_or_before_the_moment ... ok
+test unknown_uid_is_an_error_and_changes_nothing ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/todo_list__qwen3_8_flash.rs (target/debug/build/doc-tests/13cf1f044aff1c09/out/todo_list__qwen3_8_flash-13cf1f044aff1c09)

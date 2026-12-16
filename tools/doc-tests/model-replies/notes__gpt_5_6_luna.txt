@@ -1,0 +1,218 @@
+```rust
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use doc_tests::Home;
+
+fn markdown_files(root: &Path) -> Vec<PathBuf> {
+    fn visit(path: &Path, out: &mut Vec<PathBuf>) {
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    visit(&path, out);
+                } else if path.extension().is_some_and(|ext| ext == "md") {
+                    out.push(path);
+                }
+            }
+        }
+    }
+
+    let mut files = Vec::new();
+    visit(root, &mut files);
+    files
+}
+
+fn markdown_text(root: &Path) -> String {
+    markdown_files(root)
+        .into_iter()
+        .filter_map(|path| fs::read_to_string(path).ok())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn json_contains(value: &serde_json::Value, needle: &str) -> bool {
+    match value {
+        serde_json::Value::String(value) => value.contains(needle),
+        serde_json::Value::Array(values) => values.iter().any(|value| json_contains(value, needle)),
+        serde_json::Value::Object(values) => values.values().any(|value| json_contains(value, needle)),
+        _ => false,
+    }
+}
+
+// "Saves, changes and finds notes." — crates/planning/notes/README.md
+#[test]
+fn create_saves_a_markdown_note() {
+    let home = Home::new();
+    let reply = home.run(&["notes", "create", "shopping", "eggs, milk"]);
+
+    assert!(reply.ok(), "{}", reply.stderr);
+    assert!(json_contains(&reply.json(), "shopping") || reply.stdout.contains("shopping"));
+
+    let notes = home.path().join("notes");
+    let text = markdown_text(&notes);
+    assert!(text.contains("eggs, milk"));
+    assert!(text.contains("shopping"));
+}
+
+// "Each note is a plain Markdown file in one folder, so any editor can open them without this crate." — crates/planning/notes/README.md
+#[test]
+fn create_writes_a_plain_markdown_file() {
+    let home = Home::new();
+    let reply = home.run(&["notes", "create", "plain-note", "plain body"]);
+
+    assert!(reply.ok(), "{}", reply.stderr);
+
+    let notes = home.path().join("notes");
+    let files = markdown_files(&notes);
+    assert!(!files.is_empty());
+    assert!(files.iter().any(|path| {
+        fs::read_to_string(path)
+            .map(|text| text.contains("plain body"))
+            .unwrap_or(false)
+    }));
+}
+
+// "Notes whose title contains the text, ignoring case (empty finds all): find-by-title <text>" — crates/planning/notes/manifest.toml
+#[test]
+fn find_by_title_is_case_insensitive() {
+    let home = Home::new();
+    assert!(home
+        .run(&["notes", "create", "ShoppingList", "eggs"])
+        .ok());
+
+    let reply = home.run(&["notes", "find-by-title", "shopping"]);
+    assert!(reply.ok(), "{}", reply.stderr);
+    assert!(
+        reply.stdout.to_lowercase().contains("shopping")
+            || json_contains(&reply.json(), "ShoppingList")
+    );
+}
+
+// "Notes whose title contains the text, ignoring case (empty finds all): find-by-title <text>" — crates/planning/notes/manifest.toml
+#[test]
+fn empty_find_returns_two_notes() {
+    let home = Home::new();
+    assert!(home.run(&["notes", "create", "first", "one"]).ok());
+    assert!(home.run(&["notes", "create", "second", "two"]).ok());
+
+    let reply = home.run(&["notes", "find-by-title", ""]);
+    assert!(reply.ok(), "{}", reply.stderr);
+    assert!(
+        (reply.stdout.contains("first") && reply.stdout.contains("second"))
+            || (json_contains(&reply.json(), "first") && json_contains(&reply.json(), "second"))
+    );
+}
+
+// "Notes whose title contains the text, ignoring case (empty finds all): find-by-title <text>" — crates/planning/notes/manifest.toml
+#[test]
+fn unicode_and_odd_characters_are_accepted_as_titles_and_bodies() {
+    let home = Home::new();
+    let title = "café/β? !";
+    let body = "naïve — 日本語\nline two";
+
+    let reply = home.run(&["notes", "create", title, body]);
+    assert!(reply.ok(), "{}", reply.stderr);
+
+    let text = markdown_text(&home.path().join("notes"));
+    assert!(text.contains(title));
+    assert!(text.contains(body));
+
+    let found = home.run(&["notes", "find-by-title", "CAFÉ"]);
+    assert!(found.ok(), "{}", found.stderr);
+}
+
+// "Change a note's body, title, or both: change <title> [--title <new title>] [--body <new body>]" — crates/planning/notes/manifest.toml
+#[test]
+fn change_updates_body_and_title() {
+    let home = Home::new();
+    assert!(home
+        .run(&["notes", "create", "old-title", "old body"])
+        .ok());
+
+    let reply = home.run(&[
+        "notes",
+        "change",
+        "old-title",
+        "--title",
+        "new-title",
+        "--body",
+        "new body",
+    ]);
+    assert!(reply.ok(), "{}", reply.stderr);
+
+    let text = markdown_text(&home.path().join("notes"));
+    assert!(text.contains("new-title"));
+    assert!(text.contains("new body"));
+    assert!(!text.contains("old body"));
+}
+
+// "`delete` needs a yes in the terminal or GUI." — crates/planning/notes/README.md
+#[test]
+fn delete_requires_confirmation() {
+    let home = Home::new();
+    assert!(home
+        .run(&["notes", "create", "keep-me", "body"])
+        .ok());
+
+    let reply = home.run_with_input(&["notes", "delete", "keep-me"], "n\n");
+    assert!(!reply.ok());
+
+    let text = markdown_text(&home.path().join("notes"));
+    assert!(text.contains("keep-me"));
+    assert!(text.contains("body"));
+}
+
+// "`delete` needs a yes in the terminal or GUI." — crates/planning/notes/README.md
+#[test]
+fn confirmed_delete_removes_the_note() {
+    let home = Home::new();
+    assert!(home
+        .run(&["notes", "create", "remove-me", "temporary"])
+        .ok());
+
+    let reply = home.run_with_input(&["notes", "delete", "remove-me"], "y\n");
+    assert!(reply.ok(), "{}", reply.stderr);
+
+    let text = markdown_text(&home.path().join("notes"));
+    assert!(!text.contains("temporary"));
+    let find = home.run(&["notes", "find-by-title", "remove-me"]);
+    assert!(find.ok(), "{}", find.stderr);
+    assert!(!find.stdout.contains("remove-me") || !json_contains(&find.json(), "remove-me"));
+}
+
+// "Delete one note by its exact title: delete <title>" — crates/planning/notes/manifest.toml
+#[test]
+fn delete_does_not_match_a_partial_title() {
+    let home = Home::new();
+    assert!(home
+        .run(&["notes", "create", "full title", "body"])
+        .ok());
+
+    let reply = home.run_with_input(&["notes", "delete", "full"], "y\n");
+    assert!(!reply.ok());
+
+    let text = markdown_text(&home.path().join("notes"));
+    assert!(text.contains("body"));
+}
+
+// "Save a new note: create <title> <body>" — crates/planning/notes/manifest.toml
+#[test]
+fn duplicate_creation_returns_a_reply_without_corrupting_existing_note() {
+    let home = Home::new();
+    assert!(home
+        .run(&["notes", "create", "duplicate", "original"])
+        .ok());
+
+    let _second = home.run(&["notes", "create", "duplicate", "replacement"]);
+
+    let text = markdown_text(&home.path().join("notes"));
+    assert!(text.contains("original") || text.contains("replacement"));
+}
+```
+
+### GAPS:
+- The docs do not define duplicate-title behavior.
+- They do not specify JSON reply fields or exact output formats.
+- They do not specify behavior for missing notes or empty titles/bodies.
+- They do not document Markdown filenames or note-file layout beyond the folder and extension.

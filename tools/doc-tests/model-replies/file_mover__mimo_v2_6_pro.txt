@@ -1,0 +1,495 @@
+```rust
+use doc_tests::Home;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn write_file(path: &Path, contents: &str) {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(path, contents).unwrap();
+}
+
+fn abs(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|e| panic!("cannot resolve {}: {e}", path.display()))
+}
+
+fn s(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
+
+fn find_with_content(dir: &Path, needle: &[u8]) -> Option<PathBuf> {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if fs::read(&path).map(|b| b.as_slice() == needle).unwrap_or(false) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+fn find_naming(dir: &Path, needle: &[u8], skip_logs: bool) -> Option<PathBuf> {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if skip_logs && path.components().any(|c| c.as_os_str() == "logs") {
+                continue;
+            }
+            let hit = fs::read(&path)
+                .map(|hay| hay.windows(needle.len()).any(|w| w == needle))
+                .unwrap_or(false);
+            if hit {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+fn count_files(dir: &Path) -> usize {
+    fs::read_dir(dir)
+        .map(|rd| rd.flatten().filter(|e| e.path().is_file()).count())
+        .unwrap_or(0)
+}
+
+fn set_trash_root(home: &Home) -> PathBuf {
+    let root = home.path().join("trash-root");
+    fs::create_dir_all(root.join("files")).unwrap();
+    fs::create_dir_all(root.join("info")).unwrap();
+    let root = abs(&root);
+    let escaped = root
+        .display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    write_file(
+        &home.path().join("config.toml"),
+        &format!("[file-mover]\ntrash_folder = \"{escaped}\"\n"),
+    );
+    root
+}
+
+// crates/files/file-mover/manifest.toml: "Copy files into a directory: copy [--keep-both] <directory> <file>..."
+#[test]
+fn copy_one_file_into_a_directory() {
+    let home = Home::new();
+    let base = home.path().join("copy-one");
+    let dest = base.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let src = base.join("src.txt");
+    write_file(&src, "copy me\n");
+    let (dest, src) = (abs(&dest), abs(&src));
+
+    let reply = home.run(&["file-mover", "copy", s(&dest), s(&src)]);
+
+    assert!(
+        reply.ok(),
+        "copy must succeed, exit code {}: {} {}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(
+        fs::read_to_string(dest.join("src.txt")).unwrap(),
+        "copy me\n",
+        "the copy must hold the same bytes"
+    );
+    assert!(src.exists(), "a copy must leave the source where it is");
+}
+
+// crates/files/file-mover/manifest.toml: "Move files into a directory: move [--keep-both] <directory> <file>..."
+#[test]
+fn move_one_file_into_a_directory() {
+    let home = Home::new();
+    let base = home.path().join("move-one");
+    let dest = base.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let src = base.join("src.txt");
+    write_file(&src, "move me\n");
+    let (dest, src) = (abs(&dest), abs(&src));
+
+    let reply = home.run(&["file-mover", "move", s(&dest), s(&src)]);
+
+    assert!(
+        reply.ok(),
+        "move must succeed, exit code {}: {} {}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(
+        fs::read_to_string(dest.join("src.txt")).unwrap(),
+        "move me\n",
+        "the moved file must hold the same bytes"
+    );
+    assert!(!src.exists(), "a move must take the source away");
+}
+
+// crates/files/file-mover/manifest.toml: "Copy files into a directory: copy [--keep-both] <directory> <file>..."
+#[test]
+fn copy_two_files_at_once() {
+    let home = Home::new();
+    let base = home.path().join("copy-two");
+    let dest = base.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let one = base.join("one.txt");
+    let two = base.join("two.txt");
+    write_file(&one, "first\n");
+    write_file(&two, "second\n");
+    let (dest, one, two) = (abs(&dest), abs(&one), abs(&two));
+
+    let reply = home.run(&["file-mover", "copy", s(&dest), s(&one), s(&two)]);
+
+    assert!(
+        reply.ok(),
+        "copying two files in one job must succeed, exit code {}: {} {}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(fs::read_to_string(dest.join("one.txt")).unwrap(), "first\n");
+    assert_eq!(fs::read_to_string(dest.join("two.txt")).unwrap(), "second\n");
+}
+
+// crates/files/file-mover/README.md: "Copies, moves, trashes or deletes files."
+#[test]
+fn copy_empty_file_and_odd_unicode_names() {
+    let home = Home::new();
+    let base = home.path().join("odd-names");
+    let dest = base.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let empty = base.join("empty.txt");
+    write_file(&empty, "");
+    let odd_name = "héllo wörld 'quo\"te' & ;brackets [x] 🚀.txt";
+    let odd = base.join(odd_name);
+    write_file(&odd, "odd bytes ✓\n");
+    let (dest, empty, odd) = (abs(&dest), abs(&empty), abs(&odd));
+
+    let reply = home.run(&["file-mover", "copy", s(&dest), s(&empty), s(&odd)]);
+
+    assert!(
+        reply.ok(),
+        "copy must handle an empty file and an odd unicode name, exit code {}: {} {}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(
+        fs::metadata(dest.join("empty.txt")).unwrap().len(),
+        0,
+        "an empty file must stay empty"
+    );
+    let copied = dest.join(odd.file_name().unwrap());
+    assert_eq!(
+        fs::read_to_string(&copied).unwrap(),
+        "odd bytes ✓\n",
+        "an odd unicode name must survive the copy unchanged"
+    );
+}
+
+// crates/files/file-mover/README.md: "If a destination already exists, it skips the file or keeps both."
+#[test]
+fn move_skips_a_file_that_already_exists() {
+    let home = Home::new();
+    let base = home.path().join("skip-move");
+    let dest = base.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    write_file(&dest.join("skipme.txt"), "destination version\n");
+    let src = base.join("skipme.txt");
+    write_file(&src, "source version\n");
+    let (dest, src) = (abs(&dest), abs(&src));
+
+    let reply = home.run(&["file-mover", "move", s(&dest), s(&src)]);
+
+    assert_eq!(
+        fs::read_to_string(dest.join("skipme.txt")).unwrap(),
+        "destination version\n",
+        "the file already in the destination must not be touched: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(
+        fs::read_to_string(&src).unwrap(),
+        "source version\n",
+        "a skipped move must leave the source in place: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(
+        count_files(&dest),
+        1,
+        "a skipped file must not add anything to the destination: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+}
+
+// crates/files/file-mover/README.md: "If a destination already exists, it skips the file or keeps both."
+#[test]
+fn copy_keep_both_keeps_both_files() {
+    let home = Home::new();
+    let base = home.path().join("keep-both");
+    let dest = base.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    write_file(&dest.join("both.txt"), "destination version\n");
+    let src = base.join("both.txt");
+    write_file(&src, "source version\n");
+    let (dest, src) = (abs(&dest), abs(&src));
+
+    let reply = home.run(&["file-mover", "copy", "--keep-both", s(&dest), s(&src)]);
+
+    assert!(
+        reply.ok(),
+        "copy --keep-both must succeed, exit code {}: {} {}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(
+        count_files(&dest),
+        2,
+        "both versions must end up in the destination: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(
+        fs::read_to_string(dest.join("both.txt")).unwrap(),
+        "destination version\n",
+        "the file that was already there must be untouched"
+    );
+    assert!(
+        find_with_content(&dest, b"source version\n").is_some(),
+        "the kept second copy must hold the source bytes: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(src.exists(), "a copy must leave the source in place");
+}
+
+// docs/architecture.md: "Errors are sent back as messages and never crash the crate."
+#[test]
+fn missing_file_is_reported_as_an_error() {
+    let home = Home::new();
+    let base = home.path().join("missing");
+    let dest = base.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let base = abs(&base);
+    let dest = base.join("dest");
+    let missing = base.join("nope-gone.txt");
+
+    let reply = home.run(&["file-mover", "copy", s(&dest), s(&missing)]);
+
+    assert!(
+        !reply.ok(),
+        "a missing file must come back as an error, exit code {}: {} {}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(
+        reply.stdout.contains("nope-gone.txt") || reply.stderr.contains("nope-gone.txt"),
+        "the error message must name the missing file: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(
+        count_files(&dest),
+        0,
+        "nothing may be copied when a source is missing"
+    );
+}
+
+// crates/files/file-mover/manifest.toml: "Home trash root (auto uses XDG_DATA_HOME or HOME), or an absolute path to a trash root with files and info folders"
+#[test]
+fn trash_puts_files_in_the_configured_trash_root() {
+    let home = Home::new();
+    let root = set_trash_root(&home);
+    let base = home.path().join("trash-one");
+    let src = base.join("tobin.txt");
+    write_file(&src, "bin me\n");
+    let src = abs(&src);
+
+    let reply = home.run(&["file-mover", "trash", s(&src)]);
+
+    assert!(
+        reply.ok(),
+        "trash must succeed, exit code {}: {} {}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(!src.exists(), "a trashed file must leave its old place");
+    assert!(
+        find_with_content(&root, b"bin me\n").is_some(),
+        "the file must land inside the configured trash root: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(
+        find_naming(&root.join("info"), b"tobin.txt", false).is_some(),
+        "the info folder must hold a record naming where the file came from: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+}
+
+// crates/files/file-mover/README.md: "`delete --confirm` also needs a yes in a terminal or in the GUI."
+#[test]
+fn delete_without_a_yes_deletes_nothing() {
+    let home = Home::new();
+    let root = set_trash_root(&home);
+    let base = home.path().join("no-yes");
+    let src = base.join("keep-me.txt");
+    write_file(&src, "keep me safe\n");
+    let src = abs(&src);
+    let setup = home.run(&["file-mover", "trash", s(&src)]);
+    assert!(
+        setup.ok(),
+        "setup: trash must succeed: {} {}",
+        setup.stdout,
+        setup.stderr
+    );
+    assert!(
+        find_with_content(&root, b"keep me safe\n").is_some(),
+        "setup: the file must be in the trash"
+    );
+
+    let reply = home.run(&["file-mover", "delete", "--confirm", s(&src)]);
+
+    assert!(
+        find_with_content(&root, b"keep me safe\n").is_some(),
+        "without a yes nothing may be permanently deleted: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+}
+
+// crates/files/file-mover/manifest.toml: "Permanently delete selected trash files after user approval: delete --confirm <file>..."
+#[test]
+fn delete_with_a_yes_removes_trash_files() {
+    let home = Home::new();
+    let root = set_trash_root(&home);
+    let base = home.path().join("with-yes");
+    let src = base.join("purge-me.txt");
+    write_file(&src, "purge me now\n");
+    let src = abs(&src);
+    let setup = home.run(&["file-mover", "trash", s(&src)]);
+    assert!(
+        setup.ok(),
+        "setup: trash must succeed: {} {}",
+        setup.stdout,
+        setup.stderr
+    );
+
+    let mut reply = home.run_with_input(&["file-mover", "delete", "--confirm", s(&src)], "y\n");
+    if let Some(entry) = find_with_content(&root, b"purge me now\n") {
+        reply = home.run_with_input(&["file-mover", "delete", "--confirm", s(&entry)], "y\n");
+    }
+
+    assert!(
+        reply.ok(),
+        "delete after the yes must succeed, exit code {}: {} {}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(!src.exists(), "the original file must not come back");
+    assert!(
+        find_with_content(home.path(), b"purge me now\n").is_none(),
+        "the file must be gone from disk for good: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+}
+
+// crates/files/file-mover/README.md: "A copy is verified by hash before a move removes the original, so a failed copy never loses the file."
+#[test]
+fn a_move_that_cannot_complete_keeps_the_file() {
+    let home = Home::new();
+    let base = home.path().join("never-lost");
+    let dest = base.join("dest");
+    fs::create_dir_all(dest.join("block.txt")).unwrap();
+    let src = base.join("block.txt");
+    write_file(&src, "never lose me\n");
+    let (dest, src) = (abs(&dest), abs(&src));
+
+    let reply = home.run(&["file-mover", "move", s(&dest), s(&src)]);
+
+    assert_eq!(
+        fs::read_to_string(&src).unwrap(),
+        "never lose me\n",
+        "the original must survive a move that does not complete: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(
+        dest.join("block.txt").is_dir(),
+        "the blocking directory must be left alone: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+}
+
+// crates/files/file-mover/README.md: "It keeps a record of what it did (what, from where, to where, when), so anything can be undone and storage-report can show what was freed."
+#[test]
+fn job_record_shows_what_it_did() {
+    let home = Home::new();
+    let base = home.path().join("record-test");
+    let dest = base.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let src = base.join("record-src.txt");
+    write_file(&src, "record me\n");
+    let (dest, src) = (abs(&dest), abs(&src));
+
+    let reply = home.run(&["file-mover", "copy", s(&dest), s(&src)]);
+
+    assert!(
+        reply.ok(),
+        "copy must succeed, exit code {}: {} {}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    let store = home.path().join("file-mover");
+    assert!(
+        store.is_dir(),
+        "file-mover must keep what it makes in {}",
+        store.display()
+    );
+    assert!(
+        find_naming(&store, b"record-src.txt", true).is_some(),
+        "a kept record or job reply outside the logs must name the file that was copied: {} {}",
+        reply.stdout,
+        reply.stderr
+    );
+}
+```
+
+GAPS:
+- Exit codes are never documented. The tests assume 0 on success and non-zero on an error; what `au` returns for a skip or a declined yes is unstated.
+- `delete --confirm <file>...` says "selected trash files" but not whether `<file>` is the file's original path or its path under the trash root's `files/` folder; the delete tests try the original path first, then the found trash entry.
+- Whether `delete` refuses a file that was never trashed ("Trash before delete.") or trashes-then-purges it is not said; and whether `--confirm` is mandatory is not said.
+- The yes prompt is unspecified (accepted answers, wording) and the README says "in a terminal or in the GUI" while the tests feed "y\n" over stdin; whether a non-tty answer counts is not stated.
+- Nothing says whether `file-mover` itself enforces the yes. rules.md says the visitor asks for it, and that any same-user program can send jobs straight to a crate's socket without one.
+- The record of "what, from where, to where, when" and the kept job replies (`job_memory_days`) have no documented format or location; the test only looks for any non-log file under `file-mover/` naming the copied file, and nothing says when replies expire.
+- `copy`/`move` when the destination directory does not exist is unstated (tests create the directory); likewise what `--keep-both` names the second file (tests match by content and count).
+- The trash layout inside the root ("files and info folders") is not specified: names, `.trashinfo`, path encoding. The tests search by content and file name only.
+- `trash_folder = "auto"` points at the real `$XDG_DATA_HOME`/`$HOME`, not `AU_HOME`; that `config.toml` lives in `AU_HOME` is only implied by "AU_HOME replaces the install folder".
+- How the reply reports skipped files (manifest `gives`) is undocumented, so the skip tests only check the disk.
+- Not addressed by the docs at all: filenames starting with `-` (no `--` separator documented), non-UTF-8 names, directories as sources, and partial failure in a multi-file job.

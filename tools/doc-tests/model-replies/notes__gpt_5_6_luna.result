@@ -1,0 +1,51 @@
+
+running 10 tests
+test create_writes_a_plain_markdown_file ... ok
+test create_saves_a_markdown_note ... FAILED
+test delete_requires_confirmation ... FAILED
+test change_updates_body_and_title ... FAILED
+test delete_does_not_match_a_partial_title ... ok
+test duplicate_creation_returns_a_reply_without_corrupting_existing_note ... ok
+test unicode_and_odd_characters_are_accepted_as_titles_and_bodies ... FAILED
+test confirmed_delete_removes_the_note ... ok
+test empty_find_returns_two_notes ... ok
+test find_by_title_is_case_insensitive ... ok
+
+failures:
+
+---- create_saves_a_markdown_note stdout ----
+
+thread 'create_saves_a_markdown_note' (8) panicked at tests/notes__gpt_5_6_luna.rs:54:5:
+assertion failed: text.contains("shopping")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- delete_requires_confirmation stdout ----
+
+thread 'delete_requires_confirmation' (11) panicked at tests/notes__gpt_5_6_luna.rs:161:5:
+assertion failed: text.contains("keep-me")
+
+---- change_updates_body_and_title stdout ----
+
+thread 'change_updates_body_and_title' (6) panicked at tests/notes__gpt_5_6_luna.rs:144:5:
+assertion failed: text.contains("new-title")
+
+---- unicode_and_odd_characters_are_accepted_as_titles_and_bodies stdout ----
+
+thread 'unicode_and_odd_characters_are_accepted_as_titles_and_bodies' (67) panicked at tests/notes__gpt_5_6_luna.rs:114:5:
+notes: invalid note title "café/β? !"
+
+
+
+failures:
+    change_updates_body_and_title
+    create_saves_a_markdown_note
+    delete_requires_confirmation
+    unicode_and_odd_characters_are_accepted_as_titles_and_bodies
+
+test result: FAILED. 6 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/notes__gpt_5_6_luna.rs (target/debug/build/doc-tests/94e894fdcef615f5/out/notes__gpt_5_6_luna-94e894fdcef615f5)
+error: test failed, to rerun pass `--test notes__gpt_5_6_luna`
+error: 1 target failed:
+    `--test notes__gpt_5_6_luna`

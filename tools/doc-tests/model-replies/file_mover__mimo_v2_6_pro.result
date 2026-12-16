@@ -1,0 +1,51 @@
+
+running 12 tests
+test a_move_that_cannot_complete_keeps_the_file ... ok
+test copy_keep_both_keeps_both_files ... ok
+test copy_empty_file_and_odd_unicode_names ... ok
+test copy_one_file_into_a_directory ... ok
+test copy_two_files_at_once ... ok
+test job_record_shows_what_it_did ... ok
+test delete_without_a_yes_deletes_nothing ... ok
+test delete_with_a_yes_removes_trash_files ... FAILED
+test move_one_file_into_a_directory ... ok
+test missing_file_is_reported_as_an_error ... FAILED
+test move_skips_a_file_that_already_exists ... ok
+test trash_puts_files_in_the_configured_trash_root ... ok
+
+failures:
+
+---- delete_with_a_yes_removes_trash_files stdout ----
+
+thread 'delete_with_a_yes_removes_trash_files' (11) panicked at tests/file_mover__mimo_v2_6_pro.rs:404:5:
+delete after the yes must succeed, exit code 1:  file-mover delete requires approval at a terminal
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- missing_file_is_reported_as_an_error stdout ----
+
+thread 'missing_file_is_reported_as_an_error' (62) panicked at tests/file_mover__mimo_v2_6_pro.rs:297:5:
+a missing file must come back as an error, exit code 0: {
+  "operations": [],
+  "skipped": [
+    {
+      "path": "/tmp/doc-tests-5-16/missing/nope-gone.txt",
+      "reason": "No such file or directory (os error 2)"
+    }
+  ],
+  "stopped": false
+}
+ 
+
+
+failures:
+    delete_with_a_yes_removes_trash_files
+    missing_file_is_reported_as_an_error
+
+test result: FAILED. 10 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/file_mover__mimo_v2_6_pro.rs (target/debug/build/doc-tests/0b70420a124b4393/out/file_mover__mimo_v2_6_pro-0b70420a124b4393)
+error: test failed, to rerun pass `--test file_mover__mimo_v2_6_pro`
+error: 1 target failed:
+    `--test file_mover__mimo_v2_6_pro`

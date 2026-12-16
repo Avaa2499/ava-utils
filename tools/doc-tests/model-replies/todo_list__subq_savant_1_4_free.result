@@ -1,0 +1,19 @@
+
+running 12 tests
+test all_on_an_empty_list_succeeds_and_shows_no_tasks ... ok
+test tasks_are_stored_as_icalendar_vtodos_in_a_local_file ... ok
+test commands_missing_their_arguments_fail_cleanly ... ok
+test add_puts_a_task_in_the_list ... ok
+test the_file_setting_can_point_the_calendar_elsewhere ... ok
+test change_renames_a_task ... ok
+test all_sorts_by_due_date_with_undated_tasks_last ... ok
+test unicode_and_special_characters_survive_a_round_trip ... ok
+test due_lists_only_not_done_tasks_due_at_or_before_the_moment ... ok
+test the_same_title_twice_makes_two_independent_tasks ... ok
+test tick_marks_a_task_done ... ok
+test change_updates_done_state_and_due_date ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/todo_list__subq_savant_1_4_free.rs (target/debug/build/doc-tests/ef1bdd4791960368/out/todo_list__subq_savant_1_4_free-ef1bdd4791960368)

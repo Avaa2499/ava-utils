@@ -1,0 +1,622 @@
+```rust
+use doc_tests::Home;
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn create_dir(path: &Path) {
+    fs::create_dir_all(path).unwrap();
+}
+
+fn write_file(path: &Path, contents: &[u8]) {
+    fs::write(path, contents).unwrap();
+}
+
+fn path_arg(path: &Path) -> String {
+    path.to_str()
+        .expect("test paths must be valid UTF-8")
+        .to_owned()
+}
+
+fn collect_regular_files(dir: &Path, files: &mut Vec<PathBuf>, skip_logs: bool) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+
+    for entry in entries {
+        let entry = entry.unwrap();
+        let file_type = entry.file_type().unwrap();
+
+        if file_type.is_dir() {
+            let name = entry.file_name();
+            if skip_logs && name.as_os_str() == OsStr::new("logs") {
+                continue;
+            }
+            collect_regular_files(&entry.path(), files, skip_logs);
+        } else if file_type.is_file() {
+            files.push(entry.path());
+        }
+    }
+}
+
+fn regular_files(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    collect_regular_files(root, &mut files, false);
+    files
+}
+
+fn record_files(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    collect_regular_files(root, &mut files, true);
+    files
+}
+
+fn files_with_content(root: &Path, expected: &[u8]) -> Vec<PathBuf> {
+    regular_files(root)
+        .into_iter()
+        .filter(|path| {
+            fs::read(path)
+                .map(|contents| contents == expected)
+                .unwrap_or(false)
+        })
+        .collect()
+}
+
+fn contains_bytes(data: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || needle.len() > data.len() {
+        return false;
+    }
+
+    data.windows(needle.len()).any(|window| window == needle)
+}
+
+fn has_record(root: &Path, source: &Path, destination: &Path) -> bool {
+    let source = source.to_string_lossy();
+    let destination = destination.to_string_lossy();
+
+    record_files(root).into_iter().any(|path| {
+        let Ok(data) = fs::read(path) else {
+            return false;
+        };
+
+        contains_bytes(&data, source.as_bytes())
+            && contains_bytes(&data, destination.as_bytes())
+    })
+}
+
+fn configure_trash(home: &Home, root: &Path) {
+    let escaped = root
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+
+    fs::write(
+        home.path().join("config.toml"),
+        format!("[file-mover]\ntrash_folder = \"{escaped}\"\n"),
+    )
+    .unwrap();
+}
+
+fn configured_trash(home: &Home) -> PathBuf {
+    let root = home.path().join("trash-root");
+    create_dir(&root.join("files"));
+    create_dir(&root.join("info"));
+
+    let root = fs::canonicalize(root).unwrap();
+    configure_trash(home, &root);
+    root
+}
+
+// crates/files/file-mover/README.md: "Copies, moves, trashes or deletes files."
+// crates/files/file-mover/README.md: "It keeps a record of what it did (what, from where, to where, when), so anything can be undone and storage-report can show what was freed."
+#[test]
+fn copy_copies_contents_and_records_the_operation() {
+    let home = Home::new();
+    let input = home.path().join("input");
+    let destination = home.path().join("output");
+    create_dir(&input);
+    create_dir(&destination);
+
+    let source = input.join("report.txt");
+    write_file(&source, b"copy payload");
+
+    let source = fs::canonicalize(source).unwrap();
+    let destination = fs::canonicalize(destination).unwrap();
+    let source_arg = path_arg(&source);
+    let destination_arg = path_arg(&destination);
+
+    let reply = home.run(&[
+        "file-mover",
+        "copy",
+        destination_arg.as_str(),
+        source_arg.as_str(),
+    ]);
+
+    assert!(
+        reply.ok(),
+        "copy failed: code={}, stdout={}, stderr={}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert_eq!(fs::read(&source).unwrap(), b"copy payload");
+
+    let copied = files_with_content(&destination, b"copy payload");
+    assert_eq!(copied.len(), 1, "unexpected copied files: {copied:?}");
+
+    assert!(
+        has_record(
+            &home.path().join("file-mover"),
+            &source,
+            &destination
+        ),
+        "no on-disk record contained both source {source:?} and destination {destination:?}"
+    );
+}
+
+// crates/files/file-mover/README.md: "A copy is verified by hash before a move removes the original, so a failed copy never loses the file."
+#[test]
+fn move_keeps_the_source_when_copying_fails() {
+    let home = Home::new();
+    let input = home.path().join("input");
+    create_dir(&input);
+
+    let source = input.join("document.txt");
+    write_file(&source, b"move payload");
+    let source = fs::canonicalize(source).unwrap();
+    let source_arg = path_arg(&source);
+
+    let blocked_destination = home.path().join("destination-is-a-file");
+    write_file(&blocked_destination, b"not a directory");
+    let blocked_destination = fs::canonicalize(blocked_destination).unwrap();
+    let blocked_destination_arg = path_arg(&blocked_destination);
+
+    let failed = home.run(&[
+        "file-mover",
+        "move",
+        blocked_destination_arg.as_str(),
+        source_arg.as_str(),
+    ]);
+
+    assert!(!failed.ok(), "moving into a non-directory should fail");
+    assert!(source.exists(), "a failed move removed its source");
+    assert_eq!(fs::read(&source).unwrap(), b"move payload");
+
+    let destination = home.path().join("output");
+    create_dir(&destination);
+    let destination = fs::canonicalize(destination).unwrap();
+    let destination_arg = path_arg(&destination);
+
+    let reply = home.run(&[
+        "file-mover",
+        "move",
+        destination_arg.as_str(),
+        source_arg.as_str(),
+    ]);
+
+    assert!(reply.ok(), "valid move failed");
+    assert!(!source.exists(), "successful move left its source behind");
+
+    let moved = files_with_content(&destination, b"move payload");
+    assert_eq!(moved.len(), 1, "unexpected moved files: {moved:?}");
+}
+
+// crates/files/file-mover/README.md: "If a destination already exists, it skips the file or keeps both."
+#[test]
+fn copy_skips_an_existing_destination_by_default() {
+    let home = Home::new();
+    let input = home.path().join("input");
+    let destination = home.path().join("output");
+    create_dir(&input);
+    create_dir(&destination);
+
+    let existing = destination.join("same-name.txt");
+    write_file(&existing, b"existing contents");
+
+    let source = input.join("same-name.txt");
+    write_file(&source, b"new contents");
+
+    let source = fs::canonicalize(source).unwrap();
+    let destination = fs::canonicalize(destination).unwrap();
+    let source_arg = path_arg(&source);
+    let destination_arg = path_arg(&destination);
+
+    let reply = home.run(&[
+        "file-mover",
+        "copy",
+        destination_arg.as_str(),
+        source_arg.as_str(),
+    ]);
+
+    assert!(
+        reply.ok(),
+        "copy failed: code={}, stdout={}, stderr={}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(source.exists(), "copy removed its source");
+    assert_eq!(fs::read(&existing).unwrap(), b"existing contents");
+    assert!(
+        files_with_content(&destination, b"new contents").is_empty(),
+        "the conflicting destination was overwritten or duplicated"
+    );
+    assert_eq!(regular_files(&destination).len(), 1);
+}
+
+// crates/files/file-mover/README.md: "If a destination already exists, it skips the file or keeps both."
+#[test]
+fn copy_keep_both_preserves_the_existing_destination() {
+    let home = Home::new();
+    let input = home.path().join("input");
+    let destination = home.path().join("output");
+    create_dir(&input);
+    create_dir(&destination);
+
+    let existing = destination.join("same-name.txt");
+    write_file(&existing, b"existing contents");
+
+    let source = input.join("same-name.txt");
+    write_file(&source, b"new contents");
+
+    let source = fs::canonicalize(source).unwrap();
+    let destination = fs::canonicalize(destination).unwrap();
+    let source_arg = path_arg(&source);
+    let destination_arg = path_arg(&destination);
+
+    let reply = home.run(&[
+        "file-mover",
+        "copy",
+        "--keep-both",
+        destination_arg.as_str(),
+        source_arg.as_str(),
+    ]);
+
+    assert!(
+        reply.ok(),
+        "copy failed: code={}, stdout={}, stderr={}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(source.exists(), "copy removed its source");
+    assert_eq!(fs::read(&existing).unwrap(), b"existing contents");
+
+    let files = regular_files(&destination);
+    assert_eq!(files.len(), 2, "keep-both did not retain two files: {files:?}");
+    assert_eq!(
+        files_with_content(&destination, b"new contents").len(),
+        1,
+        "the new contents were not retained exactly once"
+    );
+}
+
+// crates/files/file-mover/manifest.toml: "Send files to the trash: trash <file>..."
+// crates/files/file-mover/README.md: "Copies, moves, trashes or deletes files."
+#[test]
+fn trash_removes_the_source_and_stores_the_file() {
+    let home = Home::new();
+    let trash_root = configured_trash(&home);
+    let input = home.path().join("input");
+    create_dir(&input);
+
+    let source = input.join("discarded.txt");
+    write_file(&source, b"trash payload");
+    let source = fs::canonicalize(source).unwrap();
+    let source_arg = path_arg(&source);
+
+    let reply = home.run(&["file-mover", "trash", source_arg.as_str()]);
+
+    assert!(
+        reply.ok(),
+        "trash failed: code={}, stdout={}, stderr={}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(!source.exists(), "trash left the source in place");
+
+    let trashed = files_with_content(&trash_root, b"trash payload");
+    assert_eq!(trashed.len(), 1, "unexpected trashed files: {trashed:?}");
+}
+
+// crates/files/file-mover/README.md: "`delete --confirm` also needs a yes in a terminal or in the GUI."
+#[test]
+fn permanent_delete_without_confirmation_keeps_the_trashed_file() {
+    let home = Home::new();
+    let trash_root = configured_trash(&home);
+    let input = home.path().join("input");
+    create_dir(&input);
+
+    let source = input.join("keep-until-approved.txt");
+    write_file(&source, b"protected payload");
+    let source = fs::canonicalize(source).unwrap();
+    let source_arg = path_arg(&source);
+
+    let trashed = home.run(&["file-mover", "trash", source_arg.as_str()]);
+    assert!(
+        trashed.ok(),
+        "trash failed: code={}, stdout={}, stderr={}",
+        trashed.code,
+        trashed.stdout,
+        trashed.stderr
+    );
+
+    let payloads = files_with_content(&trash_root, b"protected payload");
+    assert_eq!(payloads.len(), 1);
+    let payload = &payloads[0];
+    let payload_arg = path_arg(payload);
+
+    let reply = home.run(&[
+        "file-mover",
+        "delete",
+        "--confirm",
+        payload_arg.as_str(),
+    ]);
+
+    assert!(!reply.ok(), "permanent delete succeeded without confirmation");
+    assert!(payload.exists(), "unconfirmed permanent delete removed the file");
+}
+
+// crates/files/file-mover/README.md: "Trash before delete."
+// crates/files/file-mover/manifest.toml: "Permanently delete selected trash files after user approval: delete --confirm <file>..."
+#[test]
+fn confirmed_permanent_delete_removes_only_trashed_files() {
+    let home = Home::new();
+    let trash_root = configured_trash(&home);
+    let input = home.path().join("input");
+    create_dir(&input);
+
+    let ordinary = input.join("ordinary.txt");
+    write_file(&ordinary, b"not in trash");
+    let ordinary = fs::canonicalize(ordinary).unwrap();
+    let ordinary_arg = path_arg(&ordinary);
+
+    let ordinary_reply = home.run_with_input(
+        &[
+            "file-mover",
+            "delete",
+            "--confirm",
+            ordinary_arg.as_str(),
+        ],
+        "y\n",
+    );
+    assert!(
+        ordinary.exists(),
+        "a file outside the trash was permanently deleted: code={}, stdout={}, stderr={}",
+        ordinary_reply.code,
+        ordinary_reply.stdout,
+        ordinary_reply.stderr
+    );
+
+    let source = input.join("approved.txt");
+    write_file(&source, b"approved payload");
+    let source = fs::canonicalize(source).unwrap();
+    let source_arg = path_arg(&source);
+
+    let trashed = home.run(&["file-mover", "trash", source_arg.as_str()]);
+    assert!(
+        trashed.ok(),
+        "trash failed: code={}, stdout={}, stderr={}",
+        trashed.code,
+        trashed.stdout,
+        trashed.stderr
+    );
+
+    let payloads = files_with_content(&trash_root, b"approved payload");
+    assert_eq!(payloads.len(), 1);
+    let payload = &payloads[0];
+    let payload_arg = path_arg(payload);
+
+    let reply = home.run_with_input(
+        &[
+            "file-mover",
+            "delete",
+            "--confirm",
+            payload_arg.as_str(),
+        ],
+        "y\n",
+    );
+
+    assert!(
+        reply.ok(),
+        "confirmed permanent delete failed: code={}, stdout={}, stderr={}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(!payload.exists(), "confirmed permanent delete left the file");
+}
+
+// crates/files/file-mover/manifest.toml: "Copy files into a directory: copy [--keep-both] <directory> <file>..."
+// crates/files/file-mover/README.md: "Copies, moves, trashes or deletes files."
+#[test]
+fn copy_handles_an_empty_file() {
+    let home = Home::new();
+    let input = home.path().join("input");
+    let destination = home.path().join("output");
+    create_dir(&input);
+    create_dir(&destination);
+
+    let source = input.join("empty.txt");
+    write_file(&source, b"");
+
+    let source = fs::canonicalize(source).unwrap();
+    let destination = fs::canonicalize(destination).unwrap();
+    let source_arg = path_arg(&source);
+    let destination_arg = path_arg(&destination);
+
+    let reply = home.run(&[
+        "file-mover",
+        "copy",
+        destination_arg.as_str(),
+        source_arg.as_str(),
+    ]);
+
+    assert!(
+        reply.ok(),
+        "copy failed: code={}, stdout={}, stderr={}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(source.exists());
+    assert_eq!(fs::metadata(&source).unwrap().len(), 0);
+
+    let copied = regular_files(&destination);
+    assert_eq!(copied.len(), 1, "unexpected copied files: {copied:?}");
+    assert_eq!(fs::read(&copied[0]).unwrap().len(), 0);
+}
+
+// crates/files/file-mover/manifest.toml: "Copy files into a directory: copy [--keep-both] <directory> <file>..."
+// crates/files/file-mover/README.md: "Copies, moves, trashes or deletes files."
+#[test]
+fn copy_handles_odd_characters_and_unicode_in_file_names() {
+    let home = Home::new();
+    let input = home.path().join("input");
+    let destination = home.path().join("output");
+    create_dir(&input);
+    create_dir(&destination);
+
+    let source = input.join("odd ; & | $ 'name' — ünïcodé 😀.txt");
+    write_file(&source, b"unicode payload");
+
+    let source = fs::canonicalize(source).unwrap();
+    let destination = fs::canonicalize(destination).unwrap();
+    let source_arg = path_arg(&source);
+    let destination_arg = path_arg(&destination);
+
+    let reply = home.run(&[
+        "file-mover",
+        "copy",
+        destination_arg.as_str(),
+        source_arg.as_str(),
+    ]);
+
+    assert!(
+        reply.ok(),
+        "copy failed: code={}, stdout={}, stderr={}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(source.exists());
+
+    let copied = regular_files(&destination);
+    assert_eq!(copied.len(), 1, "unexpected copied files: {copied:?}");
+    assert_eq!(fs::read(&copied[0]).unwrap(), b"unicode payload");
+}
+
+// docs/architecture.md: "Errors are sent back as messages and never crash the crate."
+// crates/files/file-mover/manifest.toml: "Copy files into a directory: copy [--keep-both] <directory> <file>..."
+#[test]
+fn copy_with_no_file_or_a_missing_file_is_an_error() {
+    let home = Home::new();
+    let input = home.path().join("input");
+    let destination = home.path().join("output");
+    create_dir(&input);
+    create_dir(&destination);
+
+    let destination = fs::canonicalize(destination).unwrap();
+    let destination_arg = path_arg(&destination);
+
+    let no_files = home.run(&["file-mover", "copy", destination_arg.as_str()]);
+    assert!(!no_files.ok(), "copy without a file should fail");
+
+    let missing = fs::canonicalize(input).unwrap().join("missing.txt");
+    let missing_arg = path_arg(&missing);
+    let missing_file = home.run(&[
+        "file-mover",
+        "copy",
+        destination_arg.as_str(),
+        missing_arg.as_str(),
+    ]);
+
+    assert!(!missing_file.ok(), "copy of a missing file should fail");
+    assert!(regular_files(&destination).is_empty());
+}
+
+// crates/files/file-mover/manifest.toml: "Copy files into a directory: copy [--keep-both] <directory> <file>..."
+// crates/files/file-mover/README.md: "If a destination already exists, it skips the file or keeps both."
+#[test]
+fn duplicate_source_in_one_copy_does_not_create_a_duplicate() {
+    let home = Home::new();
+    let input = home.path().join("input");
+    let destination = home.path().join("output");
+    create_dir(&input);
+    create_dir(&destination);
+
+    let source = input.join("once.txt");
+    write_file(&source, b"duplicate payload");
+
+    let source = fs::canonicalize(source).unwrap();
+    let destination = fs::canonicalize(destination).unwrap();
+    let source_arg = path_arg(&source);
+    let destination_arg = path_arg(&destination);
+
+    let reply = home.run(&[
+        "file-mover",
+        "copy",
+        destination_arg.as_str(),
+        source_arg.as_str(),
+        source_arg.as_str(),
+    ]);
+
+    assert!(
+        reply.ok(),
+        "copy failed: code={}, stdout={}, stderr={}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(source.exists(), "copy removed its source");
+
+    let copied = files_with_content(&destination, b"duplicate payload");
+    assert_eq!(copied.len(), 1, "duplicate input was copied more than once");
+    assert_eq!(regular_files(&destination).len(), 1);
+}
+
+// crates/files/file-mover/manifest.toml: "Move files into a directory: move [--keep-both] <directory> <file>..."
+// crates/files/file-mover/README.md: "Copies, moves, trashes or deletes files."
+#[test]
+fn move_handles_two_files_at_once() {
+    let home = Home::new();
+    let input = home.path().join("input");
+    let destination = home.path().join("output");
+    create_dir(&input);
+    create_dir(&destination);
+
+    let first = input.join("first.txt");
+    let second = input.join("second.txt");
+    write_file(&first, b"first payload");
+    write_file(&second, b"second payload");
+
+    let first = fs::canonicalize(first).unwrap();
+    let second = fs::canonicalize(second).unwrap();
+    let destination = fs::canonicalize(destination).unwrap();
+    let first_arg = path_arg(&first);
+    let second_arg = path_arg(&second);
+    let destination_arg = path_arg(&destination);
+
+    let reply = home.run(&[
+        "file-mover",
+        "move",
+        destination_arg.as_str(),
+        first_arg.as_str(),
+        second_arg.as_str(),
+    ]);
+
+    assert!(
+        reply.ok(),
+        "move failed: code={}, stdout={}, stderr={}",
+        reply.code,
+        reply.stdout,
+        reply.stderr
+    );
+    assert!(!first.exists(), "first source was not moved");
+    assert!(!second.exists(), "second source was not moved");
+    assert_eq!(regular_files(&destination).len(), 2);
+    assert_eq!(files_with_content(&destination, b"first payload").len(), 1);
+    assert_eq!(files_with_content(&destination, b"second payload").len(), 1);
+}
+```

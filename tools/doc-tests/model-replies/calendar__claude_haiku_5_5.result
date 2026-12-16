@@ -1,0 +1,19 @@
+
+running 12 tests
+test between_on_empty_calendar_succeeds ... ok
+test add_creates_file_in_calendar_folder ... ok
+test absolute_file_setting_is_used ... ok
+test bad_input_does_not_crash_crate ... ok
+test add_keeps_unicode_title_and_place ... ok
+test log_written_in_calendar_logs_folder ... ok
+test relative_file_setting_goes_in_calendar_folder ... ok
+test between_lists_events_sorted_by_start ... ok
+test stored_file_is_icalendar ... ok
+test adding_events_never_removes_earlier_ones ... ok
+test between_includes_overlapping_and_excludes_outside ... ok
+test between_reflects_add_immediately ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/calendar__claude_haiku_5_5.rs (target/debug/build/doc-tests/7be9db95558d1310/out/calendar__claude_haiku_5_5-7be9db95558d1310)

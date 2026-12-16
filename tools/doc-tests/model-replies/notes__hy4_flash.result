@@ -1,0 +1,19 @@
+
+running 12 tests
+test absolute_folder_setting_is_honoured ... ok
+test create_writes_plain_markdown_file ... ok
+test bad_command_reports_error_without_crashing ... ok
+test create_and_find_unicode_and_odd_characters ... ok
+test change_body_only ... ok
+test change_title_only ... ok
+test delete_requires_yes ... ok
+test duplicate_title_does_not_break_the_crate ... ok
+test find_by_title_does_not_search_body ... ok
+test find_by_title_empty_finds_all ... ok
+test delete_matches_exact_title_only ... ok
+test find_by_title_ignores_case ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/notes__hy4_flash.rs (target/debug/build/doc-tests/5200e307bec154ac/out/notes__hy4_flash-5200e307bec154ac)

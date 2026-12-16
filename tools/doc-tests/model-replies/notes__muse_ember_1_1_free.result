@@ -1,0 +1,18 @@
+
+running 11 tests
+test create_saves_plain_markdown_file_in_one_folder ... ok
+test change_body_only_replaces_body ... ok
+test find_by_title_empty_finds_all ... ok
+test change_title_and_body_renames_note ... ok
+test duplicate_title_is_consistent_and_crate_survives ... ok
+test find_by_title_is_case_insensitive_substring ... ok
+test empty_and_missing_arguments_are_graceful ... ok
+test delete_needs_yes_and_uses_exact_title ... ok
+test find_by_title_searches_titles_only_not_bodies ... ok
+test unicode_and_odd_characters_round_trip ... ok
+test missing_notes_error_but_crate_survives ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/notes__muse_ember_1_1_free.rs (target/debug/build/doc-tests/43645832052a7785/out/notes__muse_ember_1_1_free-43645832052a7785)

@@ -1,0 +1,16 @@
+
+running 9 tests
+test add_persists_a_contact_card ... ok
+test find_on_an_empty_contact_file_has_no_match ... ok
+test declining_delete_keeps_the_contact ... ok
+test change_replaces_the_given_email_list ... ok
+test confirming_delete_removes_the_contact ... ok
+test find_matches_names_and_emails_ignoring_case ... ok
+test find_matches_phone_digits_and_requires_at_least_three ... ok
+test add_and_find_unicode_and_unusual_text ... ok
+test find_returns_two_matching_contacts ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/contacts__gpt_6_luna.rs (target/debug/build/doc-tests/d86f0e8178de9b8b/out/contacts__gpt_6_luna-d86f0e8178de9b8b)

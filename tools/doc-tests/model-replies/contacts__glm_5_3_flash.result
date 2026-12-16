@@ -1,0 +1,34 @@
+
+running 12 tests
+test cards_are_stored_as_vcard_in_a_local_file ... ok
+test add_without_a_name_is_rejected ... ok
+test delete_without_a_yes_deletes_nothing ... ok
+test delete_with_a_yes_removes_the_contact ... ok
+test find_by_name_and_by_email_ignoring_case ... ok
+test change_with_unknown_uid_reports_error_and_crate_keeps_working ... ok
+test find_by_phone_digits_needs_at_least_three ... ok
+test change_by_uid_replaces_all_old_values ... FAILED
+test add_with_two_emails_and_two_phones ... ok
+test two_contacts_with_the_same_name_are_both_found ... ok
+test find_reflects_current_state ... ok
+test find_handles_unicode_and_odd_characters ... ok
+
+failures:
+
+---- change_by_uid_replaces_all_old_values stdout ----
+
+thread 'change_by_uid_replaces_all_old_values' (9) panicked at tests/contacts__glm_5_3_flash.rs:211:5:
+assertion failed: !mentions_ci(&by_old_phone, "Chris New")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    change_by_uid_replaces_all_old_values
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/contacts__glm_5_3_flash.rs (target/debug/build/doc-tests/d98bd10da81127d1/out/contacts__glm_5_3_flash-d98bd10da81127d1)
+error: test failed, to rerun pass `--test contacts__glm_5_3_flash`
+error: 1 target failed:
+    `--test contacts__glm_5_3_flash`

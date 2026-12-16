@@ -1,0 +1,19 @@
+
+running 12 tests
+test add_contact_name_only ... ok
+test add_contact_with_email_and_phone ... ok
+test add_contact_odd_characters ... ok
+test add_contact_unicode ... ok
+test delete_without_yes_does_not_delete ... ok
+test change_replaces_all_old_emails ... ok
+test delete_with_yes_succeeds ... ok
+test find_on_empty_store ... ok
+test find_among_multiple_contacts ... ok
+test find_by_email_case_insensitive ... ok
+test find_by_name_case_insensitive ... ok
+test find_by_phone_requires_at_least_three_digits ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/contacts__qwen3_7_plus.rs (target/debug/build/doc-tests/d143d4d11650aa98/out/contacts__qwen3_7_plus-d143d4d11650aa98)

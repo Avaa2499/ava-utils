@@ -1,0 +1,196 @@
+```rust
+use doc_tests::Home;
+
+// "Events overlapping a time range, sorted by start: between <from-ms> <to-ms>" — crates/planning/calendar/manifest.toml
+#[test]
+fn between_returns_an_empty_list_for_an_empty_range() {
+    let home = Home::new();
+    let reply = home.run(&["calendar", "between", "0", "1000"]);
+
+    assert!(reply.ok(), "stderr: {}", reply.stderr);
+    assert_eq!(reply.json().as_array().map(Vec::len), Some(0));
+}
+
+// "Events overlapping a time range, sorted by start: between <from-ms> <to-ms>" — crates/planning/calendar/manifest.toml
+#[test]
+fn between_returns_added_events() {
+    let home = Home::new();
+    let add = home.run(&["calendar", "add", "Standup", "1000", "2000"]);
+    assert!(add.ok(), "stderr: {}", add.stderr);
+
+    let reply = home.run(&["calendar", "between", "0", "3000"]);
+    assert!(reply.ok(), "stderr: {}", reply.stderr);
+
+    let events = reply.json().as_array().expect("events should be an array");
+    assert_eq!(events.len(), 1);
+    assert!(reply.stdout.contains("Standup"));
+}
+
+// "Events overlapping a time range, sorted by start: between <from-ms> <to-ms>" — crates/planning/calendar/manifest.toml
+#[test]
+fn between_finds_events_overlapping_either_side_of_the_range() {
+    let home = Home::new();
+    for (title, start, end) in [
+        ("Before", 100, 200),
+        ("Overlaps start", 190, 210),
+        ("Inside", 250, 300),
+        ("Overlaps end", 390, 410),
+        ("After", 500, 600),
+    ] {
+        let reply = home.run(&[
+            "calendar", "add", title, &start.to_string(), &end.to_string(),
+        ]);
+        assert!(reply.ok(), "stderr: {}", reply.stderr);
+    }
+
+    let reply = home.run(&["calendar", "between", "200", "400"]);
+    assert!(reply.ok(), "stderr: {}", reply.stderr);
+
+    assert!(reply.stdout.contains("Overlaps start"));
+    assert!(reply.stdout.contains("Inside"));
+    assert!(reply.stdout.contains("Overlaps end"));
+    assert!(!reply.stdout.contains("Before"));
+    assert!(!reply.stdout.contains("After"));
+}
+
+// "Events overlapping a time range, sorted by start: between <from-ms> <to-ms>" — crates/planning/calendar/manifest.toml
+#[test]
+fn between_sorts_events_by_start_time() {
+    let home = Home::new();
+    for (title, start) in [("Later", "300"), ("Earlier", "100"), ("Middle", "200")] {
+        let reply = home.run(&["calendar", "add", title, start, "1000"]);
+        assert!(reply.ok(), "stderr: {}", reply.stderr);
+    }
+
+    let reply = home.run(&["calendar", "between", "0", "2000"]);
+    assert!(reply.ok(), "stderr: {}", reply.stderr);
+
+    let earlier = reply.stdout.find("Earlier").expect("Earlier should appear");
+    let middle = reply.stdout.find("Middle").expect("Middle should appear");
+    let later = reply.stdout.find("Later").expect("Later should appear");
+    assert!(earlier < middle && middle < later, "stdout: {}", reply.stdout);
+}
+
+// "Add an event at whole-second precision: add <title> <start-ms> [<end-ms>] [--place <place>]" — crates/planning/calendar/manifest.toml
+#[test]
+fn add_creates_an_event_and_persists_it_in_the_calendar_file() {
+    let home = Home::new();
+    let reply = home.run(&[
+        "calendar", "add", "Dinner", "1700000000000", "1700003600000",
+        "--place", "Café Ω",
+    ]);
+    assert!(reply.ok(), "stderr: {}", reply.stderr);
+
+    let calendar = home.path().join("calendar.ics");
+    assert!(calendar.is_file(), "expected {}", calendar.display());
+    let contents = std::fs::read_to_string(&calendar).unwrap();
+    assert!(contents.contains("Dinner"));
+    assert!(contents.contains("Café Ω"));
+}
+
+// "The .ics file, relative to the data folder unless absolute" — crates/planning/calendar/manifest.toml
+#[test]
+fn add_writes_to_an_absolute_calendar_file() {
+    let home = Home::new();
+    let directory = home.path().join("calendar-files");
+    std::fs::create_dir_all(&directory).unwrap();
+    let calendar = directory.join("custom.ics");
+    let calendar_text = calendar.to_str().unwrap().to_owned();
+
+    let reply = home.run(&[
+        "calendar", "add", "Absolute", "1000", "2000", "--file", &calendar_text,
+    ]);
+
+    assert!(reply.ok(), "stderr: {}", reply.stderr);
+    assert!(calendar.is_file(), "expected {}", calendar.display());
+    let contents = std::fs::read_to_string(&calendar).unwrap();
+    assert!(contents.contains("Absolute"));
+}
+
+// "Add an event at whole-second precision: add <title> <start-ms> [<end-ms>] [--place <place>]" — crates/planning/calendar/manifest.toml
+#[test]
+fn add_accepts_unicode_odd_characters_and_an_omitted_end() {
+    let home = Home::new();
+    let title = "Résumé — 東京 🦀";
+    let reply = home.run(&["calendar", "add", title, "1000"]);
+
+    assert!(reply.ok(), "stderr: {}", reply.stderr);
+    assert!(reply.stdout.contains(title));
+
+    let query = home.run(&["calendar", "between", "0", "2000"]);
+    assert!(query.ok(), "stderr: {}", query.stderr);
+    assert!(query.stdout.contains(title));
+}
+
+// "Add an event at whole-second precision: add <title> <start-ms> [<end-ms>] [--place <place>]" — crates/planning/calendar/manifest.toml
+#[test]
+fn add_rejects_a_missing_start_time() {
+    let home = Home::new();
+    let reply = home.run(&["calendar", "add", "Missing start"]);
+
+    assert!(!reply.ok());
+    assert!(!reply.stdout.contains("Missing start"));
+    assert!(!home.path().join("calendar.ics").exists());
+}
+
+// "Add an event at whole-second precision: add <title> <start-ms> [<end-ms>] [--place <place>]" — crates/planning/calendar/manifest.toml
+#[test]
+fn add_rejects_a_non_numeric_start_time() {
+    let home = Home::new();
+    let reply = home.run(&["calendar", "add", "Bad start", "not-a-number"]);
+
+    assert!(!reply.ok());
+    assert!(!home.path().join("calendar.ics").exists());
+}
+
+// "Add an event at whole-second precision: add <title> <start-ms> [<end-ms>] [--place <place>]" — crates/planning/calendar/manifest.toml
+#[test]
+fn between_rejects_an_inverted_or_invalid_range() {
+    let home = Home::new();
+    let reply = home.run(&["calendar", "between", "2000", "1000"]);
+
+    assert!(!reply.ok());
+    assert!(!reply.stdout.contains('['));
+}
+
+// "Events overlapping a time range, sorted by start: between <from-ms> <to-ms>" — crates/planning/calendar/manifest.toml
+#[test]
+fn duplicate_events_are_kept_as_separate_events() {
+    let home = Home::new();
+    for _ in 0..2 {
+        let reply = home.run(&["calendar", "add", "Repeated", "1000", "2000"]);
+        assert!(reply.ok(), "stderr: {}", reply.stderr);
+    }
+
+    let reply = home.run(&["calendar", "between", "0", "3000"]);
+    assert!(reply.ok(), "stderr: {}", reply.stderr);
+
+    let events = reply.json().as_array().expect("events should be an array");
+    assert_eq!(events.len(), 2);
+}
+
+// "It never deletes or moves events unless asked." — crates/planning/calendar/README.md
+#[test]
+fn adding_another_event_does_not_remove_the_first_one() {
+    let home = Home::new();
+    let first = home.run(&["calendar", "add", "First", "1000", "2000"]);
+    assert!(first.ok(), "stderr: {}", first.stderr);
+
+    let second = home.run(&["calendar", "add", "Second", "3000", "4000"]);
+    assert!(second.ok(), "stderr: {}", second.stderr);
+
+    let reply = home.run(&["calendar", "between", "0", "5000"]);
+    assert!(reply.ok(), "stderr: {}", reply.stderr);
+    assert!(reply.stdout.contains("First"));
+    assert!(reply.stdout.contains("Second"));
+}
+
+GAPS:
+- The docs do not define the JSON reply schema or exact `stdout`/`stderr` wording.
+- The docs do not state whether `between` requires `from < to`, whether boundaries are inclusive, or how overlapping events are represented.
+- The docs do not define validation rules for titles, places, timestamps, or numeric ranges, nor the error messages.
+- The documented `file` setting is not given a command-line syntax, and `job_memory_days` has no documented user-facing behavior.
+- The docs do not specify whether duplicate event titles/times are allowed or how two events are represented when added at once.
+- The docs mention an optional end time and `--place`, but do not document optional arguments, option ordering, or whether other options are accepted.
+- The docs do not specify how events are encoded in the `.ics` file beyond the standard calendar format.
+```

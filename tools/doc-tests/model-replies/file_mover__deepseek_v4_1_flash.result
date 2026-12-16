@@ -1,0 +1,51 @@
+
+running 12 tests
+test copy_multiple_files_including_empty_and_unicode ... ok
+test copy_existing_destination_skips_by_default ... ok
+test copy_keep_both_keeps_existing_and_new_file ... ok
+test copy_file_into_directory ... ok
+test missing_source_commands_fail_without_side_effects ... FAILED
+test move_existing_destination_skips_and_keeps_source ... ok
+test delete_without_yes_leaves_trashed_file_alone ... ok
+test delete_with_yes_permanently_removes_trashed_file ... FAILED
+test move_file_into_directory ... ok
+test move_keep_both_keeps_existing_and_new_file ... ok
+test trash_multiple_files_with_odd_and_unicode_names ... ok
+test trash_sends_file_to_configured_trash_root ... ok
+
+failures:
+
+---- missing_source_commands_fail_without_side_effects stdout ----
+
+thread 'missing_source_commands_fail_without_side_effects' (12) panicked at tests/file_mover__deepseek_v4_1_flash.rs:421:5:
+copy of missing source unexpectedly succeeded: stdout={
+  "operations": [],
+  "skipped": [
+    {
+      "path": "/tmp/doc-tests-5-13/work/not-there.txt",
+      "reason": "No such file or directory (os error 2)"
+    }
+  ],
+  "stopped": false
+}
+ stderr=
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- delete_with_yes_permanently_removes_trashed_file stdout ----
+
+thread 'delete_with_yes_permanently_removes_trashed_file' (10) panicked at tests/file_mover__deepseek_v4_1_flash.rs:399:5:
+confirmed delete failed: code=1 stdout= stderr=file-mover delete requires approval at a terminal
+
+
+
+failures:
+    delete_with_yes_permanently_removes_trashed_file
+    missing_source_commands_fail_without_side_effects
+
+test result: FAILED. 10 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/file_mover__deepseek_v4_1_flash.rs (target/debug/build/doc-tests/d97e1651b3396578/out/file_mover__deepseek_v4_1_flash-d97e1651b3396578)
+error: test failed, to rerun pass `--test file_mover__deepseek_v4_1_flash`
+error: 1 target failed:
+    `--test file_mover__deepseek_v4_1_flash`

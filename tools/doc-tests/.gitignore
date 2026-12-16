@@ -1,0 +1,4 @@
+/target/
+/bin/
+# Rebuild vendor/ with `cargo vendor` in this folder; .cargo/config.toml builds from it offline.
+/vendor/

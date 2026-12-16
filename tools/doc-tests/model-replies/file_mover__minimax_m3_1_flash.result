@@ -1,0 +1,47 @@
+
+running 12 tests
+test copy_keep_both_preserves_the_existing_destination ... ok
+test copy_handles_odd_characters_and_unicode_in_file_names ... ok
+test copy_handles_an_empty_file ... ok
+test copy_skips_an_existing_destination_by_default ... ok
+test duplicate_source_in_one_copy_does_not_create_a_duplicate ... ok
+test copy_copies_contents_and_records_the_operation ... ok
+test copy_with_no_file_or_a_missing_file_is_an_error ... FAILED
+test confirmed_permanent_delete_removes_only_trashed_files ... FAILED
+test move_keeps_the_source_when_copying_fails ... FAILED
+test move_handles_two_files_at_once ... ok
+test trash_removes_the_source_and_stores_the_file ... ok
+test permanent_delete_without_confirmation_keeps_the_trashed_file ... ok
+
+failures:
+
+---- copy_with_no_file_or_a_missing_file_is_an_error stdout ----
+
+thread 'copy_with_no_file_or_a_missing_file_is_an_error' (12) panicked at tests/file_mover__minimax_m3_1_flash.rs:534:5:
+copy of a missing file should fail
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- confirmed_permanent_delete_removes_only_trashed_files stdout ----
+
+thread 'confirmed_permanent_delete_removes_only_trashed_files' (6) panicked at tests/file_mover__minimax_m3_1_flash.rs:420:5:
+confirmed permanent delete failed: code=1, stdout=, stderr=file-mover delete requires approval at a terminal
+
+
+---- move_keeps_the_source_when_copying_fails stdout ----
+
+thread 'move_keeps_the_source_when_copying_fails' (65) panicked at tests/file_mover__minimax_m3_1_flash.rs:180:5:
+moving into a non-directory should fail
+
+
+failures:
+    confirmed_permanent_delete_removes_only_trashed_files
+    copy_with_no_file_or_a_missing_file_is_an_error
+    move_keeps_the_source_when_copying_fails
+
+test result: FAILED. 9 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/file_mover__minimax_m3_1_flash.rs (target/debug/build/doc-tests/cd74aeeaff787f1c/out/file_mover__minimax_m3_1_flash-cd74aeeaff787f1c)
+error: test failed, to rerun pass `--test file_mover__minimax_m3_1_flash`
+error: 1 target failed:
+    `--test file_mover__minimax_m3_1_flash`
