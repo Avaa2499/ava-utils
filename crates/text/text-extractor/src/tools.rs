@@ -1,6 +1,6 @@
 //! Run local format readers with a deadline and a bounded output pipe.
 
-use super::{Error, Response, check_stop, step};
+use super::{Error, OUTPUT_LIMIT, Response, check_stop, step};
 use au_core::Ctx;
 use std::io::{self, Read};
 use std::path::Path;
@@ -9,7 +9,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const TIME_LIMIT: Duration = Duration::from_secs(120);
-const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
 
 pub(super) struct Tools {
     pdftotext: String,

@@ -194,6 +194,58 @@ fn reads_epub_in_spine_order_and_reports_skipped_items() {
 }
 
 #[test]
+fn refuses_docx_member_over_the_limit() {
+    let mut scratch = Scratch::new();
+    let xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:body></w:document>"#,
+        " ".repeat(OUTPUT_LIMIT as usize + 1)
+    );
+    let path = scratch.archive("input.docx", &[("word/document.xml", &xml)]);
+    assert!(matches!(
+        scratch.extract(path, None),
+        Err(Error::InvalidDocument(reason)) if reason == "word/document.xml: member exceeds 64 MiB"
+    ));
+}
+
+#[test]
+fn refuses_odt_member_over_the_limit() {
+    let mut scratch = Scratch::new();
+    let xml = format!(
+        r#"<o:document-content xmlns:o="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:t="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+<o:body><o:text><t:p>{}</t:p></o:text></o:body></o:document-content>"#,
+        " ".repeat(OUTPUT_LIMIT as usize + 1)
+    );
+    let path = scratch.archive("input.odt", &[("content.xml", &xml)]);
+    assert!(matches!(
+        scratch.extract(path, None),
+        Err(Error::InvalidDocument(reason)) if reason == "content.xml: member exceeds 64 MiB"
+    ));
+}
+
+#[test]
+fn refuses_epub_whose_text_passes_the_limit() {
+    let mut scratch = Scratch::new();
+    let chapter = format!("<p>{}</p>", "a".repeat(33 * 1024 * 1024));
+    let path = scratch.archive(
+        "input.epub",
+        &[
+            ("META-INF/container.xml", r#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>"#),
+            ("OPS/book.opf", r#"<package xmlns="http://www.idpf.org/2007/opf"><manifest>
+          <item id="one" href="one.xhtml"/><item id="two" href="two.xhtml"/>
+        </manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>"#),
+            ("OPS/one.xhtml", &chapter),
+            ("OPS/two.xhtml", &chapter),
+        ],
+    );
+    assert!(matches!(
+        scratch.extract(path, None),
+        Err(Error::InvalidDocument(reason)) if reason == "text exceeds 64 MiB"
+    ));
+}
+
+#[test]
 fn pdf_keeps_text_layout_and_page_breaks() {
     let mut scratch = Scratch::new();
     scratch.tool(

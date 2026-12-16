@@ -8,6 +8,8 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+const OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
+
 mod archive;
 mod markup;
 #[cfg(test)]
@@ -184,7 +186,11 @@ fn step(ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
     Ok(())
 }
 
-fn read_text(mut reader: impl Read, ctx: &mut dyn Ctx<Response>) -> Result<String, Error> {
+fn read_text(reader: impl Read, ctx: &mut dyn Ctx<Response>) -> Result<String, Error> {
+    decode(read_bytes(reader, ctx)?)
+}
+
+fn read_bytes(mut reader: impl Read, ctx: &mut dyn Ctx<Response>) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
     let mut chunk = [0; 64 * 1024];
     loop {
@@ -196,6 +202,10 @@ fn read_text(mut reader: impl Read, ctx: &mut dyn Ctx<Response>) -> Result<Strin
         bytes.extend_from_slice(&chunk[..count]);
         ctx.progress();
     }
+    Ok(bytes)
+}
+
+fn decode(bytes: Vec<u8>) -> Result<String, Error> {
     let text = String::from_utf8(bytes).map_err(invalid)?;
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
 }

@@ -1,5 +1,5 @@
 use super::markup::{html, line_break, trim_end};
-use super::{Error, Response, invalid, read_text, step};
+use super::{Error, OUTPUT_LIMIT, Response, decode, invalid, read_bytes, step};
 use au_core::{Ctx, Level};
 use percent_encoding::percent_decode_str;
 use quick_xml::NsReader;
@@ -9,6 +9,7 @@ use quick_xml::name::ResolveResult;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs::File;
+use std::io::Read;
 use zip::ZipArchive;
 
 const WORD_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -26,7 +27,11 @@ fn member(
     let file = archive
         .by_name(name)
         .map_err(|error| invalid(format!("{name}: {error}")))?;
-    read_text(file, ctx)
+    let bytes = read_bytes(file.take(OUTPUT_LIMIT + 1), ctx)?;
+    if bytes.len() as u64 > OUTPUT_LIMIT {
+        return Err(invalid(format!("{name}: member exceeds 64 MiB")));
+    }
+    decode(bytes)
 }
 
 pub(super) fn office(
@@ -252,6 +257,9 @@ pub(super) fn epub(
             Ok(chapter) if !chapter.trim().is_empty() => {
                 line_break(&mut text, 2);
                 text.push_str(chapter.trim());
+                if text.len() as u64 > OUTPUT_LIMIT {
+                    return Err(invalid("text exceeds 64 MiB"));
+                }
             }
             Ok(_) => {}
             Err(Error::Stopped) => return Err(Error::Stopped),
