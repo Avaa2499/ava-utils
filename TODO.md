@@ -43,12 +43,8 @@ P4 = only if it stops being annoying.
    losing data. Also: `emit` holds the pending lock across the socket send
    ([link.rs:239-253](crates/lib/au-core/src/link.rs#L239)), so one slow send blocks every other
    emit and ack.
-4. **GUI arg splitter quoting** ([app/gui/src/args.rs:19](crates/app/gui/src/args.rs#L19)).
-   Backslash inside double quotes is treated as an escape (`"C:\path"` → `C:path`); real shells
-   keep it literal there. Either match shell semantics or document the subset. Also `hint()`
-   strips the command prefix without a word boundary
-   ([args.rs:50](crates/app/gui/src/args.rs#L50)): command `list` also strips from `listing …`.
-   The tests cover only `\"` inside double quotes; add a path with backslashes and a regex.
+4. **Done 2026-12-16.** Arguments follow POSIX double-quote rules, so `C:\path` and regexes keep
+   their backslashes. `hint()` strips the command only as a whole word.
 5. **Done 2026-12-10.** Unbounded name-conflict loops: `file-mover` `target()`
    ([files/file-mover/src/jobs.rs:306](crates/files/file-mover/src/jobs.rs#L306)) and `encrypter`'s
    output name ([files/encrypter/src/jobs.rs:74](crates/files/encrypter/src/jobs.rs#L74)) now stop
@@ -80,22 +76,10 @@ P4 = only if it stops being annoying.
    [text-extractor](crates/text/text-extractor/Cargo.toml); both are compiled in. In all,
    `Cargo.lock` has 858 packages, 53 of them in more than one version, mostly through other
    packages.
-9. **GUI: a status error shows as "Stopped".** `refresh_status`
-   ([app/gui/src/lib.rs:261](crates/app/gui/src/lib.rs#L261), also
-   [:270](crates/app/gui/src/lib.rs#L270)) uses `.unwrap_or(Status::Stopped)`, so a lock-file
-   error looks like a stopped crate. Show it as an error instead. While there: a job's output
-   lines are kept without limit and re-joined every 250 ms
-   ([lib.rs:532](crates/app/gui/src/lib.rs#L532)); keep a ring buffer.
-10. **GUI: a panic in a job thread wedges the job and can take the window down.** The job
-    thread ([app/gui/src/lib.rs:245](crates/app/gui/src/lib.rs#L245)) sets the outcome only on
-    return, and "running" means "no outcome yet" ([lib.rs:81](crates/app/gui/src/lib.rs#L81)), so
-    after a panic the job shows as running forever and Run/Stop are useless. Every job-lock site
-    uses `.expect("job lock")` ([lib.rs:524](crates/app/gui/src/lib.rs#L524),
-    [:248](crates/app/gui/src/lib.rs#L248), [:250](crates/app/gui/src/lib.rs#L250)), so a panic
-    while holding it poisons the lock and the window panics too. The refresh also holds that lock
-    while it sets the Slint properties ([lib.rs:524-559](crates/app/gui/src/lib.rs#L524)); copy the
-    values out first. Catch the panic in the job thread, set the outcome from a drop guard, and
-    recover the lock (`into_inner`).
+9. **Done 2026-12-16.** A status that cannot be read shows as an error with its message. Job output
+   keeps only its last 20,000 bytes as it arrives.
+10. **Done 2026-12-16.** A drop guard ends a panicking job thread as failed. Poisoned job locks are
+    recovered, and `refresh_job` copies values out before it sets Slint properties.
 
 Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
 
