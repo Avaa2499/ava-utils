@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -44,6 +44,7 @@ pub enum Error {
     InvalidSetting(String),
     InvalidRecord(serde_json::Error),
     Conflict(PathBuf),
+    Stopped,
     Io(io::Error),
 }
 
@@ -54,6 +55,7 @@ impl fmt::Display for Error {
             Self::InvalidSetting(value) => write!(f, "invalid job_memory_days: {value:?}"),
             Self::InvalidRecord(error) => write!(f, "invalid attachment job record: {error}"),
             Self::Conflict(path) => write!(f, "unexpected file at {}", path.display()),
+            Self::Stopped => f.write_str("attachment-saver job stopped"),
             Self::Io(error) => error.fmt(f),
         }
     }
@@ -92,7 +94,18 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         .truncate(false)
         .write(true)
         .open(jobs.join(".lock"))?;
-    lock.lock()?;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) => {
+                if ctx.stopping() {
+                    return Err(Error::Stopped);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
     let messages = data.join("messages");
     create_folder(&messages)?;
     sync_dir(&data)?;

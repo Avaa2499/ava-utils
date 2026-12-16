@@ -236,6 +236,25 @@ fn stops_without_saving_more_attachments() {
 }
 
 #[test]
+fn stops_quickly_while_another_holder_has_the_lock() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    scratch.0.stop_after_emits = Some(0);
+    let start = std::time::Instant::now();
+    assert!(matches!(scratch.save("message", &[]), Err(Error::Stopped)));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    drop(held);
+}
+
+#[test]
 fn rejects_invalid_settings_and_message_ids() {
     let mut scratch = Scratch::new();
     for value in ["", "-1", "no", "18446744073709551615"] {

@@ -418,6 +418,28 @@ fn rejects_invalid_settings() {
 }
 
 #[test]
+fn stops_quickly_while_another_holder_has_the_lock() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.file("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    scratch.0.stop_after_emits = Some(0);
+    let start = std::time::Instant::now();
+    assert!(matches!(
+        scratch.call(scratch.convert("out.gif")),
+        Err(Error::Stopped)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    drop(held);
+}
+
+#[test]
 fn prunes_old_temps_and_replies_in_the_configured_folder() {
     let mut scratch = Scratch::new();
     let folder = scratch.file("elsewhere");
