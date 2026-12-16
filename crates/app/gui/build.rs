@@ -6,7 +6,8 @@ use std::path::Path;
 fn main() {
     slint_build::compile("ui/app.slint").expect("compile ui/app.slint");
 
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let crates = Path::new(&manifest_dir).join("../..");
     let mut groups = Vec::new();
     for group in std::fs::read_dir(&crates).expect("read crates/").flatten() {
         let group_name = group.file_name().to_string_lossy().into_owned();
