@@ -1,7 +1,7 @@
 use super::*;
 use au_core::TestCtx;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::time::SystemTime;
 
 struct Scratch {
@@ -456,4 +456,117 @@ fn corrupt_job_record_prevents_a_second_write() {
         Err(Error::JobRecord(_))
     ));
     assert_eq!(scratch.output_count(), 1);
+}
+
+fn failed_journals(jobs: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(jobs)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".pending.failed-")
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[test]
+fn quarantines_a_damaged_pending_journal_and_carries_on() {
+    let mut scratch = Scratch::new();
+    let input = scratch.write("file", b"x");
+    let jobs = scratch.ctx.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+
+    fs::write(jobs.join(".pending"), b"not a journal").unwrap();
+    let first = scratch.pack(Format::Zip, vec![input.clone()]);
+    assert!(!jobs.join(".pending").exists());
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(fs::read(&failed[0]).unwrap(), b"not a journal");
+    assert!(scratch.ctx.logs.iter().any(|line| line.level == Level::Red));
+
+    fs::write(jobs.join(".pending"), b"broken again").unwrap();
+    assert_eq!(scratch.pack(Format::Zip, vec![input]), first);
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 2);
+    assert_ne!(failed[0], failed[1]);
+    assert!(
+        failed
+            .iter()
+            .any(|path| fs::read(path).unwrap() == b"broken again")
+    );
+}
+
+#[test]
+fn keeps_pending_on_a_transient_error() {
+    let mut scratch = Scratch::new();
+    let input = scratch.write("file", b"x");
+    let jobs = scratch.ctx.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let pending = jobs.join(".pending");
+    fs::write(&pending, b"not a journal").unwrap();
+    let mut permissions = fs::metadata(&pending).unwrap().permissions();
+    permissions.set_mode(0o000);
+    fs::set_permissions(&pending, permissions).unwrap();
+    if fs::read(&pending).is_ok() {
+        // Root ignores the mode; skip.
+        let mut permissions = fs::metadata(&pending).unwrap().permissions();
+        permissions.set_mode(0o600);
+        fs::set_permissions(&pending, permissions).unwrap();
+        return;
+    }
+    assert!(matches!(
+        run(
+            Request::Pack {
+                format: Format::Zip,
+                files: vec![input]
+            },
+            &mut scratch.ctx
+        ),
+        Err(Error::Io(_))
+    ));
+    let mut permissions = fs::metadata(&pending).unwrap().permissions();
+    permissions.set_mode(0o600);
+    fs::set_permissions(&pending, permissions).unwrap();
+    assert_eq!(fs::read(&pending).unwrap(), b"not a journal");
+}
+
+#[test]
+fn keeps_a_temp_file_named_by_a_failed_journal() {
+    let mut scratch = Scratch::new();
+    let input = scratch.write("file", b"x");
+    scratch.pack(Format::Zip, vec![input.clone()]);
+    let data = scratch.ctx.data_dir.canonicalize().unwrap();
+    let jobs = data.join("jobs");
+    let output = data.join("output");
+    let temp = output.join(".archive.tmp-kept");
+    fs::write(&temp, b"staged").unwrap();
+    File::options()
+        .write(true)
+        .open(&temp)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(3_601))
+        .unwrap();
+    let record = serde_json::json!({
+        "key": "job-6a6f622d31",
+        "stage": ".archive.tmp-kept",
+        "device": 0,
+        "inode": 0,
+        "reply": Response::Packed {
+            archive: output.join("archive-kept.zip"),
+            skipped: vec![],
+        },
+    });
+    fs::write(
+        jobs.join(".pending.failed-1"),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+
+    scratch.pack(Format::Zip, vec![input]);
+    assert!(temp.is_file());
 }

@@ -1,7 +1,7 @@
 use super::*;
 use au_core::TestCtx;
 use sha2::{Digest, Sha256};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -214,4 +214,99 @@ fn recovers_a_published_output_before_the_reply_was_saved() {
         fs::read_dir(ctx.data_dir.join("output")).unwrap().count(),
         1
     );
+}
+
+fn failed_journals(jobs: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(jobs)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".pending.failed-")
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[test]
+fn quarantines_a_damaged_pending_journal_and_carries_on() {
+    let (_temp, mut ctx, source) = scratch();
+    let jobs = ctx.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+
+    fs::write(jobs.join(".pending"), b"not a journal").unwrap();
+    let first = run(encrypt(&source), &mut ctx).unwrap();
+    assert!(!jobs.join(".pending").exists());
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(fs::read(&failed[0]).unwrap(), b"not a journal");
+    assert!(ctx.logs.iter().any(|line| line.level == Level::Red));
+
+    fs::write(jobs.join(".pending"), b"broken again").unwrap();
+    assert_eq!(run(encrypt(&source), &mut ctx).unwrap(), first);
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 2);
+    assert_ne!(failed[0], failed[1]);
+    assert!(
+        failed
+            .iter()
+            .any(|path| fs::read(path).unwrap() == b"broken again")
+    );
+}
+
+#[test]
+fn keeps_pending_on_a_transient_error() {
+    let (_temp, mut ctx, source) = scratch();
+    let jobs = ctx.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let pending = jobs.join(".pending");
+    fs::write(&pending, b"not a journal").unwrap();
+    let mut permissions = fs::metadata(&pending).unwrap().permissions();
+    permissions.set_mode(0o000);
+    fs::set_permissions(&pending, permissions).unwrap();
+    if fs::read(&pending).is_ok() {
+        // Root ignores the mode; skip.
+        let mut permissions = fs::metadata(&pending).unwrap().permissions();
+        permissions.set_mode(0o600);
+        fs::set_permissions(&pending, permissions).unwrap();
+        return;
+    }
+    assert!(matches!(run(encrypt(&source), &mut ctx), Err(Error::Io(_))));
+    let mut permissions = fs::metadata(&pending).unwrap().permissions();
+    permissions.set_mode(0o600);
+    fs::set_permissions(&pending, permissions).unwrap();
+    assert_eq!(fs::read(&pending).unwrap(), b"not a journal");
+}
+
+#[test]
+fn keeps_a_temp_file_named_by_a_failed_journal() {
+    let (_temp, mut ctx, source) = scratch();
+    run(encrypt(&source), &mut ctx).unwrap();
+    let data = ctx.data_dir.canonicalize().unwrap();
+    let jobs = data.join("jobs");
+    let output = data.join("output");
+    let temp = output.join(".kept.tmp-1");
+    fs::write(&temp, b"staged").unwrap();
+    age_file(&temp, 3601);
+    let metadata = fs::metadata(&temp).unwrap();
+    let key = format!("job-{}", "0".repeat(64));
+    let record = serde_json::json!({
+        "key": key,
+        "response": Response { file: output.join(format!("{key}-0.age")) },
+        "device": metadata.dev(),
+        "inode": metadata.ino(),
+    });
+    fs::write(
+        jobs.join(".pending.failed-1"),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+
+    ctx.job_id = "second".into();
+    run(encrypt(&source), &mut ctx).unwrap();
+    assert!(temp.is_file());
 }

@@ -2,7 +2,7 @@ use super::*;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const TEMP_AGE: Duration = Duration::from_secs(3_600);
 
@@ -47,16 +47,93 @@ impl Jobs {
             key: format!("job-{hex}"),
             _lock: lock,
         };
-        if let Some(pending) = read(&jobs.dir.join(".pending"))? {
-            jobs.finish(&pending, ctx)?;
-        }
+        jobs.recover(ctx)?;
+        let protected = jobs.failed_temps()?;
         for folder in [&data, &jobs.dir, &jobs.output] {
-            prune(folder, TEMP_AGE, is_temp, *folder == jobs.output, |path| {
-                ctx.log(Level::Info, &format!("Removed old temp {}", path.display()));
-            })?;
+            prune(
+                folder,
+                TEMP_AGE,
+                |name| is_temp(name) && !protected.contains(&folder.join(name)),
+                *folder == jobs.output,
+                |path| {
+                    ctx.log(Level::Info, &format!("Removed old temp {}", path.display()));
+                },
+            )?;
         }
         prune(&jobs.dir, retention, is_key, false, |_| {})?;
         Ok(jobs)
+    }
+
+    fn recover(&self, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
+        let path = self.dir.join(".pending");
+        let pending = match read::<Pending>(&path) {
+            Ok(Some(pending)) => pending,
+            Ok(None) => return Ok(()),
+            Err(error @ Error::JobRecord(_)) => {
+                ctx.log(
+                    Level::Red,
+                    &format!("Cannot finish the pending compression job: {error}"),
+                );
+                self.quarantine()?;
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
+        match self.finish(&pending, ctx) {
+            Ok(()) => Ok(()),
+            Err(error @ Error::JobRecord(_)) => {
+                ctx.log(
+                    Level::Red,
+                    &format!("Cannot finish the pending compression job: {error}"),
+                );
+                self.quarantine()?;
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn quarantine(&self) -> io::Result<()> {
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let base = format!(".pending.failed-{millis}");
+        let mut name = base.clone();
+        let mut suffix = 2;
+        while fs::symlink_metadata(self.dir.join(&name)).is_ok() {
+            name = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        fs::rename(self.dir.join(".pending"), self.dir.join(name))?;
+        sync_dir(&self.dir)
+    }
+
+    fn failed_temps(&self) -> io::Result<Vec<PathBuf>> {
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            if !entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with(".pending.failed-"))
+                || !entry.file_type()?.is_file()
+            {
+                continue;
+            }
+            let bytes = match fs::read(entry.path()) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            if let Ok(pending) = serde_json::from_slice::<Pending>(&bytes)
+                && is_temp(&pending.stage)
+                && !pending.stage.contains(['/', '\\'])
+            {
+                paths.push(self.output.join(&pending.stage));
+            }
+        }
+        Ok(paths)
     }
 
     pub(super) fn reply(&self) -> Result<Option<Response>, Error> {
@@ -155,7 +232,14 @@ impl Jobs {
                     )));
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    if !matches(&fs::symlink_metadata(&stage)?) {
+                    let staged = fs::symlink_metadata(&stage).map_err(|error| {
+                        if error.kind() == io::ErrorKind::NotFound {
+                            Error::JobRecord("staged output is missing".into())
+                        } else {
+                            error.into()
+                        }
+                    })?;
+                    if !matches(&staged) {
                         return Err(Error::JobRecord("staged output changed".into()));
                     }
                     rustix::fs::renameat_with(
@@ -200,14 +284,14 @@ fn is_temp(name: &str) -> bool {
 fn prune(
     folder: &Path,
     age: Duration,
-    matches: fn(&str) -> bool,
+    matches: impl Fn(&str) -> bool,
     directories: bool,
     mut removed: impl FnMut(&Path),
 ) -> io::Result<()> {
     let now = SystemTime::now();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
-        if !entry.file_name().to_str().is_some_and(matches) {
+        if !entry.file_name().to_str().is_some_and(&matches) {
             continue;
         }
         let meta = fs::symlink_metadata(entry.path())?;
