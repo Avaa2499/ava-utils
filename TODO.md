@@ -94,7 +94,9 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     ([planning/todo-list/src/jobs.rs:127](crates/planning/todo-list/src/jobs.rs#L127)) store no
     identity at all. Add size/mtime/ctime to the identity, check before publishing, and refuse
     the rename on mismatch.
-31. **A pending journal that can't be finished wedges the crate for good.** Every run replays
+31. **A pending journal that can't be finished wedges the crate for good.** (Done 2026-12-16 for notes and
+    contacts: a journal that cannot be decoded or conflicts moves to `.pending.failed-<ms>`, I/O errors
+    keep it, and temp cleanup keeps the files a failed journal names. The other crates below are open.) Every run replays
     `.pending` first and stops on its error, so one crash at the wrong moment fails every later
     job until someone deletes the file by hand:
     [notes/src/jobs.rs:315](crates/planning/notes/src/jobs.rs#L315),
