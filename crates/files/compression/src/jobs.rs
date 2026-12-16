@@ -1,5 +1,5 @@
 use super::*;
-use std::fs::OpenOptions;
+use std::fs::{OpenOptions, TryLockError};
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -35,7 +35,16 @@ impl Jobs {
             .truncate(false)
             .write(true)
             .open(dir.join(".lock"))?;
-        lock.lock()?;
+        loop {
+            check_stop(ctx)?;
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) => {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
         let hex: String = ctx
             .job_id()
             .bytes()

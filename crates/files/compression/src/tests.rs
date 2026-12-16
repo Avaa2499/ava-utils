@@ -570,3 +570,32 @@ fn keeps_a_temp_file_named_by_a_failed_journal() {
     scratch.pack(Format::Zip, vec![input]);
     assert!(temp.is_file());
 }
+
+#[test]
+fn stopping_does_not_wait_for_a_held_lock() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.ctx.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    scratch.ctx.stop_after_emits = Some(0);
+    let input = scratch.write("file", b"x");
+    let start = std::time::Instant::now();
+    assert!(matches!(
+        run(
+            Request::Pack {
+                format: Format::Zip,
+                files: vec![input]
+            },
+            &mut scratch.ctx
+        ),
+        Err(Error::Stopped)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    held.unlock().unwrap();
+}

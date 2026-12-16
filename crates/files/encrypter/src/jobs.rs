@@ -1,4 +1,4 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -41,7 +41,16 @@ impl Jobs {
             .truncate(false)
             .write(true)
             .open(dir.join(".lock"))?;
-        lock.lock()?;
+        loop {
+            check_stop(ctx)?;
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) => {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
         fs::create_dir_all(&output)?;
         sync_dir(&data)?;
 

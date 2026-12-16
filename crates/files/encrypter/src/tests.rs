@@ -310,3 +310,25 @@ fn keeps_a_temp_file_named_by_a_failed_journal() {
     run(encrypt(&source), &mut ctx).unwrap();
     assert!(temp.is_file());
 }
+
+#[test]
+fn stopping_does_not_wait_for_a_held_lock() {
+    let (_temp, mut ctx, source) = scratch();
+    let jobs = ctx.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    ctx.stop_after_emits = Some(0);
+    let start = std::time::Instant::now();
+    assert!(matches!(
+        run(encrypt(&source), &mut ctx),
+        Err(Error::Stopped)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    held.unlock().unwrap();
+}
