@@ -363,3 +363,93 @@ fn resolves_legacy_syslog_times_across_daylight_saving_changes() {
         assert_eq!(parse::file(line, &reference).unwrap().time_ms, expected);
     }
 }
+
+#[test]
+fn passes_time_bounds_to_journalctl_with_second_rounding() {
+    let mut fixture = Fixture::new();
+    let recorded = fixture.temp.path().join("journal-args");
+    fixture.script(
+        "journalctl",
+        "journalctl",
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n",
+            recorded.display()
+        ),
+    );
+    let reply = locked_run(
+        Request::Read {
+            from_ms: Some(FIRST + 1),
+            to_ms: Some(SECOND + 1),
+            program: None,
+            priority: None,
+        },
+        &mut fixture.ctx,
+    )
+    .unwrap();
+    assert!(reply.lines.is_empty());
+    let arguments = fs::read_to_string(recorded).unwrap();
+    let arguments: Vec<_> = arguments.lines().collect();
+    assert!(arguments.contains(&"--since=@1767225600"), "{arguments:?}");
+    assert!(arguments.contains(&"--until=@1767225602"), "{arguments:?}");
+}
+
+#[test]
+fn drops_a_line_longer_than_the_cap_as_unreadable() {
+    let mut fixture = Fixture::new();
+    let mut text = String::from("2026-01-01T00:00:00Z app: ");
+    text.push_str(&"x".repeat(MAX_LINE_BYTES));
+    text.push('\n');
+    text.push_str("2026-01-01T00:00:01Z app: kept\n");
+    fs::write(fixture.log("syslog"), text).unwrap();
+    let reply = fixture.read();
+    assert_eq!(reply.lines.len(), 1);
+    assert_eq!(reply.lines[0].message, "kept");
+    assert_eq!(reply.issues.len(), 1);
+    assert!(
+        reply.issues[0].reason.contains("1 unrecognized"),
+        "{:?}",
+        reply.issues
+    );
+}
+
+#[test]
+fn cuts_at_the_line_cap_once_and_reports_it() {
+    let mut fixture = Fixture::new();
+    let text = "2026-01-01T00:00:00Z app: same\n".repeat(MAX_LINES + 1);
+    fs::write(fixture.log("syslog"), text).unwrap();
+    let reply = fixture.read();
+    assert_eq!(reply.lines.len(), MAX_LINES);
+    assert_eq!(reply.issues.len(), 1);
+    assert!(
+        reply.issues[0].reason.contains("cut at"),
+        "{:?}",
+        reply.issues
+    );
+}
+
+#[test]
+fn skips_a_log_file_modified_before_the_start_time() {
+    let mut fixture = Fixture::new();
+    let path = fixture.log("syslog");
+    fs::write(&path, "2026-01-01T00:00:00Z app: inside\n").unwrap();
+    let past = SystemTime::UNIX_EPOCH + Duration::from_millis((FIRST - 1000) as u64);
+    File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(past)
+        .unwrap();
+    let reply = locked_run(
+        Request::Read {
+            from_ms: Some(FIRST),
+            to_ms: None,
+            program: None,
+            priority: None,
+        },
+        &mut fixture.ctx,
+    )
+    .unwrap();
+    assert!(reply.lines.is_empty());
+    assert!(reply.issues.is_empty());
+    assert_eq!(fixture.read().lines.len(), 1);
+}

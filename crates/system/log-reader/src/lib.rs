@@ -14,6 +14,11 @@ mod sources;
 #[cfg(test)]
 mod tests;
 
+/// Longest log line kept. A longer line is dropped as unreadable.
+pub(crate) const MAX_LINE_BYTES: usize = 1024 * 1024;
+/// Most log lines kept from all sources together.
+pub(crate) const MAX_LINES: usize = 100_000;
+
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     /// Bounds are inclusive. Program and syslog priority are exact matches.
@@ -54,6 +59,56 @@ impl Response {
             path: path.into(),
             reason: reason.to_string(),
         });
+    }
+}
+
+pub(crate) struct Filter {
+    pub(crate) from_ms: Option<i64>,
+    pub(crate) to_ms: Option<i64>,
+    pub(crate) program: Option<String>,
+    pub(crate) priority: Option<u8>,
+}
+
+impl Filter {
+    pub(crate) fn keeps(&self, line: &LogLine) -> bool {
+        self.from_ms.is_none_or(|from| line.time_ms >= from)
+            && self.to_ms.is_none_or(|to| line.time_ms <= to)
+            && self
+                .program
+                .as_ref()
+                .is_none_or(|program| line.program.as_ref() == Some(program))
+            && self
+                .priority
+                .is_none_or(|priority| line.priority == Some(priority))
+    }
+}
+
+pub(crate) struct Budget {
+    remaining: usize,
+    cut: bool,
+}
+
+impl Budget {
+    pub(crate) fn new() -> Self {
+        Self {
+            remaining: MAX_LINES,
+            cut: false,
+        }
+    }
+
+    pub(crate) fn cut(&self) -> bool {
+        self.cut
+    }
+
+    /// Keeps the line while the cap allows it. A line over the cap sets the cut.
+    pub(crate) fn keep(&mut self, line: LogLine, lines: &mut Vec<LogLine>) -> bool {
+        if self.remaining == 0 {
+            self.cut = true;
+            return false;
+        }
+        self.remaining -= 1;
+        lines.push(line);
+        true
     }
 }
 
@@ -102,22 +157,40 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     let dmesg = setting_path(ctx, "dmesg_path", "/usr/bin/dmesg")?;
     let journal = setting_path(ctx, "journalctl_path", "/usr/bin/journalctl")?;
 
+    let filter = Filter {
+        from_ms,
+        to_ms,
+        program,
+        priority,
+    };
+    let mut budget = Budget::new();
     let mut kernel = Vec::new();
     let mut journal_lines = Vec::new();
-    sources::files(&log_dir, &data, ctx, &mut response);
-    sources::kernel(&dmesg, ctx, &mut response, &mut kernel);
-    sources::journal(&journal, ctx, &mut response, &mut journal_lines);
+    sources::files(&log_dir, &data, ctx, &mut response, &filter, &mut budget);
+    if !budget.cut() {
+        sources::kernel(
+            &dmesg,
+            ctx,
+            &mut response,
+            &mut kernel,
+            &filter,
+            &mut budget,
+        );
+    }
+    if !budget.cut() {
+        sources::journal(
+            &journal,
+            ctx,
+            &mut response,
+            &mut journal_lines,
+            &filter,
+            &mut budget,
+        );
+    }
     merge(&mut response.lines, kernel);
     merge(&mut response.lines, journal_lines);
 
-    response.lines.retain(|line| {
-        from_ms.is_none_or(|from| line.time_ms >= from)
-            && to_ms.is_none_or(|to| line.time_ms <= to)
-            && program
-                .as_ref()
-                .is_none_or(|program| line.program.as_ref() == Some(program))
-            && priority.is_none_or(|priority| line.priority == Some(priority))
-    });
+    response.lines.retain(|line| filter.keeps(line));
     response.lines.sort_by(|a, b| {
         (a.time_ms, &a.program, a.priority, &a.message)
             .cmp(&(b.time_ms, &b.program, b.priority, &b.message))

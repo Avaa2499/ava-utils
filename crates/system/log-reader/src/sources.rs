@@ -1,4 +1,4 @@
-use crate::{Ctx, LogLine, Response, parse};
+use crate::{Budget, Ctx, Filter, LogLine, MAX_LINE_BYTES, MAX_LINES, ReadIssue, Response, parse};
 use flate2::read::MultiGzDecoder;
 use jiff::{Timestamp, tz::TimeZone};
 use std::fs::{self, File};
@@ -12,7 +12,14 @@ use std::time::Duration;
 
 const STOP_INTERVAL: Duration = Duration::from_millis(100);
 
-pub(super) fn files(folder: &Path, data: &Path, ctx: &mut dyn Ctx<Response>, reply: &mut Response) {
+pub(super) fn files(
+    folder: &Path,
+    data: &Path,
+    ctx: &mut dyn Ctx<Response>,
+    reply: &mut Response,
+    filter: &Filter,
+    budget: &mut Budget,
+) {
     if ctx.stopping() {
         return;
     }
@@ -23,7 +30,7 @@ pub(super) fn files(folder: &Path, data: &Path, ctx: &mut dyn Ctx<Response>, rep
     let data = data.canonicalize().unwrap_or_else(|_| data.to_path_buf());
     let mut folders = vec![folder];
     while let Some(folder) = folders.pop() {
-        if ctx.stopping() {
+        if ctx.stopping() || budget.cut() {
             break;
         }
         if folder.starts_with(&data) {
@@ -37,7 +44,7 @@ pub(super) fn files(folder: &Path, data: &Path, ctx: &mut dyn Ctx<Response>, rep
             }
         };
         for entry in entries {
-            if ctx.stopping() {
+            if ctx.stopping() || budget.cut() {
                 return;
             }
             ctx.progress();
@@ -62,8 +69,11 @@ pub(super) fn files(folder: &Path, data: &Path, ctx: &mut dyn Ctx<Response>, rep
                         continue;
                     }
                     let mut lines = Vec::new();
-                    read_file(&path, ctx, reply, &mut lines);
+                    read_file(&path, ctx, reply, &mut lines, filter, budget);
                     reply.lines.extend(lines);
+                    if budget.cut() {
+                        return;
+                    }
                 }
                 Ok(_) => {}
                 Err(error) => reply.skip(ctx, &path, error),
@@ -108,38 +118,65 @@ fn read_file(
     ctx: &mut dyn Ctx<Response>,
     reply: &mut Response,
     lines: &mut Vec<LogLine>,
+    filter: &Filter,
+    budget: &mut Budget,
 ) {
     let open = || -> io::Result<_> {
         let file = File::open(path)?;
-        let time = Timestamp::try_from(file.metadata()?.modified()?).map_err(io::Error::other)?;
+        let modified = file.metadata()?.modified()?;
+        if let Some(from) = filter.from_ms
+            && modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .and_then(|age| i64::try_from(age.as_millis()).ok())
+                .is_some_and(|mtime| mtime < from)
+        {
+            return Ok(None);
+        }
+        let time = Timestamp::try_from(modified).map_err(io::Error::other)?;
         let time = time.to_zoned_datetime(TimeZone::system());
         let source: Box<dyn Read> = if path.extension().is_some_and(|ext| ext == "gz") {
             Box::new(MultiGzDecoder::new(file))
         } else {
             Box::new(file)
         };
-        Ok((source, time))
+        Ok(Some((source, time)))
     };
     match open() {
-        Ok((source, time)) => read_lines(source, path, ctx, reply, lines, |text| {
-            parse::file(text, &time)
-        }),
+        Ok(Some((source, time))) => {
+            let mut output = Output {
+                ctx,
+                reply,
+                lines,
+                filter,
+                budget,
+            };
+            read_lines(source, path, &mut output, |text| parse::file(text, &time));
+        }
+        Ok(None) => {}
         Err(error) => reply.skip(ctx, path, error),
     }
+}
+
+struct Output<'a> {
+    ctx: &'a mut dyn Ctx<Response>,
+    reply: &'a mut Response,
+    lines: &'a mut Vec<LogLine>,
+    filter: &'a Filter,
+    budget: &'a mut Budget,
 }
 
 fn read_lines(
     source: impl Read,
     path: &Path,
-    ctx: &mut dyn Ctx<Response>,
-    reply: &mut Response,
-    lines: &mut Vec<LogLine>,
+    output: &mut Output<'_>,
     parse: impl Fn(&str) -> Option<LogLine>,
 ) {
     let mut reader = BufReader::new(source);
     let mut bytes = Vec::new();
+    let mut too_long = false;
     let mut unreadable = 0u64;
-    while !ctx.stopping() {
+    while !output.ctx.stopping() && !output.budget.cut() {
         let chunk = match reader.fill_buf() {
             Ok(chunk) => chunk,
             Err(error)
@@ -151,34 +188,57 @@ fn read_lines(
                 continue;
             }
             Err(error) => {
-                reply.skip(ctx, path, error);
+                output.reply.skip(output.ctx, path, error);
                 break;
             }
         };
         let eof = chunk.is_empty();
-        if eof && bytes.is_empty() {
+        if eof && bytes.is_empty() && !too_long {
             break;
         }
         let end = chunk.iter().position(|&byte| byte == b'\n');
         let count = end.map_or(chunk.len(), |end| end + 1);
-        bytes.extend_from_slice(&chunk[..count]);
+        let content = end.unwrap_or(chunk.len());
+        if !too_long {
+            let room = MAX_LINE_BYTES.saturating_sub(bytes.len());
+            if content > room {
+                bytes.extend_from_slice(&chunk[..room]);
+                too_long = true;
+            } else {
+                bytes.extend_from_slice(&chunk[..content]);
+            }
+        }
         reader.consume(count);
-        ctx.progress();
+        output.ctx.progress();
         if end.is_some() || eof {
-            let text = String::from_utf8_lossy(&bytes);
-            let text = text.trim_end_matches(['\r', '\n']);
-            if !text.is_empty() {
-                match parse(text) {
-                    Some(line) => lines.push(line),
-                    None => unreadable += 1,
+            if too_long {
+                unreadable += 1;
+            } else {
+                let text = String::from_utf8_lossy(&bytes);
+                let text = text.trim_end_matches('\r');
+                if !text.is_empty() {
+                    match parse(text) {
+                        Some(line) if output.filter.keeps(&line) => {
+                            if !output.budget.keep(line, output.lines) {
+                                output.reply.issues.push(ReadIssue {
+                                    path: path.into(),
+                                    reason: format!("result cut at {MAX_LINES} lines"),
+                                });
+                                break;
+                            }
+                        }
+                        Some(_) => {}
+                        None => unreadable += 1,
+                    }
                 }
             }
             bytes.clear();
+            too_long = false;
         }
     }
     if unreadable > 0 {
-        reply.skip(
-            ctx,
+        output.reply.skip(
+            output.ctx,
             path,
             format_args!("{unreadable} unrecognized log lines"),
         );
@@ -190,24 +250,29 @@ pub(super) fn kernel(
     ctx: &mut dyn Ctx<Response>,
     reply: &mut Response,
     lines: &mut Vec<LogLine>,
+    filter: &Filter,
+    budget: &mut Budget,
 ) {
-    read_command(
-        path,
-        &[
-            "--kernel",
-            "--decode",
-            "--time-format",
-            "iso",
-            "--nopager",
-            "--color=never",
-            "--force-prefix",
-        ],
-        false,
+    let mut arguments: Vec<String> = [
+        "--kernel",
+        "--decode",
+        "--time-format",
+        "iso",
+        "--nopager",
+        "--color=never",
+        "--force-prefix",
+    ]
+    .map(String::from)
+    .to_vec();
+    arguments.extend(time_arguments(filter));
+    let mut output = Output {
         ctx,
         reply,
         lines,
-        parse::kernel,
-    );
+        filter,
+        budget,
+    };
+    read_command(path, &arguments, false, &mut output, parse::kernel);
 }
 
 pub(super) fn journal(
@@ -215,28 +280,43 @@ pub(super) fn journal(
     ctx: &mut dyn Ctx<Response>,
     reply: &mut Response,
     lines: &mut Vec<LogLine>,
+    filter: &Filter,
+    budget: &mut Budget,
 ) {
-    read_command(
-        path,
-        &["--quiet", "--no-pager", "--output=json", "--all"],
-        true,
+    let mut arguments: Vec<String> = ["--quiet", "--no-pager", "--output=json", "--all"]
+        .map(String::from)
+        .to_vec();
+    arguments.extend(time_arguments(filter));
+    let mut output = Output {
         ctx,
         reply,
         lines,
-        parse::journal,
-    );
+        filter,
+        budget,
+    };
+    read_command(path, &arguments, true, &mut output, parse::journal);
+}
+
+fn time_arguments(filter: &Filter) -> Vec<String> {
+    let mut arguments = Vec::new();
+    if let Some(from) = filter.from_ms {
+        arguments.push(format!("--since=@{}", from.div_euclid(1000)));
+    }
+    if let Some(to) = filter.to_ms {
+        let seconds = to.div_euclid(1000) + i64::from(to.rem_euclid(1000) != 0);
+        arguments.push(format!("--until=@{seconds}"));
+    }
+    arguments
 }
 
 fn read_command(
     path: &Path,
-    arguments: &[&str],
+    arguments: &[String],
     optional: bool,
-    ctx: &mut dyn Ctx<Response>,
-    reply: &mut Response,
-    lines: &mut Vec<LogLine>,
+    output: &mut Output<'_>,
     parse: fn(&str) -> Option<LogLine>,
 ) {
-    if ctx.stopping() {
+    if output.ctx.stopping() {
         return;
     }
     // A timed read lets the job stop even if the command has no output ready.
@@ -246,7 +326,7 @@ fn read_command(
     });
     let (read, write) = match setup {
         Ok(pair) => pair,
-        Err(error) => return reply.skip(ctx, path, error),
+        Err(error) => return output.reply.skip(output.ctx, path, error),
     };
     let mut child = match Command::new(path)
         .args(arguments)
@@ -258,23 +338,28 @@ fn read_command(
     {
         Ok(child) => child,
         Err(error) if optional && error.kind() == io::ErrorKind::NotFound => return,
-        Err(error) => return reply.skip(ctx, path, error),
+        Err(error) => return output.reply.skip(output.ctx, path, error),
     };
-    ctx.progress();
-    read_lines(read, path, ctx, reply, lines, parse);
+    output.ctx.progress();
+    read_lines(read, path, output, parse);
+    if output.budget.cut() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    }
     loop {
-        if ctx.stopping() {
+        if output.ctx.stopping() {
             let _ = child.kill();
             if let Err(error) = child.wait() {
-                reply.skip(ctx, path, error);
+                output.reply.skip(output.ctx, path, error);
             }
             return;
         }
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return,
-            Ok(Some(status)) => return reply.skip(ctx, path, status),
+            Ok(Some(status)) => return output.reply.skip(output.ctx, path, status),
             Ok(None) => thread::sleep(STOP_INTERVAL),
-            Err(error) => return reply.skip(ctx, path, error),
+            Err(error) => return output.reply.skip(output.ctx, path, error),
         }
     }
 }
