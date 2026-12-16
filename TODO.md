@@ -118,14 +118,12 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     refuse a mismatch. See item 71 for repeats of completed jobs. Use fixed-length hashed keys
     for [compression](crates/files/compression/src/jobs.rs#L47).
     Syncer saves and checks the request and uses a fixed-length hashed record name.
-34. **Decompression bombs.** (Done 2026-12-16 for text-extractor: each docx, odt and EPUB
-    member stops at 64 MiB, the tool-output limit, and EPUB fails when its text passes 64 MiB.)
-    Still open: [files/compression/src/formats.rs:91](crates/files/compression/src/formats.rs#L91)
-    (unpack) has no limit on what zip, zst and the end of a tar.gz write to disk. The 7z decoder
-    allocates the dictionary size from the archive header with no limit
-    (`sevenz-rust2` 0.21.6, `src/decoder.rs:102`). A small crafted file fills memory or the disk.
-    Cap per-entry size, stop on low free space or a total cap (Ava to decide), discard the stage,
-    add zip-bomb tests.
+34. **Decompression bombs.** (Done 2026-12-16: text-extractor members stop at 64 MiB, and EPUB
+    fails when its text passes 64 MiB. compression reads each zip member to at most its header size,
+    and unpack stops below `min_free_mib` free (default 5120) and publishes nothing.)
+    Still open: the 7z decoder allocates the dictionary size from the archive header with no limit
+    (`sevenz-rust2` 0.21.6, `src/decoder.rs:102`), so a small file can ask for gigabytes of RAM.
+    Check whether the crate's API takes a memory limit.
 35. **log-reader reads the whole journal and every log before filtering.** `journalctl --all`
     with no time bounds ([system/log-reader/src/sources.rs:221](crates/system/log-reader/src/sources.rs#L221)),
     filtering only afterwards ([lib.rs:113](crates/system/log-reader/src/lib.rs#L113)), and an
