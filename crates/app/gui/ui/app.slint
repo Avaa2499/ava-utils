@@ -7,6 +7,7 @@ export struct CrateItem {
     desc: string,
     initial: string,
     state: int,
+    error: string,
     fav: bool,
 }
 
@@ -97,7 +98,7 @@ component Dot inherits Rectangle {
     width: 8px;
     height: 8px;
     border-radius: 4px;
-    background: state == 0 ? #2fb46e : state == 2 ? #d9a13a : t.border-strong;
+    background: state == 0 ? #2fb46e : state == 2 ? #d9a13a : state == 3 ? #d0603a : t.border-strong;
 }
 
 component Tile inherits Rectangle {
@@ -267,6 +268,7 @@ export component AppWindow inherits Window {
     in property <string> sel-group;
     in property <bool> sel-listener;
     in property <int> sel-state;
+    in property <string> sel-error;
     in property <string> sel-takes;
     in property <string> sel-gives;
     in property <string> sel-uses;
@@ -515,10 +517,12 @@ export component AppWindow inherits Window {
                                 Text { text: c.desc; font-size: 14px; color: t.muted; overflow: elide; }
                             }
                             Text {
-                                text: c.state == 0 ? "Running" : c.state == 2 ? "Starting" : "Stopped";
+                                text: c.state == 0 ? "Running" : c.state == 2 ? "Starting" : c.state == 3 ? "Error: " + c.error : "Stopped";
                                 font-size: 12px;
                                 color: t.muted;
                                 vertical-alignment: center;
+                                max-width: 200px;
+                                overflow: elide;
                             }
                             Rectangle {
                                 width: 28px;
@@ -578,7 +582,7 @@ export component AppWindow inherits Window {
                         spacing: 8px;
                         Dot { state: sel-state; t: t; y: (parent.height - self.height) / 2; }
                         Text {
-                            text: sel-state == 0 ? "Running: waiting for jobs" : sel-state == 2 ? "Starting" : "Stopped: starts when a job needs it";
+                            text: sel-state == 0 ? "Running: waiting for jobs" : sel-state == 2 ? "Starting" : sel-state == 3 ? "Error: " + sel-error : "Stopped: starts when a job needs it";
                             font-size: 14px;
                             color: t.text;
                             wrap: word-wrap;

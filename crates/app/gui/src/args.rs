@@ -1,7 +1,9 @@
 //! Turning the arguments box into a list, the way a shell would.
 
-/// Split on spaces. Single or double quotes keep spaces inside one argument; a backslash keeps
-/// the next character as it is.
+/// Split on spaces, the way the POSIX shell does. Single or double quotes keep spaces inside
+/// one argument. Outside quotes a backslash keeps the next character as it is. Inside single
+/// quotes nothing is escaped. Inside double quotes a backslash escapes only `$`, a backtick,
+/// `"`, `\` and a newline; before any other character it stays.
 pub fn split(text: &str) -> Result<Vec<String>, String> {
     let mut args = Vec::new();
     let mut current = String::new();
@@ -16,6 +18,18 @@ pub fn split(text: &str) -> Result<Vec<String>, String> {
                 in_arg = true;
             }
             (Some('\''), c) => current.push(c),
+            (Some('"'), '\\') => {
+                let next = chars.next().ok_or("the arguments end with a lone \\")?;
+                match next {
+                    '\n' => {}
+                    '$' | '`' | '"' | '\\' => current.push(next),
+                    _ => {
+                        current.push('\\');
+                        current.push(next);
+                    }
+                }
+                in_arg = true;
+            }
             (_, '\\') => {
                 let next = chars.next().ok_or("the arguments end with a lone \\")?;
                 current.push(next);
@@ -46,10 +60,12 @@ pub fn split(text: &str) -> Result<Vec<String>, String> {
 /// "Save a new note: create <title> <body>" gives "<title> <body>".
 pub fn hint(command: &str, help: &str) -> String {
     let usage = help.rsplit_once(": ").map_or("", |(_, usage)| usage).trim();
-    usage
-        .strip_prefix(command)
-        .map_or(usage, str::trim_start)
-        .to_string()
+    match usage.strip_prefix(command) {
+        Some(rest) if rest.is_empty() || rest.starts_with(char::is_whitespace) => {
+            rest.trim_start().to_string()
+        }
+        _ => usage.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -74,12 +90,28 @@ mod tests {
     }
 
     #[test]
+    fn inside_double_quotes_a_backslash_escapes_only_five_characters() {
+        assert_eq!(
+            split(r#"find "C:\path\to""#).unwrap(),
+            ["find", r"C:\path\to"]
+        );
+        assert_eq!(split(r#"find "\d+\.txt""#).unwrap(), ["find", r"\d+\.txt"]);
+        assert_eq!(
+            split(r#""a\\b" "\$x" "\`x" "a\"b""#).unwrap(),
+            [r"a\b", "$x", "`x", r#"a"b"#]
+        );
+        assert_eq!(split(r#""ends\\""#).unwrap(), [r"ends\"]);
+        assert_eq!(split(r#"'\d' "C:\new""#).unwrap(), [r"\d", r"C:\new"]);
+    }
+
+    #[test]
     fn hint_is_the_usage_without_the_command() {
         assert_eq!(
             hint("create", "Save a new note: create <title> <body>"),
             "<title> <body>"
         );
         assert_eq!(hint("list", "List schedules: list"), "");
+        assert_eq!(hint("list", "List schedules: listing <x>"), "listing <x>");
         assert_eq!(hint("get", "no usage here"), "");
     }
 }

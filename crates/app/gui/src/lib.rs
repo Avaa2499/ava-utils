@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use au_core::locks::Status;
@@ -53,9 +53,50 @@ pub trait Backend: Send + Sync + 'static {
 /// What a job's thread has to tell the window.
 #[derive(Default)]
 struct JobShared {
-    lines: Vec<String>,
+    /// The job's output so far, each line ending in a newline: only its end is kept.
+    output: String,
+    /// The start of `output` was cut to keep only its end.
+    cut: bool,
     outcome: Option<Result<String, String>>,
     took: Option<Duration>,
+}
+
+/// Keep only the last `OUTPUT_SHOWN` bytes of `text`, cut on a character boundary. Returns
+/// whether something was cut.
+fn keep_end(text: &mut String) -> bool {
+    if text.len() <= OUTPUT_SHOWN {
+        return false;
+    }
+    let mut cut = text.len() - OUTPUT_SHOWN;
+    while !text.is_char_boundary(cut) {
+        cut += 1;
+    }
+    text.replace_range(..cut, "");
+    true
+}
+
+impl JobShared {
+    fn push_line(&mut self, line: String) {
+        self.output.push_str(&line);
+        self.output.push('\n');
+        self.cut |= keep_end(&mut self.output);
+    }
+}
+
+/// Ends the job if the job thread panics: the outcome is still missing when this drops.
+struct IfPanicked<'a> {
+    shared: &'a Mutex<JobShared>,
+    started: Instant,
+}
+
+impl Drop for IfPanicked<'_> {
+    fn drop(&mut self) {
+        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        if shared.outcome.is_none() {
+            shared.outcome = Some(Err("the job thread panicked".into()));
+            shared.took = Some(self.started.elapsed());
+        }
+    }
 }
 
 /// The last job sent from the window (or refused at the yes).
@@ -78,7 +119,13 @@ const OUTPUT_SHOWN: usize = 20_000;
 
 impl Job {
     fn running(&self) -> bool {
-        !self.not_sent && self.shared.lock().expect("job lock").outcome.is_none()
+        !self.not_sent
+            && self
+                .shared
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .outcome
+                .is_none()
     }
 }
 
@@ -197,18 +244,20 @@ fn hex(c: u32) -> Color {
     Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
-fn state_number(status: Status) -> i32 {
+/// 0 running, 1 stopped, 2 starting, 3 the status could not be read.
+fn state_number(status: &Result<Status, String>) -> i32 {
     match status {
-        Status::Running => 0,
-        Status::Stopped => 1,
-        Status::Starting => 2,
+        Ok(Status::Running) => 0,
+        Ok(Status::Stopped) => 1,
+        Ok(Status::Starting) => 2,
+        Err(_) => 3,
     }
 }
 
 struct State {
     backend: Arc<dyn Backend>,
     crates: Vec<CrateInfo>,
-    status: Vec<Status>,
+    status: Vec<Result<Status, String>>,
     palette: usize,
     dark: bool,
     cat: String,
@@ -243,13 +292,22 @@ impl State {
         let shared = job.shared.clone();
         let started = job.started;
         std::thread::spawn(move || {
-            let lines = shared.clone();
+            let if_panicked = IfPanicked {
+                shared: &shared,
+                started,
+            };
             let outcome = backend.run(&name, &line, approved, &stop, &mut |text| {
-                lines.lock().expect("job lock").lines.push(text);
+                shared
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push_line(text);
             });
-            let mut shared = shared.lock().expect("job lock");
+            let mut shared = if_panicked
+                .shared
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             shared.outcome = Some(outcome);
-            shared.took = Some(started.elapsed());
+            shared.took = Some(if_panicked.started.elapsed());
         });
         self.job = Some(job);
     }
@@ -258,16 +316,14 @@ impl State {
         self.status = self
             .crates
             .iter()
-            .map(|c| self.backend.status(&c.name).unwrap_or(Status::Stopped))
+            .map(|c| self.backend.status(&c.name))
             .collect();
     }
 
-    fn status_of(&self, name: &str) -> Status {
-        self.crates
-            .iter()
-            .position(|c| c.name == name)
-            .and_then(|i| self.status.get(i).copied())
-            .unwrap_or(Status::Stopped)
+    /// The crate's status, or `None` if there is no crate of that name.
+    fn status_of(&self, name: &str) -> Option<&Result<Status, String>> {
+        let index = self.crates.iter().position(|c| c.name == name)?;
+        self.status.get(index)
     }
 
     fn read_logs(&mut self) {
@@ -391,8 +447,18 @@ fn refresh(ui: &AppWindow, s: &State) {
     });
     ui.set_tab(s.tab);
     ui.set_total(s.crates.len() as i32);
-    ui.set_running(s.status.iter().filter(|st| **st == Status::Running).count() as i32);
-    ui.set_stopped(s.status.iter().filter(|st| **st == Status::Stopped).count() as i32);
+    ui.set_running(
+        s.status
+            .iter()
+            .filter(|st| **st == Ok(Status::Running))
+            .count() as i32,
+    );
+    ui.set_stopped(
+        s.status
+            .iter()
+            .filter(|st| **st == Ok(Status::Stopped))
+            .count() as i32,
+    );
 
     let query = s.query.to_lowercase();
     let rows: Vec<CrateItem> = s
@@ -405,8 +471,8 @@ fn refresh(ui: &AppWindow, s: &State) {
             group => c.group == group,
         })
         .filter(|(_, st)| match s.tab {
-            1 => **st == Status::Running,
-            2 => **st == Status::Stopped,
+            1 => **st == Ok(Status::Running),
+            2 => **st == Ok(Status::Stopped),
             _ => true,
         })
         .filter(|(c, _)| {
@@ -423,7 +489,13 @@ fn refresh(ui: &AppWindow, s: &State) {
                 .unwrap_or('?')
                 .to_string()
                 .into(),
-            state: state_number(*st),
+            state: state_number(st),
+            error: st
+                .as_ref()
+                .err()
+                .map(String::as_str)
+                .unwrap_or_default()
+                .into(),
             fav: s.favs.contains(&c.name),
         })
         .collect();
@@ -444,7 +516,14 @@ fn refresh(ui: &AppWindow, s: &State) {
         );
         ui.set_sel_group(group_label(&c.group).into());
         ui.set_sel_listener(c.listener);
-        ui.set_sel_state(state_number(s.status_of(&c.name)));
+        let status = s.status_of(&c.name);
+        ui.set_sel_state(status.map_or(3, state_number));
+        ui.set_sel_error(
+            status
+                .and_then(|st| st.as_ref().err().cloned())
+                .unwrap_or_default()
+                .into(),
+        );
         ui.set_sel_takes(c.takes.join(", ").into());
         ui.set_sel_gives(c.gives.join(", ").into());
         ui.set_sel_uses(c.uses.join(", ").into());
@@ -521,7 +600,7 @@ fn refresh_job(ui: &AppWindow, s: &State) {
         ui.set_job_running(s.job.as_ref().is_some_and(Job::running));
         return;
     };
-    let shared = job.shared.lock().expect("job lock");
+    let shared = job.shared.lock().unwrap_or_else(PoisonError::into_inner);
     let state = match (&shared.outcome, job.not_sent) {
         (_, true) => 3,
         (None, _) => 0,
@@ -529,30 +608,26 @@ fn refresh_job(ui: &AppWindow, s: &State) {
         (Some(Err(e)), _) if e == "stopped" => 4,
         (Some(Err(_)), _) => 2,
     };
-    let mut output = shared.lines.join("\n");
-    if let Some(outcome) = &shared.outcome {
-        if !output.is_empty() {
-            output.push('\n');
-        }
-        output.push_str(match outcome {
-            Ok(text) | Err(text) => text,
-        });
-    }
-    if output.len() > OUTPUT_SHOWN {
-        let mut cut = output.len() - OUTPUT_SHOWN;
-        while !output.is_char_boundary(cut) {
-            cut += 1;
-        }
-        output = format!("…{}", &output[cut..]);
-    }
-    ui.set_job_shown(true);
-    ui.set_job_title(job.title.as_str().into());
-    ui.set_job_state(state);
+    let mut output = shared.output.clone();
+    let cut = shared.cut;
+    let outcome = shared.outcome.clone();
     let took = if job.not_sent {
         Some(Duration::ZERO)
     } else {
         shared.took
     };
+    drop(shared);
+    if let Some(outcome) = outcome {
+        match outcome {
+            Ok(text) | Err(text) => output.push_str(&text),
+        }
+    }
+    if keep_end(&mut output) || cut {
+        output.insert(0, '…');
+    }
+    ui.set_job_shown(true);
+    ui.set_job_title(job.title.as_str().into());
+    ui.set_job_state(state);
     ui.set_job_elapsed(elapsed(took.unwrap_or_else(|| job.started.elapsed())).into());
     ui.set_job_output(output.into());
     ui.set_job_running(state == 0);
