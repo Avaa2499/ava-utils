@@ -1,6 +1,7 @@
 use super::*;
 use au_core::TestCtx;
 use std::fs::{File, FileTimes};
+use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::PermissionsExt;
@@ -299,12 +300,15 @@ fn pending(dir: &Path, renamed: bool) -> PathBuf {
     fs::write(
         jobs.join("pending"),
         format!(
-            "{}\0{}\0{}\0\0{} {}\0add\0{EXISTING}",
+            "{}\0{}\0{}\0\0{} {} {} {} {}\0add\0{EXISTING}",
             jobs::key("job-1"),
             target.display(),
             temp.display(),
             meta.dev(),
-            meta.ino()
+            meta.ino(),
+            meta.size(),
+            i128::from(meta.mtime()) * 1_000_000_000 + i128::from(meta.mtime_nsec()),
+            i128::from(meta.ctime()) * 1_000_000_000 + i128::from(meta.ctime_nsec())
         ),
     )
     .unwrap();
@@ -327,6 +331,82 @@ fn recovers_before_or_after_rename_and_replies_once() {
         assert_eq!(fs::read_to_string(target).unwrap(), EXISTING);
         assert!(!dir.0.join("jobs/pending").exists());
     }
+}
+
+#[test]
+fn an_in_place_edit_fails_the_job_and_keeps_its_content() {
+    for body in ["edited!", "a much longer edited book"] {
+        let dir = Scratch::new();
+        let file = dir.0.join("contacts.vcf");
+        fs::write(&file, EXISTING).unwrap();
+        let original = jobs::Identity::at(&file).unwrap();
+        let mut editor = OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&file)
+            .unwrap();
+        editor.write_all(body.as_bytes()).unwrap();
+        editor
+            .set_modified(SystemTime::now() - Duration::from_secs(10))
+            .unwrap();
+        let mut ctx = TestCtx::new(&dir.0);
+        let response = Response {
+            outcome: Outcome::Deleted("ada".into()),
+            problems: Vec::new(),
+        };
+        let key = jobs::key("change");
+        assert!(matches!(
+            jobs::apply(
+                &dir.0.join("jobs"),
+                &key,
+                &file,
+                (b"changed".as_slice(), original),
+                &response,
+                &mut ctx,
+            ),
+            Err(Error::Conflict(_))
+        ));
+        assert_eq!(fs::read_to_string(&file).unwrap(), body);
+    }
+}
+
+#[test]
+fn recovers_a_two_field_journal() {
+    let dir = Scratch::new();
+    let target = dir.0.join("contacts.vcf");
+    let temp = dir.0.join(".contacts.vcf.tmp-legacy");
+    fs::write(&target, EXISTING).unwrap();
+    let staged =
+        format!("{EXISTING}BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Grace\r\nUID:grace\r\nEND:VCARD\r\n");
+    fs::write(&temp, &staged).unwrap();
+    let jobs = dir.0.join("jobs");
+    fs::create_dir(&jobs).unwrap();
+    let old = format!(
+        "{} {}",
+        fs::metadata(&target).unwrap().dev(),
+        fs::metadata(&target).unwrap().ino()
+    );
+    let staged_id = format!(
+        "{} {}",
+        fs::metadata(&temp).unwrap().dev(),
+        fs::metadata(&temp).unwrap().ino()
+    );
+    let reply = format!("add\0{EXISTING}");
+    let record = [
+        jobs::key("legacy").as_bytes(),
+        target.as_os_str().as_bytes(),
+        temp.as_os_str().as_bytes(),
+        old.as_bytes(),
+        staged_id.as_bytes(),
+        reply.as_bytes(),
+    ]
+    .join(&0);
+    fs::write(jobs.join("pending"), record).unwrap();
+
+    let mut ctx = TestCtx::new(&dir.0).with_job_id("next");
+    run(add("Grace"), &mut ctx).unwrap();
+    assert!(!jobs.join("pending").exists());
+    assert!(fs::read_to_string(&target).unwrap().starts_with(&staged));
 }
 
 #[test]

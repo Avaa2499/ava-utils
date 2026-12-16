@@ -1,6 +1,6 @@
 use super::*;
 use std::ffi::OsStr;
-use std::fs::File;
+use std::fs::{File, Metadata};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
@@ -75,13 +75,52 @@ fn decode(bytes: &[u8]) -> Result<Response, Error> {
     })
 }
 
-#[derive(PartialEq, Eq)]
-pub(super) struct Identity(u64, u64);
+#[derive(Clone, Copy)]
+pub(super) struct Identity {
+    device: u64,
+    inode: u64,
+    details: Option<(u64, i128, i128)>,
+}
+
+impl PartialEq for Identity {
+    fn eq(&self, other: &Self) -> bool {
+        self.device == other.device
+            && self.inode == other.inode
+            && match (self.details, other.details) {
+                (Some(mine), Some(theirs)) => mine == theirs,
+                _ => true,
+            }
+    }
+}
+
+impl Eq for Identity {}
+
+impl From<&Metadata> for Identity {
+    fn from(metadata: &Metadata) -> Self {
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            details: Some((
+                metadata.size(),
+                nanos(metadata.mtime(), metadata.mtime_nsec()),
+                nanos(metadata.ctime(), metadata.ctime_nsec()),
+            )),
+        }
+    }
+}
+
+fn nanos(seconds: i64, nanoseconds: i64) -> i128 {
+    i128::from(seconds) * 1_000_000_000 + i128::from(nanoseconds)
+}
 
 impl Identity {
+    fn same_file(&self, other: &Self) -> bool {
+        self.device == other.device && self.inode == other.inode
+    }
+
     pub fn at(path: &Path) -> io::Result<Option<Self>> {
         match fs::symlink_metadata(path) {
-            Ok(meta) if meta.is_file() => Ok(Some(Self(meta.dev(), meta.ino()))),
+            Ok(meta) if meta.is_file() => Ok(Some(Self::from(&meta))),
             Ok(_) => Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "expected a regular file",
@@ -92,18 +131,45 @@ impl Identity {
     }
 
     fn encode(&self) -> String {
-        format!("{} {}", self.0, self.1)
+        match self.details {
+            Some((size, mtime, ctime)) => {
+                format!("{} {} {size} {mtime} {ctime}", self.device, self.inode)
+            }
+            None => format!("{} {}", self.device, self.inode),
+        }
     }
 
     fn decode(value: &[u8]) -> Result<Self, Error> {
-        let (dev, ino) = std::str::from_utf8(value)
-            .ok()
-            .and_then(|text| text.split_once(' '))
-            .ok_or(Error::InvalidRecord)?;
-        Ok(Self(
-            dev.parse().map_err(|_| Error::InvalidRecord)?,
-            ino.parse().map_err(|_| Error::InvalidRecord)?,
-        ))
+        let text = std::str::from_utf8(value).map_err(|_| Error::InvalidRecord)?;
+        let mut fields = text.split(' ');
+        let device = fields
+            .next()
+            .ok_or(Error::InvalidRecord)?
+            .parse()
+            .map_err(|_| Error::InvalidRecord)?;
+        let inode = fields
+            .next()
+            .ok_or(Error::InvalidRecord)?
+            .parse()
+            .map_err(|_| Error::InvalidRecord)?;
+        let details = match (fields.next(), fields.next(), fields.next()) {
+            (None, None, None) => None,
+            (Some(size), Some(mtime), Some(ctime)) => {
+                let size: u64 = size.parse().map_err(|_| Error::InvalidRecord)?;
+                let mtime: i128 = mtime.parse().map_err(|_| Error::InvalidRecord)?;
+                let ctime: i128 = ctime.parse().map_err(|_| Error::InvalidRecord)?;
+                Some((size, mtime, ctime))
+            }
+            _ => return Err(Error::InvalidRecord),
+        };
+        if fields.next().is_some() {
+            return Err(Error::InvalidRecord);
+        }
+        Ok(Self {
+            device,
+            inode,
+            details,
+        })
     }
 }
 
@@ -266,8 +332,17 @@ fn finish(jobs: &Path, record: &[u8], ctx: &mut dyn Ctx<Response>) -> Result<Res
             .then(|| Identity::decode(old))
             .transpose()?;
         let current = Identity::at(target)?;
-        if current.as_ref() != Some(&staged) {
-            if current != old || Identity::at(temp)?.as_ref() != Some(&staged) {
+        // A rename changes the moved file's ctime, so the staged file is
+        // compared by device and inode only.
+        if !current
+            .as_ref()
+            .is_some_and(|current| current.same_file(&staged))
+        {
+            if current != old
+                || !Identity::at(temp)?
+                    .as_ref()
+                    .is_some_and(|temp| temp.same_file(&staged))
+            {
                 return Err(Error::Conflict(target.into()));
             }
             fs::rename(temp, target)?;
