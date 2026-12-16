@@ -175,7 +175,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         .and_then(|days| days.checked_mul(86_400))
         .map(Duration::from_secs)
         .ok_or(Error::InvalidSetting(days))?;
-    let store = store::Store::open(ctx.data_dir())?;
+    let store = store::Store::open(ctx.data_dir(), ctx)?;
     store.recover(ctx)?;
     store.prune(retention, ctx)?;
     check_stop(ctx)?;

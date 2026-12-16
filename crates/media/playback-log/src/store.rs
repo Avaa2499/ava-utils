@@ -1,5 +1,5 @@
 use super::*;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,7 +24,7 @@ pub(super) struct Store {
 }
 
 impl Store {
-    pub fn open(data: &Path) -> io::Result<Self> {
+    pub fn open(data: &Path, ctx: &dyn Ctx<Response>) -> Result<Self, Error> {
         let jobs = data.join("jobs");
         fs::create_dir_all(&jobs)?;
         let lock = OpenOptions::new()
@@ -32,7 +32,18 @@ impl Store {
             .create(true)
             .truncate(false)
             .open(jobs.join(".lock"))?;
-        lock.lock()?;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) => {
+                    if ctx.stopping() {
+                        return Err(Error::Stopping);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
         Ok(Self {
             data: data.into(),
             jobs,

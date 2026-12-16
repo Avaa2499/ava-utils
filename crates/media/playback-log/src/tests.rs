@@ -455,6 +455,28 @@ fn keeps_the_journal_on_a_transient_error() {
 }
 
 #[test]
+fn stops_while_waiting_for_the_store_lock() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    scratch.0.stop_after_emits = Some(0);
+    let start = std::time::Instant::now();
+    assert!(matches!(
+        scratch.call("get", Request::History),
+        Err(Error::Stopping)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    held.unlock().unwrap();
+}
+
+#[test]
 fn cleanup_keeps_a_temp_named_by_a_failed_journal() {
     let mut scratch = Scratch::new();
     let data = scratch.0.data_dir.clone();

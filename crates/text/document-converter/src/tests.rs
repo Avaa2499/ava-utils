@@ -506,6 +506,28 @@ fn keeps_pending_on_a_transient_error() {
 }
 
 #[test]
+fn stops_while_waiting_for_the_job_lock() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.path("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    scratch.ctx.stop_after_emits = Some(0);
+    let start = std::time::Instant::now();
+    assert!(matches!(
+        scratch.run(scratch.split("1", "new.pdf")),
+        Err(Error::Stopped)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    held.unlock().unwrap();
+}
+
+#[test]
 fn keeps_a_temp_file_named_by_a_failed_journal() {
     let mut scratch = Scratch::new();
     scratch.input("form.pdf", "original");
