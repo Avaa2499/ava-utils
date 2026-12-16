@@ -127,7 +127,9 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     `pub(crate)`, so the size cannot be read first. Both LZMA and LZMA2 dictionaries top out near
     4 GiB. Pages are used only as data is decoded (inferred from Linux overcommit; not tested).
     Options: ask upstream to expose a limit, or parse the 7z header ourselves.
-35. **log-reader reads the whole journal and every log before filtering.** `journalctl --all`
+35. **log-reader reads the whole journal and every log before filtering.** (Done 2026-12-16: journalctl and
+    dmesg get `--since/--until=@SECONDS`, lines are filtered while parsed, old files are skipped by
+    mtime, lines are capped at 1 MiB, and at most 100,000 lines are kept with a "cut" issue.) `journalctl --all`
     with no time bounds ([system/log-reader/src/sources.rs:221](crates/system/log-reader/src/sources.rs#L221)),
     filtering only afterwards ([lib.rs:113](crates/system/log-reader/src/lib.rs#L113)), and an
     uncapped line buffer ([sources.rs:164](crates/system/log-reader/src/sources.rs#L164)).
