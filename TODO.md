@@ -165,7 +165,10 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     ([system-sensor/src/lib.rs:88](crates/system/system-sensor/src/lib.rs#L88)). One shared
     spawn/wait/kill/cap helper in au-core. The role of `max_job_time` with the planned
     "still alive" signal is open (item 69).
-38. **Clock records ticks as passed blindly.** A tick is recorded `passed: true` whether or not
+38. **Clock records ticks as passed blindly.** (Done 2026-12-16: the store lock is released
+    during emit. Kept: a clock set back waits until it catches up, so no tick repeats. Still open:
+    `emit` returns nothing, so "passed" cannot tell a sent tick from a dropped one;
+    `!ctx.stopping()` after emit would mark a tick sent just before a stop as failed.) A tick is recorded `passed: true` whether or not
     the emit got through
     ([system/clock/src/listener.rs:110](crates/system/clock/src/listener.rs#L110)), and the store lock is held across the emit
     ([:42](crates/system/clock/src/listener.rs#L42)–[:141](crates/system/clock/src/listener.rs#L141)),
