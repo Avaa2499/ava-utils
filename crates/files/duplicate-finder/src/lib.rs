@@ -8,6 +8,7 @@ use std::fs::{self, File, Metadata, TryLockError};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 mod compare;
@@ -118,7 +119,14 @@ fn read_setting<T>(
 pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
     let data = ctx.data_dir().canonicalize()?;
     let lock = File::open(&data)?;
-    lock.lock()?;
+    loop {
+        check_stop(ctx)?;
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(100)),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
     clean(&data, ctx)?;
 
     let settings = Settings::read(ctx)?;

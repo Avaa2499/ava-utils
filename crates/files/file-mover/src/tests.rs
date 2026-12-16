@@ -338,6 +338,30 @@ fn trash_fails_when_every_file_is_skipped_and_succeeds_with_a_partial_result() {
 }
 
 #[test]
+fn stops_when_the_job_lock_is_held() {
+    let mut scratch = Scratch::new();
+    let source = scratch.file("file", b"original");
+    let jobs = scratch.ctx.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    scratch.ctx.stop_after_emits = Some(0);
+    let start = std::time::Instant::now();
+    assert!(matches!(
+        run(scratch.move_files(vec![source.clone()]), &mut scratch.ctx),
+        Err(Error::Stopped)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(source.exists());
+    drop(held);
+}
+
+#[test]
 fn stops_without_changing_the_selected_file() {
     let mut scratch = Scratch::new();
     let source = scratch.file("file", b"original");

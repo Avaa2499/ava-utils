@@ -2,9 +2,10 @@
 use au_core::{Ctx, Level};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod files;
@@ -75,6 +76,7 @@ pub enum Error {
     EmptyFiles,
     ConfirmationRequired,
     JobMismatch,
+    Stopped,
     AllSkipped(Vec<Skipped>),
     Record(serde_json::Error),
     Io(io::Error),
@@ -87,6 +89,7 @@ impl fmt::Display for Error {
             Self::EmptyFiles => f.write_str("select at least one file"),
             Self::ConfirmationRequired => f.write_str("permanent deletion requires user approval"),
             Self::JobMismatch => f.write_str("job ID already belongs to a different request"),
+            Self::Stopped => f.write_str("file-mover stopped"),
             Self::AllSkipped(skipped) => {
                 f.write_str("all files were skipped")?;
                 for item in skipped {
@@ -154,7 +157,18 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         .create(true)
         .truncate(false)
         .open(jobs.join(".lock"))?;
-    lock.lock()?;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) => {
+                if ctx.stopping() {
+                    return Err(Error::Stopped);
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
     jobs::clean(&data, &jobs, &records, &trash, retention, ctx)?;
 
     if matches!(

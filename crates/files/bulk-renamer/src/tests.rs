@@ -272,6 +272,30 @@ fn prunes_expired_replies_but_keeps_undo_and_logs_old_temp_cleanup() {
 }
 
 #[test]
+fn stops_when_the_job_lock_is_held() {
+    let mut test = Scratch::new();
+    let file = test.put("a", "one");
+    let jobs = test.ctx.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let held = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    held.lock().unwrap();
+    test.ctx.stop_after_emits = Some(0);
+    let start = std::time::Instant::now();
+    assert!(matches!(
+        test.apply("apply", &[("a", "b")]),
+        Err(Error::Stopped)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(file.exists());
+    drop(held);
+}
+
+#[test]
 fn stops_without_moving_files_and_reports_corrupt_records() {
     let mut test = Scratch::new();
     let file = test.put("a", "one");

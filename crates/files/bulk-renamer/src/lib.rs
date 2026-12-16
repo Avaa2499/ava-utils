@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use au_core::{Ctx, Level};
@@ -146,7 +147,16 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         .truncate(false)
         .write(true)
         .open(jobs.join(".lock"))?;
-    lock.lock()?;
+    loop {
+        if ctx.stopping() {
+            return Err(Error::Stopped);
+        }
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(100)),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
 
     let recovered = jobs::recover(&jobs, &batches, ctx)?;
     for folder in [&data, &jobs, &batches] {

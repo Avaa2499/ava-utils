@@ -236,6 +236,20 @@ fn rejects_invalid_settings() {
 }
 
 #[test]
+fn stops_when_the_data_lock_is_held() {
+    let mut scratch = Scratch::new();
+    let file = scratch.file("file", b"");
+    let data = scratch.ctx.data_dir.canonicalize().unwrap();
+    let held = File::open(&data).unwrap();
+    held.lock().unwrap();
+    scratch.ctx.stop_after_emits = Some(0);
+    let start = std::time::Instant::now();
+    assert!(matches!(scratch.find(&[file]), Err(Error::Stopped)));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    drop(held);
+}
+
+#[test]
 fn rejects_empty_input_and_stops_when_asked() {
     let mut scratch = Scratch::new();
     assert!(matches!(scratch.find(&[]), Err(Error::NoFiles)));
