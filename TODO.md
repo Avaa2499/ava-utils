@@ -185,7 +185,10 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
     in the future and it sends nothing until the clock catches up
     ([:93](crates/system/clock/src/listener.rs#L93)); decide whether that is wanted.
     Once flows exist, make `list` show whether the job the tick started passed.
-39. **Blocking file locks ignore `stopping()`.** A hung peer makes queued jobs unstoppable:
+39. **Blocking file locks ignore `stopping()`.** (Done 2026-12-16: every job lock now polls `try_lock`
+    every 100 ms and returns a stopped error when the job stops. This also covers 10 crates the
+    list below missed: attachment-saver, audio-control, camera-capture, media-converter, calendar,
+    contacts, todo-list, notes, playback-log and document-converter.) A hung peer makes queued jobs unstoppable:
     [file-mover/src/lib.rs:149](crates/files/file-mover/src/lib.rs#L149),
     [bulk-renamer/src/lib.rs:149](crates/files/bulk-renamer/src/lib.rs#L149),
     [compression/src/jobs.rs:38](crates/files/compression/src/jobs.rs#L38),
