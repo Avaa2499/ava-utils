@@ -3,6 +3,7 @@ use au_core::TestCtx;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
@@ -121,6 +122,35 @@ fn age(path: &Path, seconds: u64) {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(seconds))
         .unwrap();
+}
+
+fn failed(jobs: &Path) -> Vec<(String, Vec<u8>)> {
+    fs::read_dir(jobs)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".pending.failed-")
+        })
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                fs::read(entry.path()).unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn can_read_private(folder: &Path) -> bool {
+    let probe = folder.join(".probe");
+    fs::write(&probe, "").unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = File::open(&probe).is_ok();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::remove_file(&probe).unwrap();
+    readable
 }
 
 #[test]
@@ -448,4 +478,50 @@ fn retries_with_increasing_delay_by_default() {
     assert!(start.elapsed() >= Duration::from_secs(3));
     assert_eq!(response.warnings.len(), 2);
     assert_eq!(server.join().unwrap().len(), 3);
+}
+
+#[test]
+fn quarantines_a_damaged_journal_and_downloads() {
+    let (url, server) = serve([GOOD]);
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let jobs = jobs.canonicalize().unwrap();
+    let first = b"not a pending record";
+    fs::write(jobs.join(".pending"), first).unwrap();
+    let reply = scratch.get(&url).unwrap();
+    server.join().unwrap();
+    assert!(reply.path.is_file());
+    assert!(!jobs.join(".pending").exists());
+    let quarantined = failed(&jobs);
+    assert_eq!(quarantined.len(), 1);
+    assert_eq!(quarantined[0].1, first.to_vec());
+    assert!(scratch.0.logs.iter().any(|line| line.level == Level::Red));
+
+    let (url, server) = serve([GOOD]);
+    scratch.0.job_id = "second".into();
+    fs::write(jobs.join(".pending"), b"another bad record").unwrap();
+    scratch.get(&url).unwrap();
+    server.join().unwrap();
+    let quarantined = failed(&jobs);
+    assert_eq!(quarantined.len(), 2);
+    assert_ne!(quarantined[0].0, quarantined[1].0);
+}
+
+#[test]
+fn keeps_the_journal_on_a_transient_error() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    if can_read_private(&jobs) {
+        return;
+    }
+    let pending = jobs.join(".pending");
+    fs::write(&pending, "kept").unwrap();
+    fs::set_permissions(&pending, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = scratch.get("http://127.0.0.1/file");
+    fs::set_permissions(&pending, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(matches!(result, Err(Error::Io(_))));
+    assert_eq!(fs::read(&pending).unwrap(), b"kept");
+    assert!(failed(&jobs).is_empty());
 }

@@ -138,17 +138,26 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     let jobs = jobs.canonicalize()?;
     let _lock = files::lock(&jobs, ctx)?;
     files::recover(&jobs, ctx)?;
+    let protected = files::failed_parts(&jobs)?;
     let mut warnings = Vec::new();
     let data = data.canonicalize()?;
     files::prune(
         &jobs,
         Some(settings.job_age),
         settings.part_age,
+        &protected,
         ctx,
         &mut warnings,
     )?;
     if data != jobs {
-        files::prune(&data, None, settings.part_age, ctx, &mut warnings)?;
+        files::prune(
+            &data,
+            None,
+            settings.part_age,
+            &protected,
+            ctx,
+            &mut warnings,
+        )?;
     }
 
     let key = files::job_key(ctx.job_id());
@@ -172,7 +181,14 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         }
     };
     if folder != jobs && folder != data {
-        files::prune(&folder, None, settings.part_age, ctx, &mut warnings)?;
+        files::prune(
+            &folder,
+            None,
+            settings.part_age,
+            &protected,
+            ctx,
+            &mut warnings,
+        )?;
     }
     if let Some(reply) = reply {
         return Ok(reply);

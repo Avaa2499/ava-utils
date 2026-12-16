@@ -2,6 +2,7 @@ use super::*;
 use au_core::TestCtx;
 use serde_json::json;
 use std::fs::{self, File};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -77,6 +78,35 @@ fn timestamp(date: &str) -> u64 {
     DateTime::parse_from_rfc3339(date)
         .unwrap()
         .timestamp_millis() as u64
+}
+
+fn failed(jobs: &Path) -> Vec<(String, Vec<u8>)> {
+    fs::read_dir(jobs)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".pending.failed-")
+        })
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                fs::read(entry.path()).unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn can_read_private(folder: &Path) -> bool {
+    let probe = folder.join(".probe");
+    fs::write(&probe, "").unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = File::open(&probe).is_ok();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::remove_file(&probe).unwrap();
+    readable
 }
 
 #[test]
@@ -383,4 +413,66 @@ fn reports_io_and_corrupt_store_errors() {
         scratch.call("get", Request::History),
         Err(Error::Data(_))
     ));
+}
+
+#[test]
+fn quarantines_a_damaged_journal_and_carries_on() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let first = b"not a pending record";
+    fs::write(jobs.join(".pending"), first).unwrap();
+    assert_eq!(scratch.record("film", Action::Played, 1, 2), 1);
+    let quarantined = failed(&jobs);
+    assert_eq!(quarantined.len(), 1);
+    assert_eq!(quarantined[0].1, first.to_vec());
+    assert!(!jobs.join(".pending").exists());
+    assert!(scratch.0.logs.iter().any(|line| line.level == Level::Red));
+
+    fs::write(jobs.join(".pending"), b"another bad record").unwrap();
+    scratch.record("song", Action::Played, 1, 3);
+    let quarantined = failed(&jobs);
+    assert_eq!(quarantined.len(), 2);
+    assert_ne!(quarantined[0].0, quarantined[1].0);
+}
+
+#[test]
+fn keeps_the_journal_on_a_transient_error() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    if can_read_private(&jobs) {
+        return;
+    }
+    let pending = jobs.join(".pending");
+    fs::write(&pending, "kept").unwrap();
+    fs::set_permissions(&pending, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = scratch.call("get", Request::History);
+    fs::set_permissions(&pending, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(matches!(result, Err(Error::Io(_))));
+    assert_eq!(fs::read(&pending).unwrap(), b"kept");
+    assert!(failed(&jobs).is_empty());
+}
+
+#[test]
+fn cleanup_keeps_a_temp_named_by_a_failed_journal() {
+    let mut scratch = Scratch::new();
+    let data = scratch.0.data_dir.clone();
+    let jobs = data.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let named = data.join(".history.json.tmp-1-0");
+    let other = data.join(".history.json.tmp-9-9");
+    for path in [&named, &other] {
+        fs::write(path, "staged").unwrap();
+        age(path, 3_601);
+    }
+    fs::write(
+        jobs.join(".pending"),
+        r#"{"temp":".history.json.tmp-1-0","job":"interrupted","reply":{"Unknown":{}}}"#,
+    )
+    .unwrap();
+    scratch.record("film", Action::Played, 1, 2);
+    assert!(named.exists());
+    assert!(!other.exists());
+    assert!(scratch.0.logs.iter().any(|line| line.level == Level::Red));
 }

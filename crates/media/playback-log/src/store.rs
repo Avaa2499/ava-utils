@@ -54,11 +54,34 @@ impl Store {
     }
 
     pub fn recover(&self, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
-        if let Some(pending) = read_json::<Pending<Response>>(&self.jobs.join(".pending"))? {
-            self.finish(&pending)?;
-            ctx.log(Level::Info, "Recovered a playback history write");
+        let pending = match read_json::<Pending<Response>>(&self.jobs.join(".pending")) {
+            Ok(Some(pending)) => pending,
+            Ok(None) => return Ok(()),
+            Err(error) if permanent(&error) => {
+                ctx.log(
+                    Level::Red,
+                    &format!("Cannot finish the pending playback history write: {error}"),
+                );
+                quarantine(&self.jobs)?;
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
+        match self.finish(&pending) {
+            Ok(()) => {
+                ctx.log(Level::Info, "Recovered a playback history write");
+                Ok(())
+            }
+            Err(error) if permanent(&error) => {
+                ctx.log(
+                    Level::Red,
+                    &format!("Cannot finish the pending playback history write: {error}"),
+                );
+                quarantine(&self.jobs)?;
+                Ok(())
+            }
+            Err(error) => Err(error),
         }
-        Ok(())
     }
 
     pub fn commit(
@@ -92,6 +115,13 @@ impl Store {
         let target = self.data.join("history.json");
         match fs::rename(self.data.join(&pending.temp), &target) {
             Err(error) if error.kind() == io::ErrorKind::NotFound && target.is_file() => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "the pending history file is missing",
+                )
+                .into());
+            }
             result => result?,
         }
         sync_dir(&self.data)?;
@@ -103,6 +133,7 @@ impl Store {
 
     pub fn prune(&self, retention: Duration, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
         let now = SystemTime::now();
+        let protected = failed_temps(&self.data, &self.jobs)?;
         for (folder, is_jobs) in [(&self.data, false), (&self.jobs, true)] {
             for entry in fs::read_dir(folder)? {
                 check_stop(ctx)?;
@@ -114,6 +145,9 @@ impl Store {
                     .strip_prefix('.')
                     .and_then(|name| name.split_once(".tmp-"))
                     .is_some_and(|(name, id)| !name.is_empty() && !id.is_empty());
+                if temp && protected.contains(&self.data.join(name)) {
+                    continue;
+                }
                 let age = if temp {
                     Duration::from_secs(3_600)
                 } else if is_jobs && name.starts_with("job-") {
@@ -148,6 +182,63 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, E
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+
+fn permanent(error: &Error) -> bool {
+    match error {
+        Error::Data(_) => true,
+        Error::Io(error) => matches!(
+            error.kind(),
+            io::ErrorKind::InvalidData
+                | io::ErrorKind::InvalidInput
+                | io::ErrorKind::IsADirectory
+                | io::ErrorKind::NotADirectory
+        ),
+        _ => false,
+    }
+}
+
+fn quarantine(jobs: &Path) -> io::Result<()> {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let base = format!(".pending.failed-{millis}");
+    let mut name = base.clone();
+    let mut suffix = 2;
+    while fs::symlink_metadata(jobs.join(&name)).is_ok() {
+        name = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    fs::rename(jobs.join(".pending"), jobs.join(name))?;
+    sync_dir(jobs)
+}
+
+fn failed_temps(data: &Path, jobs: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(jobs)? {
+        let entry = entry?;
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(".pending.failed-"))
+            || !entry.file_type()?.is_file()
+        {
+            continue;
+        }
+        let bytes = match fs::read(entry.path()) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if let Some(temp) = serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .and_then(|value| value.get("temp")?.as_str().map(str::to_owned))
+        {
+            paths.push(data.join(temp));
+        }
+    }
+    Ok(paths)
 }
 
 fn sync_dir(path: &Path) -> io::Result<()> {

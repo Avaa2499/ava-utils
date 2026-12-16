@@ -2,7 +2,7 @@ use super::*;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const PART_PREFIX: &str = ".download.tmp-part-";
 const VALIDATOR_PREFIX: &str = ".download-validator-";
@@ -201,7 +201,9 @@ impl Pending {
         let folder = path
             .parent()
             .filter(|path| path.is_absolute())
-            .ok_or_else(|| io::Error::other("invalid download destination"))?;
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "invalid download destination")
+            })?;
         if !keyed(&self.key, "job-")
             || self.part.parent() != Some(folder)
             || !self
@@ -211,7 +213,11 @@ impl Pending {
                 .is_some_and(|name| keyed(name, PART_PREFIX))
             || path == &self.part
         {
-            return Err(io::Error::other("invalid pending download record").into());
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid pending download record",
+            )
+            .into());
         }
         let reply = jobs.join(&self.key);
         if let Some(response) = read_record(&reply)? {
@@ -225,7 +231,13 @@ impl Pending {
             }
             None if regular_file(path)?
                 .is_some_and(|metadata| Identity::from(&metadata) == self.identity) => {}
-            _ => return Err(io::Error::other("staged download changed before publication").into()),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "staged download changed before publication",
+                )
+                .into());
+            }
         }
         let validator = validator_path(&self.part);
         if let Err(error) = remove(&validator) {
@@ -264,10 +276,85 @@ pub(super) fn publish(
 }
 
 pub(super) fn recover(jobs: &Path, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
-    if let Some(pending) = read_record::<Pending>(&jobs.join(".pending"))? {
-        pending.finish(jobs, ctx)?;
+    let pending = match read_record::<Pending>(&jobs.join(".pending")) {
+        Ok(Some(pending)) => pending,
+        Ok(None) => return Ok(()),
+        Err(error) if permanent(&error) => {
+            ctx.log(
+                Level::Red,
+                &format!("Cannot finish the pending download: {error}"),
+            );
+            quarantine(jobs)?;
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    match pending.finish(jobs, ctx) {
+        Ok(_) => Ok(()),
+        Err(error) if permanent(&error) => {
+            ctx.log(
+                Level::Red,
+                &format!("Cannot finish the pending download: {error}"),
+            );
+            quarantine(jobs)?;
+            Ok(())
+        }
+        Err(error) => Err(error),
     }
-    Ok(())
+}
+
+fn permanent(error: &Error) -> bool {
+    match error {
+        Error::Record(_) => true,
+        Error::Io(error) => matches!(
+            error.kind(),
+            io::ErrorKind::InvalidData
+                | io::ErrorKind::InvalidInput
+                | io::ErrorKind::IsADirectory
+                | io::ErrorKind::NotADirectory
+        ),
+        _ => false,
+    }
+}
+
+fn quarantine(jobs: &Path) -> io::Result<()> {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let base = format!(".pending.failed-{millis}");
+    let mut name = base.clone();
+    let mut suffix = 2;
+    while fs::symlink_metadata(jobs.join(&name)).is_ok() {
+        name = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    fs::rename(jobs.join(".pending"), jobs.join(name))?;
+    sync_dir(jobs)
+}
+
+pub(super) fn failed_parts(jobs: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(jobs)? {
+        let entry = entry?;
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(".pending.failed-"))
+            || !entry.file_type()?.is_file()
+        {
+            continue;
+        }
+        let bytes = match fs::read(entry.path()) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if let Ok(pending) = serde_json::from_slice::<Pending>(&bytes) {
+            paths.push(pending.part);
+        }
+    }
+    Ok(paths)
 }
 
 fn warn(ctx: &mut dyn Ctx<Response>, warnings: &mut Vec<String>, path: &Path, error: &io::Error) {
@@ -280,6 +367,7 @@ pub(super) fn prune(
     dir: &Path,
     job_age: Option<Duration>,
     part_age: Duration,
+    protected: &[PathBuf],
     ctx: &mut dyn Ctx<Response>,
     warnings: &mut Vec<String>,
 ) -> Result<(), Error> {
@@ -299,6 +387,9 @@ pub(super) fn prune(
             continue;
         };
         let path = entry.path();
+        if protected.contains(&path) {
+            continue;
+        }
         let part = keyed(name, PART_PREFIX);
         let age = if part {
             part_age
