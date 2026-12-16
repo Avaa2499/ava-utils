@@ -7,7 +7,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -76,6 +76,7 @@ pub enum Error {
     InvalidJobId(String),
     OutOfOrder { at_ms: u64, last_at_ms: u64 },
     CorruptState(String),
+    Stopped,
     Io(io::Error),
 }
 
@@ -92,6 +93,7 @@ impl fmt::Display for Error {
                 "reading at {at_ms} is older than the last one recorded, at {last_at_ms}"
             ),
             Self::CorruptState(what) => write!(f, "state cannot be used: {what}"),
+            Self::Stopped => f.write_str("process-watchdog job stopped"),
             Self::Io(error) => write!(f, "{error}"),
         }
     }
@@ -177,7 +179,18 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         .truncate(false)
         .write(true)
         .open(data.join(".lock"))?;
-    lock.lock()?;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) => {
+                if ctx.stopping() {
+                    return Err(Error::Stopped);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
     let hour = Duration::from_secs(3600);
     store::remove_old_temp(&data, hour, ctx)?;
     store::remove_old_temp(&jobs, hour, ctx)?;

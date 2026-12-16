@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 static SCRIPT_ACCESS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -276,6 +276,25 @@ fn stops_before_starting_tool() {
     scratch.0.stop_after_emits = Some(0);
     assert!(matches!(scratch.read(), Err(Error::Stopped)));
     assert!(!scratch.file("invoked").exists());
+}
+
+#[test]
+fn stops_while_waiting_for_the_jobs_lock() {
+    let mut scratch = Scratch::new("wayland");
+    let jobs = scratch.file("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(jobs.join(".lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    scratch.0.stop_after_emits = Some(0);
+    let start = Instant::now();
+    assert!(matches!(scratch.read(), Err(Error::Stopped)));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    drop(lock);
 }
 
 fn age(path: &Path, seconds: u64) {

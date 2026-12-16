@@ -4,7 +4,7 @@ use au_core::{Ctx, Level};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -164,7 +164,18 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         .truncate(false)
         .write(true)
         .open(root.join(".lock"))?;
-    lock.lock()?;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) => {
+                if ctx.stopping() {
+                    return Err(Error::Stopped);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
     fs::create_dir_all(&jobs)?;
     fs::create_dir_all(&reports)?;
     // Make the subdirectories durable before publishing a pending transaction.

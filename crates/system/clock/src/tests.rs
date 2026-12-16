@@ -2,7 +2,7 @@ use super::*;
 use au_core::TestCtx;
 use std::fs::{self, File};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 struct Scratch(TestCtx<Response>);
 
@@ -488,7 +488,7 @@ fn idle_listener_reads_a_schedule_added_by_another_job() {
         let ResultKind::Added(schedule) = reply.result else {
             panic!("expected added schedule")
         };
-        let lock = store.lock().unwrap();
+        let lock = store.lock(&ctx).unwrap();
         let mut state = store.read().unwrap();
         let due_ms = Timestamp::now().as_millisecond() + 100;
         state.schedules.get_mut(&schedule.id).unwrap().rule = schedule::Rule::Once { due_ms };
@@ -502,4 +502,20 @@ fn idle_listener_reads_a_schedule_added_by_another_job() {
     );
     let (id, due_ms) = writer.join().unwrap();
     assert_eq!(scratch.0.emitted[0].result, ResultKind::Tick { id, due_ms });
+}
+
+#[test]
+fn stops_while_waiting_for_the_store_lock() {
+    let mut scratch = Scratch::new();
+    let store = scratch.store();
+    let lock = store.open_lock(".lock").unwrap();
+    lock.lock().unwrap();
+    scratch.0.stop_after_emits = Some(0);
+    let start = Instant::now();
+    assert!(matches!(
+        scratch.call("list", Request::List),
+        Err(Error::Stopped)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    drop(lock);
 }

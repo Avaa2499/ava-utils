@@ -3,7 +3,7 @@ use crate::schedule::Entry;
 use au_core::{Ctx, Level};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -63,10 +63,20 @@ impl Store {
             .open(self.jobs.join(name))
     }
 
-    pub fn lock(&self) -> io::Result<File> {
+    pub fn lock(&self, ctx: &dyn Ctx<Response>) -> Result<File, Error> {
         let lock = self.open_lock(".lock")?;
-        lock.lock()?;
-        Ok(lock)
+        loop {
+            match lock.try_lock() {
+                Ok(()) => return Ok(lock),
+                Err(TryLockError::WouldBlock) => {
+                    if ctx.stopping() {
+                        return Err(Error::Stopped);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
     }
 
     pub fn read(&self) -> Result<State, Error> {

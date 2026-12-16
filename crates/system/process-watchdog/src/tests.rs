@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 static SCRIPT_ACCESS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -799,4 +799,24 @@ fn no_crash_source_at_all_is_an_empty_answer() {
         panic!("no answer");
     };
     assert!(warnings.iter().any(|w| w.contains("install folder")));
+}
+
+#[test]
+fn stops_while_waiting_for_the_lock() {
+    let mut s = Scratch::new();
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(s.data().join(".lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    s.ctx.stop_after_emits = Some(0);
+    let start = Instant::now();
+    assert!(matches!(
+        s.run(Request::Usage { at_ms: Some(T0) }),
+        Err(Error::Stopped)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    drop(lock);
 }

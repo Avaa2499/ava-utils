@@ -4,7 +4,7 @@ use std::fs::{File, FileTimes};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 static SCRIPT_ACCESS: Mutex<()> = Mutex::new(());
 
@@ -330,4 +330,21 @@ fn attaches_rotated_logs_from_the_crashed_crate() {
         reply.report.logs[1].time_ms - reply.report.logs[0].time_ms,
         123
     );
+}
+
+#[test]
+fn stops_while_waiting_for_the_lock() {
+    let mut fixture = Fixture::new();
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(fixture.ctx.data_dir.join(".lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    fixture.ctx.stop_after_emits = Some(0);
+    let start = Instant::now();
+    assert!(matches!(fixture.run(crash(60_000)), Err(Error::Stopped)));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    drop(lock);
 }

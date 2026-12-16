@@ -39,7 +39,7 @@ pub(super) fn listen(
 
     let mut missed_through = Timestamp::now().as_millisecond();
     while !ctx.stopping() {
-        let lock = store.lock()?;
+        let lock = store.lock(ctx)?;
         // Drain notifications for state that this snapshot already includes.
         drain_changes(&mut events)?;
         let mut state = store.read()?;
@@ -105,7 +105,7 @@ pub(super) fn listen(
                 result: ResultKind::Tick { id, due_ms },
                 warnings: Vec::new(),
             });
-            let lock = store.lock()?;
+            let lock = store.lock(ctx)?;
             let mut state = store.read()?;
             if let Some(entry) = state.schedules.get_mut(&id)
                 && entry.cursor_ms == due_ms

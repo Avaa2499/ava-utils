@@ -1,6 +1,6 @@
 use super::{Error, Response, check_stopping};
 use au_core::{Ctx, Level};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,7 +22,14 @@ impl Jobs {
             .truncate(false)
             .write(true)
             .open(folder.join(".lock"))?;
-        lock.lock()?;
+        loop {
+            check_stopping(ctx)?;
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(100)),
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
         prune(&data, None, ctx)?;
         prune(&folder, Some(retention), ctx)?;
         Ok(Self {

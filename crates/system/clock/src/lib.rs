@@ -66,6 +66,7 @@ pub enum Error {
     OutOfRange,
     Time(jiff::Error),
     State(serde_json::Error),
+    Stopped,
     Io(io::Error),
 }
 
@@ -78,6 +79,7 @@ impl fmt::Display for Error {
             Self::OutOfRange => f.write_str("schedule time or ID is out of range"),
             Self::Time(error) => error.fmt(f),
             Self::State(error) => write!(f, "invalid clock state: {error}"),
+            Self::Stopped => f.write_str("clock job stopped"),
             Self::Io(error) => error.fmt(f),
         }
     }
@@ -120,7 +122,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     let zone = ctx.setting("time_zone").unwrap_or_else(|| "system".into());
     let mut warnings = Vec::new();
     let store = store::Store::new(ctx.data_dir())?;
-    let lock = store.lock()?;
+    let lock = store.lock(ctx)?;
     store.clean_temps(&mut warnings, ctx)?;
     let mut state = store.read()?;
     let now = Timestamp::now();
