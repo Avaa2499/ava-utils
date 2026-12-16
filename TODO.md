@@ -121,9 +121,12 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
 34. **Decompression bombs.** (Done 2026-12-16: text-extractor members stop at 64 MiB, and EPUB
     fails when its text passes 64 MiB. compression reads each zip member to at most its header size,
     and unpack stops below `min_free_mib` free (default 5120) and publishes nothing.)
-    Still open: the 7z decoder allocates the dictionary size from the archive header with no limit
-    (`sevenz-rust2` 0.21.6, `src/decoder.rs:102`), so a small file can ask for gigabytes of RAM.
-    Check whether the crate's API takes a memory limit.
+    Still open, low: the 7z decoder reserves the dictionary size from the archive header
+    (`sevenz-rust2` 0.21.6, `src/decoder.rs:102`). The crate has no public memory limit
+    (`MAX_MEM_LIMIT_KB` is a private constant, `src/reader.rs:18`) and `Coder::properties` is
+    `pub(crate)`, so the size cannot be read first. Both LZMA and LZMA2 dictionaries top out near
+    4 GiB. Pages are used only as data is decoded (inferred from Linux overcommit; not tested).
+    Options: ask upstream to expose a limit, or parse the 7z header ourselves.
 35. **log-reader reads the whole journal and every log before filtering.** `journalctl --all`
     with no time bounds ([system/log-reader/src/sources.rs:221](crates/system/log-reader/src/sources.rs#L221)),
     filtering only afterwards ([lib.rs:113](crates/system/log-reader/src/lib.rs#L113)), and an
