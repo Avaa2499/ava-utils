@@ -83,7 +83,10 @@ Added 2026-12-10 from the reviews (data loss, safety, wedged crates):
 
 29. **Done 2026-12-14.** GUI confirmation stores the crate and command line. Changing the
     crate, picking a command or navigating away cancels it.
-30. **Lost updates on notes, contacts, calendar and todo data.** "Did the file change since I
+30. **Lost updates on notes, contacts, calendar and todo data.** (Done 2026-12-16: identity holds device,
+    inode, size, mtime and ctime in ns; old 2-field journals still read; notes checks the source before
+    it publishes; calendar and todo-list store the identity and check it before the rename. Their
+    recovery after a crash does not check it.) "Did the file change since I
     read it?" is decided from device + inode only
     ([planning/notes/src/jobs.rs:11](crates/planning/notes/src/jobs.rs#L11),
     [planning/contacts/src/jobs.rs:83](crates/planning/contacts/src/jobs.rs#L83)), so an editor
