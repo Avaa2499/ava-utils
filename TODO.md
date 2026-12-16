@@ -36,13 +36,11 @@ P4 = only if it stops being annoying.
    yes. There is no guard against this.
 2. **Done 2026-12-14 (Ava's decision).** The GUI's yes is enough for `file-mover delete`.
    The terminal still refuses it if stdin is not a terminal.
-3. **Silent drop of pending emitted results** (`PENDING_LIMIT`,
-   [lib/au-core/src/link.rs:241](crates/lib/au-core/src/link.rs#L241)). When >1000 results wait for
-   "done", the oldest are dropped with only a red log line. At minimum, surface it to the
-   visitor as a warning with the number dropped; better, apply backpressure (stop accepting new emits) instead of
-   losing data. Also: `emit` holds the pending lock across the socket send
-   ([link.rs:239-253](crates/lib/au-core/src/link.rs#L239)), so one slow send blocks every other
-   emit and ack.
+3. **Done 2026-12-16.** `emit` no longer drops results. When 1000 wait for "done", it waits
+   until an ack frees a slot or the job stops. The pending lock is released before the socket send.
+   Still open, separate: the crate-side socket has no write timeout
+   ([lib/au-core/src/serve.rs:159](crates/lib/au-core/src/serve.rs#L159)), so a visitor that hangs
+   with its socket open blocks `write_all` with no time limit. Nothing sets the stop flag then.
 4. **Done 2026-12-16.** Arguments follow POSIX double-quote rules, so `C:\path` and regexes keep
    their backslashes. `hint()` strips the command only as a whole word.
 5. **Done 2026-12-10.** Unbounded name-conflict loops: `file-mover` `target()`
