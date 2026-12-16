@@ -146,18 +146,35 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         return Err(invalid_file());
     }
     let file = parent.join(name);
-    prune(&data, is_temp, Duration::from_secs(3600), true, ctx)?;
+    let protected = jobs::failed_temps(&jobs)?;
+    prune(
+        &data,
+        |s| is_temp(s) && !protected.contains(&data.join(s)),
+        Duration::from_secs(3600),
+        true,
+        ctx,
+    )?;
     if parent != data {
         let prefix = format!(".{}.tmp-", name.to_string_lossy());
         prune(
             &parent,
-            |s| is_temp(s) && (parent.starts_with(&data) || s.starts_with(&prefix)),
+            |s| {
+                is_temp(s)
+                    && (parent.starts_with(&data) || s.starts_with(&prefix))
+                    && !protected.contains(&parent.join(s))
+            },
             Duration::from_secs(3600),
             true,
             ctx,
         )?;
     }
-    prune(&jobs, is_temp, Duration::from_secs(3600), true, ctx)?;
+    prune(
+        &jobs,
+        |s| is_temp(s) && !protected.contains(&jobs.join(s)),
+        Duration::from_secs(3600),
+        true,
+        ctx,
+    )?;
     prune(&jobs, jobs::is_reply, retention, false, ctx)?;
 
     let key = jobs::key(ctx.job_id());

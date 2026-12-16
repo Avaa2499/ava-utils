@@ -1,7 +1,9 @@
 use super::*;
 use au_core::TestCtx;
 use std::fs::{File, FileTimes};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 struct Scratch(PathBuf);
@@ -328,13 +330,22 @@ fn recovers_before_or_after_rename_and_replies_once() {
 }
 
 #[test]
-fn returns_conflict_when_recovery_would_replace_another_file() {
+fn quarantines_a_pending_journal_that_would_replace_another_file() {
     let dir = Scratch::new();
     let target = pending(&dir.0, false);
     fs::write(&target, "another writer").unwrap();
     let mut ctx = TestCtx::new(&dir.0);
-    assert!(matches!(run(add("Ada"), &mut ctx), Err(Error::Conflict(path)) if path == target));
-    assert_eq!(fs::read_to_string(target).unwrap(), "another writer");
+    let response = run(add("Ada"), &mut ctx).unwrap();
+    assert!(matches!(response.outcome, Outcome::Added(Contact { name, .. }) if name == "Ada"));
+    assert!(!dir.0.join("jobs/pending").exists());
+    let failed = failed_journals(&dir.0.join("jobs"));
+    assert_eq!(failed.len(), 1);
+    assert!(ctx.logs.iter().any(|line| line.level == Level::Red));
+    assert!(
+        fs::read_to_string(target)
+            .unwrap()
+            .starts_with("another writer")
+    );
 }
 
 #[test]
@@ -347,4 +358,103 @@ fn rejects_a_corrupt_job_record() {
         run(add("Grace"), &mut ctx),
         Err(Error::InvalidRecord)
     ));
+}
+
+fn failed_journals(jobs: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(jobs)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".pending.failed-")
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[test]
+fn quarantines_a_damaged_pending_journal_and_carries_on() {
+    let dir = Scratch::new();
+    let jobs = dir.0.join("jobs");
+    fs::create_dir(&jobs).unwrap();
+
+    fs::write(jobs.join("pending"), b"not a journal").unwrap();
+    let mut ctx = TestCtx::new(&dir.0);
+    assert!(matches!(
+        run(add("Ada"), &mut ctx).unwrap().outcome,
+        Outcome::Added(_)
+    ));
+    assert!(!jobs.join("pending").exists());
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(fs::read(&failed[0]).unwrap(), b"not a journal");
+    assert!(ctx.logs.iter().any(|line| line.level == Level::Red));
+
+    fs::write(jobs.join("pending"), b"broken again").unwrap();
+    ctx.job_id = "second".into();
+    assert!(matches!(
+        run(add("Grace"), &mut ctx).unwrap().outcome,
+        Outcome::Added(_)
+    ));
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 2);
+    assert_ne!(failed[0], failed[1]);
+    assert!(
+        failed
+            .iter()
+            .any(|path| fs::read(path).unwrap() == b"broken again")
+    );
+}
+
+#[test]
+fn keeps_pending_on_a_transient_error() {
+    let dir = Scratch::new();
+    let jobs = dir.0.join("jobs");
+    fs::create_dir(&jobs).unwrap();
+    fs::write(jobs.join("pending"), b"not a journal").unwrap();
+    let mut ctx = TestCtx::new(&dir.0);
+    let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+    permissions.set_mode(0o000);
+    fs::set_permissions(&jobs, permissions).unwrap();
+    if fs::read(jobs.join("pending")).is_ok() {
+        // Root ignores the mode; skip.
+        let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&jobs, permissions).unwrap();
+        return;
+    }
+    assert!(matches!(jobs::recover(&jobs, &mut ctx), Err(Error::Io(_))));
+    let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&jobs, permissions).unwrap();
+    assert_eq!(fs::read(jobs.join("pending")).unwrap(), b"not a journal");
+}
+
+#[test]
+fn keeps_a_temp_file_named_by_a_failed_journal() {
+    let dir = Scratch::new();
+    let data = dir.0.canonicalize().unwrap();
+    let jobs = data.join("jobs");
+    fs::create_dir(&jobs).unwrap();
+    let temp = data.join(".contacts.vcf.tmp-kept");
+    fs::write(&temp, "staged").unwrap();
+    age(&temp, 3601);
+    let record = [
+        jobs::key("kept").as_bytes(),
+        data.join("contacts.vcf").as_os_str().as_bytes(),
+        temp.as_os_str().as_bytes(),
+        b"",
+        b"",
+        b"delete\0ada",
+    ]
+    .join(&0);
+    fs::write(jobs.join(".pending.failed-1"), record).unwrap();
+
+    let mut ctx = TestCtx::new(&dir.0);
+    run(add("Ada"), &mut ctx).unwrap();
+    assert!(temp.is_file());
 }

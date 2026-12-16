@@ -310,14 +310,67 @@ pub(super) fn apply(
 }
 
 pub(super) fn recover(jobs: &Path, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
-    match fs::read(jobs.join(".pending")) {
-        Ok(bytes) => {
-            Pending::decode(&bytes)?.finish(jobs, ctx)?;
+    let bytes = match fs::read(jobs.join(".pending")) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    match Pending::decode(&bytes).and_then(|pending| pending.finish(jobs, ctx)) {
+        Ok(_) => Ok(()),
+        Err(error @ (Error::InvalidRecord | Error::Conflict(_))) => {
+            ctx.log(
+                Level::Red,
+                &format!("Cannot finish the pending notes job: {error}"),
+            );
+            quarantine(jobs)?;
             Ok(())
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
+}
+
+fn quarantine(jobs: &Path) -> io::Result<()> {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let base = format!(".pending.failed-{millis}");
+    let mut name = base.clone();
+    let mut suffix = 2;
+    while fs::symlink_metadata(jobs.join(&name)).is_ok() {
+        name = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    fs::rename(jobs.join(".pending"), jobs.join(name))?;
+    sync_dir(jobs)
+}
+
+pub(super) fn failed_temps(jobs: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(jobs)? {
+        let entry = entry?;
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(".pending.failed-"))
+            || !entry.file_type()?.is_file()
+        {
+            continue;
+        }
+        let bytes = match fs::read(entry.path()) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if let Some(temp) = bytes
+            .split(|byte| *byte == 0)
+            .nth(5)
+            .filter(|temp| !temp.is_empty())
+        {
+            paths.push(PathBuf::from(OsStr::from_bytes(temp)));
+        }
+    }
+    Ok(paths)
 }
 
 #[cfg(test)]

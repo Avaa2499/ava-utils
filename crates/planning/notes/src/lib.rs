@@ -144,10 +144,21 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     jobs::recover(&jobs, ctx)?;
     fs::create_dir_all(&folder)?;
     let folder = folder.canonicalize()?;
-    prune(&folder, Duration::from_secs(3_600), is_temp, |name| {
-        ctx.log(Level::Info, &format!("Removed old temp file {name:?}"));
-    })?;
-    prune(&jobs, Duration::from_secs(3_600), is_temp, |_| {})?;
+    let protected = jobs::failed_temps(&jobs)?;
+    prune(
+        &folder,
+        Duration::from_secs(3_600),
+        |name| is_temp(name) && !protected.contains(&folder.join(name)),
+        |name| {
+            ctx.log(Level::Info, &format!("Removed old temp file {name:?}"));
+        },
+    )?;
+    prune(
+        &jobs,
+        Duration::from_secs(3_600),
+        |name| is_temp(name) && !protected.contains(&jobs.join(name)),
+        |_| {},
+    )?;
     prune(&jobs, retention, jobs::is_reply, |_| {})?;
 
     if let Request::FindByTitle { query } = request {

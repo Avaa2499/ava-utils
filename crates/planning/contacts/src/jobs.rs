@@ -5,6 +5,7 @@ use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::UNIX_EPOCH;
 
 pub(super) fn key(id: &str) -> String {
     let hex: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
@@ -174,10 +175,62 @@ pub(super) fn apply(
 }
 
 pub(super) fn recover(jobs: &Path, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
-    if let Some(record) = read(&jobs.join("pending"))? {
-        finish(jobs, &record, ctx)?;
+    let Some(record) = read(&jobs.join("pending"))? else {
+        return Ok(());
+    };
+    match finish(jobs, &record, ctx) {
+        Ok(_) => Ok(()),
+        Err(error @ (Error::InvalidRecord | Error::Conflict(_))) => {
+            ctx.log(
+                Level::Red,
+                &format!("Cannot finish the pending contacts job: {error}"),
+            );
+            quarantine(jobs)?;
+            Ok(())
+        }
+        Err(error) => Err(error),
     }
-    Ok(())
+}
+
+fn quarantine(jobs: &Path) -> io::Result<()> {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let base = format!(".pending.failed-{millis}");
+    let mut name = base.clone();
+    let mut suffix = 2;
+    while fs::symlink_metadata(jobs.join(&name)).is_ok() {
+        name = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    fs::rename(jobs.join("pending"), jobs.join(name))?;
+    sync_dir(jobs)
+}
+
+pub(super) fn failed_temps(jobs: &Path) -> Result<Vec<PathBuf>, Error> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(jobs)? {
+        let entry = entry?;
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(".pending.failed-"))
+            || !entry.file_type()?.is_file()
+        {
+            continue;
+        }
+        let bytes = match fs::read(entry.path()) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let fields: Vec<_> = bytes.splitn(6, |byte| *byte == 0).collect();
+        if let Some(temp) = fields.get(2).filter(|temp| !temp.is_empty()) {
+            paths.push(PathBuf::from(OsStr::from_bytes(temp)));
+        }
+    }
+    Ok(paths)
 }
 
 fn finish(jobs: &Path, record: &[u8], ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {

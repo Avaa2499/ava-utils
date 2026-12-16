@@ -1,5 +1,7 @@
 use super::*;
 use au_core::TestCtx;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 
 pub(super) struct Scratch(pub TestCtx<Response>);
 
@@ -383,4 +385,106 @@ fn rejects_bad_setting() {
             ..
         })
     ));
+}
+
+fn failed_journals(jobs: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(jobs)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".pending.failed-")
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[test]
+fn quarantines_a_damaged_pending_journal_and_carries_on() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+
+    fs::write(jobs.join(".pending"), b"not a journal").unwrap();
+    assert!(matches!(
+        scratch.call("first", create("First", "one")).unwrap(),
+        Response::Created { .. }
+    ));
+    assert!(!jobs.join(".pending").exists());
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(fs::read(&failed[0]).unwrap(), b"not a journal");
+    assert!(scratch.0.logs.iter().any(|line| line.level == Level::Red));
+
+    fs::write(jobs.join(".pending"), b"broken again").unwrap();
+    assert!(matches!(
+        scratch.call("second", create("Second", "two")).unwrap(),
+        Response::Created { .. }
+    ));
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 2);
+    assert_ne!(failed[0], failed[1]);
+    assert!(
+        failed
+            .iter()
+            .any(|path| fs::read(path).unwrap() == b"broken again")
+    );
+}
+
+#[test]
+fn keeps_pending_on_a_transient_error() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    fs::write(jobs.join(".pending"), b"not a journal").unwrap();
+    let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+    permissions.set_mode(0o000);
+    fs::set_permissions(&jobs, permissions).unwrap();
+    if fs::read(jobs.join(".pending")).is_ok() {
+        // Root ignores the mode; skip.
+        let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&jobs, permissions).unwrap();
+        return;
+    }
+    assert!(matches!(
+        jobs::recover(&jobs, &mut scratch.0),
+        Err(Error::Io(_))
+    ));
+    let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&jobs, permissions).unwrap();
+    assert_eq!(fs::read(jobs.join(".pending")).unwrap(), b"not a journal");
+}
+
+#[test]
+fn keeps_a_temp_file_named_by_a_failed_journal() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.0.data_dir.join("jobs");
+    let folder = scratch.folder();
+    fs::create_dir_all(&folder).unwrap();
+    fs::create_dir_all(&jobs).unwrap();
+    let folder = folder.canonicalize().unwrap();
+    let temp = folder.join(".First.md.tmp-kept");
+    fs::write(&temp, "staged").unwrap();
+    age(&temp, 3_601);
+    let record = [
+        b"job-00".as_slice(),
+        folder.as_os_str().as_bytes(),
+        b"First",
+        b"",
+        b"",
+        temp.as_os_str().as_bytes(),
+        b"",
+        b"0",
+    ]
+    .join(&0);
+    fs::write(jobs.join(".pending.failed-1"), record).unwrap();
+
+    scratch.call("find", find_request("")).unwrap();
+    assert!(temp.is_file());
 }
