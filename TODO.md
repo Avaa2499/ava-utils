@@ -1,8 +1,9 @@
 # TODO
 
 Honest triage from a full read-only review (2026-12). Ordered by priority: P0 = fix first,
-P4 = only if it stops being annoying. Suggested rule for this phase: **finish and converge,
-don't expand.** No new crates until P0–P2 are done.
+P4 = only if it stops being annoying.
+
+**Rule for this phase: finish and converge, do not expand.** Add no new features or content until P0–P2 are done. This includes new crates, commands, settings, options, GUI elements and docs for planned work. A change that a bug or stability needs is a bugfix, not a feature, even when it needs a new crate or a new setting.
 
 ## Where things stand (2026-12-10)
 
@@ -554,6 +555,12 @@ crates.md is generated from crate-list.md. Left: the 51 built crates' READMEs.
     Set `allow_volume_boost = true` to raise the limit to 150%. The default limit is 100%.
 86. **Done 2026-12-14.** `contacts list` and `contacts find ""` list all contacts.
 87. **Give GUI arguments separate fields.** First make manifests describe their arguments.
+89. **A skeleton crate to copy.** Do this after item 26, so the skeleton does not copy the adapter
+    boilerplate that item 26 removes. Add a skeleton crate with `Request`, `Response`, `Error`,
+    `run`, a `TestCtx` test, a manifest and a README. Keep it a workspace member so `just test`
+    builds it. Add `just new-crate GROUP NAME` to copy and rename it. Point
+    `.claude/agents-kit/codex-template.md` at it instead of `crates/planning/notes`. Check first
+    whether `just crates` accepts a crate that is not in `crate-list.md`.
 
 ## Suggested order of attack
 

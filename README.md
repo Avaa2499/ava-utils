@@ -17,7 +17,7 @@ The program keeps its settings and every crate's data next to itself; see [Confi
 
 ## Next steps
 
-1. [TODO.md](TODO.md): what to work on now, in order.
+1. [TODO.md](TODO.md): what to work on now, in order. Add no new features or content until P0–P2 are done. A change that a bug or stability needs is a bugfix, not a feature.
 2. [Rules](docs/rules.md) and [Architecture](docs/architecture.md): read both before changing anything.
 
 ## Docs

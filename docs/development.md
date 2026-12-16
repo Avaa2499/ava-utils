@@ -26,6 +26,8 @@ The program keeps `config.toml` and every crate's folder next to itself; see [co
 
 ## Writing a crate
 
+No new crates, or other new features, until P0–P2 in [TODO.md](../TODO.md) are done. A crate that a bug or stability needs is a bugfix, not a feature.
+
 1. Shape and rules: [architecture.md](architecture.md#declarations) and [rules.md](rules.md#crates).
 2. The crate goes in `crates/<group>/<name>/` with its `README.md` (what it does), `manifest.toml` (template: `crates/lib/au-core/manifest-example.toml`) and code, and is added to `members` in the root `Cargo.toml`.
 3. Tests call `run` with `au_core::TestCtx`, which records progress, logs, settings and emitted results. Tests never touch real devices, audio, the clipboard, the keyring or the internet.

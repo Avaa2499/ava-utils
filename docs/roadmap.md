@@ -1,6 +1,6 @@
 # Roadmap
 
-What is built and what is planned. The order to work in is [TODO.md](../TODO.md). Fix the docs and the safety and correctness items first. No new crates until then.
+What is built and what is planned. The order to work in is [TODO.md](../TODO.md). Fix the docs and the safety and correctness items first. Add no new features or content until then: no new crates, commands, settings, options or GUI elements. A change that a bug or stability needs is a bugfix, not a feature, even when it needs a new crate.
 
 ## Built (2026-12-05)
 
