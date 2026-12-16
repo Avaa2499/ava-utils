@@ -464,6 +464,102 @@ fn prunes_old_temps_and_replies_in_the_configured_folder() {
     );
 }
 
+fn failed_journals(jobs: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(jobs)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".pending.failed-")
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[test]
+fn quarantines_a_damaged_pending_journal_and_carries_on() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.file("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+
+    fs::write(jobs.join(".pending"), b"not a journal").unwrap();
+    scratch.0.job_id = "first".into();
+    scratch.call(scratch.convert("first.mp4")).unwrap();
+    assert!(!jobs.join(".pending").exists());
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(fs::read(&failed[0]).unwrap(), b"not a journal");
+    assert!(scratch.0.logs.iter().any(|line| line.level == Level::Red));
+
+    fs::write(jobs.join(".pending"), b"broken again").unwrap();
+    scratch.0.job_id = "second".into();
+    scratch.call(scratch.convert("second.mp4")).unwrap();
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 2);
+    assert_ne!(failed[0], failed[1]);
+    assert!(
+        failed
+            .iter()
+            .any(|path| fs::read(path).unwrap() == b"broken again")
+    );
+}
+
+#[test]
+fn keeps_pending_on_a_transient_error() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.file("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    fs::write(jobs.join(".pending"), b"not a journal").unwrap();
+    let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+    permissions.set_mode(0o000);
+    fs::set_permissions(&jobs, permissions).unwrap();
+    if fs::read(jobs.join(".pending")).is_ok() {
+        // Root ignores the mode; skip.
+        let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&jobs, permissions).unwrap();
+        return;
+    }
+    assert!(matches!(
+        jobs::recover(&jobs, &mut scratch.0),
+        Err(Error::Io(_))
+    ));
+    let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&jobs, permissions).unwrap();
+    assert_eq!(fs::read(jobs.join(".pending")).unwrap(), b"not a journal");
+}
+
+#[test]
+fn keeps_a_temp_file_named_by_a_failed_journal() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.file("jobs");
+    let folder = scratch.file("output");
+    fs::create_dir_all(&jobs).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    let folder = folder.canonicalize().unwrap();
+    let kept = folder.join(".kept.mp4.tmp-1-0");
+    let dropped = folder.join(".dropped.mp4.tmp-1-0");
+    for path in [&kept, &dropped] {
+        fs::write(path, "staged").unwrap();
+        age(path, 3_601);
+    }
+    let record = serde_json::json!({ "files": [{ "temp": kept.clone() }] });
+    fs::write(
+        jobs.join(".pending.failed-1"),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+
+    scratch.call(scratch.convert("out.mp4")).unwrap();
+    assert!(kept.is_file());
+    assert!(!dropped.exists());
+}
+
 #[test]
 fn reports_a_corrupt_reply_without_converting_again() {
     let mut scratch = Scratch::new();

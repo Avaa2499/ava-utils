@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tempfile::TempPath;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +61,7 @@ pub(super) fn prune(
     folder: &Path,
     age: Duration,
     matches: fn(&str) -> bool,
+    protected: &[PathBuf],
     ctx: &mut dyn Ctx<Response>,
 ) -> io::Result<()> {
     let now = SystemTime::now();
@@ -69,6 +70,7 @@ pub(super) fn prune(
         ctx.progress();
         if entry.file_name().to_str().is_some_and(matches)
             && entry.file_type()?.is_file()
+            && !protected.contains(&entry.path())
             && now
                 .duration_since(entry.metadata()?.modified()?)
                 .is_ok_and(|elapsed| elapsed > age)
@@ -98,19 +100,83 @@ pub(super) fn reply(jobs: &Path, key: &str) -> Result<Option<Response>, Error> {
 }
 
 pub(super) fn recover(jobs: &Path, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
-    if let Some(record) = read_record(&jobs.join(".pending"))? {
-        match finish(jobs, record, ctx) {
-            Ok(_) => {}
-            Err(Error::OutputExists(path)) => {
-                ctx.log(
-                    Level::Yellow,
-                    &format!("Output already exists: {}", path.display()),
-                );
-            }
-            Err(error) => return Err(error),
+    let record = match read_record(&jobs.join(".pending")) {
+        Ok(record) => record,
+        Err(error @ Error::Record(_)) => {
+            ctx.log(
+                Level::Red,
+                &format!("Cannot finish the pending document-converter job: {error}"),
+            );
+            quarantine(jobs)?;
+            return Ok(());
         }
+        Err(error) => return Err(error),
+    };
+    let Some(record) = record else {
+        return Ok(());
+    };
+    match finish(jobs, record, ctx) {
+        Ok(_) => {}
+        Err(Error::OutputExists(path)) => {
+            ctx.log(
+                Level::Yellow,
+                &format!("Output already exists: {}", path.display()),
+            );
+        }
+        Err(error @ (Error::Record(_) | Error::Conflict(_))) => {
+            ctx.log(
+                Level::Red,
+                &format!("Cannot finish the pending document-converter job: {error}"),
+            );
+            quarantine(jobs)?;
+        }
+        Err(error) => return Err(error),
     }
     Ok(())
+}
+
+fn quarantine(jobs: &Path) -> io::Result<()> {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let base = format!(".pending.failed-{millis}");
+    let mut name = base.clone();
+    let mut suffix = 2;
+    while fs::symlink_metadata(jobs.join(&name)).is_ok() {
+        name = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    fs::rename(jobs.join(".pending"), jobs.join(name))?;
+    sync_dir(jobs)
+}
+
+pub(super) fn failed_temps(jobs: &Path) -> io::Result<Vec<PathBuf>> {
+    #[derive(Deserialize)]
+    struct Failed {
+        staged: PathBuf,
+    }
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(jobs)? {
+        let entry = entry?;
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(".pending.failed-"))
+            || !entry.file_type()?.is_file()
+        {
+            continue;
+        }
+        let bytes = match fs::read(entry.path()) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if let Ok(failed) = serde_json::from_slice::<Failed>(&bytes) {
+            paths.push(failed.staged);
+        }
+    }
+    Ok(paths)
 }
 
 fn sync_dir(directory: &Path) -> io::Result<()> {

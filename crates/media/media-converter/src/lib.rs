@@ -177,8 +177,9 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     lock.lock()?;
 
     jobs::recover(&jobs, ctx)?;
-    jobs::prune(&jobs, Some(settings.retention), ctx)?;
-    jobs::prune(&data, None, ctx)?;
+    let protected = jobs::failed_temps(&jobs)?;
+    jobs::prune(&jobs, Some(settings.retention), &protected, ctx)?;
+    jobs::prune(&data, None, &protected, ctx)?;
     fs::create_dir_all(&settings.folder)?;
     let folder = settings.folder.canonicalize()?;
     if folder.starts_with(&jobs) {
@@ -188,7 +189,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         });
     }
     if folder != data {
-        jobs::prune(&folder, None, ctx)?;
+        jobs::prune(&folder, None, &protected, ctx)?;
     }
 
     let key = jobs::key(ctx.job_id());

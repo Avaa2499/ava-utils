@@ -125,6 +125,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         .open(jobs.join(".lock"))?;
     lock.lock()?;
     jobs::recover(&jobs, ctx)?;
+    let protected = jobs::failed_temps(&jobs)?;
     fs::create_dir_all(&output)?;
     let output = output.canonicalize()?;
     if output.starts_with(&jobs) {
@@ -134,9 +135,15 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         });
     }
     for folder in [&data, &jobs, &output] {
-        jobs::prune(folder, Duration::from_secs(3600), jobs::is_temp, ctx)?;
+        jobs::prune(
+            folder,
+            Duration::from_secs(3600),
+            jobs::is_temp,
+            &protected,
+            ctx,
+        )?;
     }
-    jobs::prune(&jobs, retention, jobs::is_reply, ctx)?;
+    jobs::prune(&jobs, retention, jobs::is_reply, &protected, ctx)?;
 
     let key = jobs::key(ctx.job_id())?;
     if let Some(reply) = jobs::reply(&jobs, &key)? {

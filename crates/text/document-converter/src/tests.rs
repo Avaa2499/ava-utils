@@ -420,18 +420,114 @@ fn recovers_before_and_after_output_rename_without_starting_the_tool() {
     }
 }
 
+fn failed_journals(jobs: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(jobs)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".pending.failed-")
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
 #[test]
-fn reports_corrupt_record_and_changed_stage() {
+fn quarantines_a_changed_stage_and_carries_on() {
     let mut scratch = Scratch::new();
     jobs::simulate_crash(&scratch.ctx.data_dir, false);
     fs::remove_file(scratch.path("output/.recovered.pdf.tmp-crash")).unwrap();
+    jobs::recover(&scratch.path("jobs"), &mut scratch.ctx).unwrap();
+    assert!(!scratch.path("jobs/.pending").exists());
+    assert_eq!(failed_journals(&scratch.path("jobs")).len(), 1);
+    assert!(scratch.ctx.logs.iter().any(|line| line.level == Level::Red));
+}
+
+#[test]
+fn quarantines_a_damaged_pending_journal_and_carries_on() {
+    let mut scratch = Scratch::new();
+    scratch.input("form.pdf", "original");
+    scratch.script("qpdf_path", r#"printf 'converted' > "$6""#);
+    let jobs = scratch.path("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+
+    fs::write(jobs.join(".pending"), b"not a journal").unwrap();
+    scratch.ctx.job_id = "first".into();
+    let reply = scratch.run(scratch.split("1", "first.pdf")).unwrap();
+    scratch.assert_document(reply, "output/first.pdf", "converted");
+    assert!(!jobs.join(".pending").exists());
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(fs::read(&failed[0]).unwrap(), b"not a journal");
+    assert!(scratch.ctx.logs.iter().any(|line| line.level == Level::Red));
+
+    fs::write(jobs.join(".pending"), b"broken again").unwrap();
+    scratch.ctx.job_id = "second".into();
+    let reply = scratch.run(scratch.split("1", "second.pdf")).unwrap();
+    scratch.assert_document(reply, "output/second.pdf", "converted");
+    let failed = failed_journals(&jobs);
+    assert_eq!(failed.len(), 2);
+    assert_ne!(failed[0], failed[1]);
+    assert!(
+        failed
+            .iter()
+            .any(|path| fs::read(path).unwrap() == b"broken again")
+    );
+}
+
+#[test]
+fn keeps_pending_on_a_transient_error() {
+    let mut scratch = Scratch::new();
+    let jobs = scratch.path("jobs");
+    fs::create_dir_all(&jobs).unwrap();
+    fs::write(jobs.join(".pending"), b"not a journal").unwrap();
+    let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+    permissions.set_mode(0o000);
+    fs::set_permissions(&jobs, permissions).unwrap();
+    if fs::read(jobs.join(".pending")).is_ok() {
+        // Root ignores the mode; skip.
+        let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&jobs, permissions).unwrap();
+        return;
+    }
     assert!(matches!(
-        scratch.run(scratch.split("1", "new.pdf")),
-        Err(Error::Conflict(_))
+        jobs::recover(&jobs, &mut scratch.ctx),
+        Err(Error::Io(_))
     ));
-    scratch.input("jobs/.pending", "corrupt");
-    assert!(matches!(
-        scratch.run(scratch.split("1", "new.pdf")),
-        Err(Error::Record(_))
-    ));
+    let mut permissions = fs::metadata(&jobs).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&jobs, permissions).unwrap();
+    assert_eq!(fs::read(jobs.join(".pending")).unwrap(), b"not a journal");
+}
+
+#[test]
+fn keeps_a_temp_file_named_by_a_failed_journal() {
+    let mut scratch = Scratch::new();
+    scratch.input("form.pdf", "original");
+    scratch.script("qpdf_path", r#"printf 'converted' > "$6""#);
+    let jobs = scratch.path("jobs");
+    let output = scratch.path("output");
+    fs::create_dir_all(&jobs).unwrap();
+    fs::create_dir_all(&output).unwrap();
+    let kept = output.join(".kept.pdf.tmp-1-0");
+    let dropped = output.join(".dropped.pdf.tmp-1-0");
+    for path in [&kept, &dropped] {
+        fs::write(path, "staged").unwrap();
+        age(path, 3_601);
+    }
+    let record = serde_json::json!({ "staged": kept.clone() });
+    fs::write(
+        jobs.join(".pending.failed-1"),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+
+    scratch.run(scratch.split("1", "new.pdf")).unwrap();
+    assert!(kept.is_file());
+    assert!(!dropped.exists());
 }

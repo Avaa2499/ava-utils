@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) fn key(id: &str) -> String {
     let hex: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
@@ -23,6 +23,7 @@ pub(super) fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option
 pub(super) fn prune(
     folder: &Path,
     retention: Option<Duration>,
+    protected: &[PathBuf],
     ctx: &mut dyn Ctx<Response>,
 ) -> io::Result<()> {
     let now = SystemTime::now();
@@ -42,6 +43,7 @@ pub(super) fn prune(
             continue;
         };
         if entry.file_type()?.is_file()
+            && !(temporary && protected.contains(&entry.path()))
             && now
                 .duration_since(entry.metadata()?.modified()?)
                 .is_ok_and(|elapsed| elapsed > age)
@@ -226,10 +228,80 @@ fn clear(jobs: &Path) -> io::Result<()> {
 }
 
 pub(super) fn recover(jobs: &Path, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
-    if let Some(pending) = read(&jobs.join(".pending"))? {
-        finish(jobs, pending, ctx)?;
+    let pending = match read(&jobs.join(".pending")) {
+        Ok(pending) => pending,
+        Err(error @ Error::InvalidRecord(_)) => {
+            ctx.log(
+                Level::Red,
+                &format!("Cannot finish the pending media-converter job: {error}"),
+            );
+            quarantine(jobs)?;
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    if let Some(pending) = pending {
+        match finish(jobs, pending, ctx) {
+            Ok(_) => {}
+            Err(error @ (Error::InvalidRecord(_) | Error::Conflict(_))) => {
+                ctx.log(
+                    Level::Red,
+                    &format!("Cannot finish the pending media-converter job: {error}"),
+                );
+                quarantine(jobs)?;
+            }
+            Err(error) => return Err(error),
+        }
     }
     Ok(())
+}
+
+fn quarantine(jobs: &Path) -> io::Result<()> {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let base = format!(".pending.failed-{millis}");
+    let mut name = base.clone();
+    let mut suffix = 2;
+    while fs::symlink_metadata(jobs.join(&name)).is_ok() {
+        name = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    fs::rename(jobs.join(".pending"), jobs.join(name))?;
+    sync_dir(jobs)
+}
+
+pub(super) fn failed_temps(jobs: &Path) -> io::Result<Vec<PathBuf>> {
+    #[derive(Deserialize)]
+    struct FailedFile {
+        temp: PathBuf,
+    }
+    #[derive(Deserialize)]
+    struct Failed {
+        files: Vec<FailedFile>,
+    }
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(jobs)? {
+        let entry = entry?;
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(".pending.failed-"))
+            || !entry.file_type()?.is_file()
+        {
+            continue;
+        }
+        let bytes = match fs::read(entry.path()) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if let Ok(failed) = serde_json::from_slice::<Failed>(&bytes) {
+            paths.extend(failed.files.into_iter().map(|file| file.temp));
+        }
+    }
+    Ok(paths)
 }
 
 #[cfg(test)]
