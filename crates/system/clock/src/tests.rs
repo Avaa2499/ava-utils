@@ -345,6 +345,77 @@ fn listens_with_each_missed_policy_and_persists_results() {
     );
 }
 
+/// A `TestCtx` whose `emit` tries the store lock without blocking and records the result.
+struct LockProbeCtx {
+    inner: TestCtx<Response>,
+    lock: File,
+    got_lock: Option<bool>,
+}
+
+impl Ctx<Response> for LockProbeCtx {
+    fn progress(&mut self) {
+        self.inner.progress();
+    }
+
+    fn setting(&self, name: &str) -> Option<String> {
+        self.inner.setting(name)
+    }
+
+    fn log(&mut self, level: Level, message: &str) {
+        self.inner.log(level, message);
+    }
+
+    fn data_dir(&self) -> &std::path::Path {
+        self.inner.data_dir()
+    }
+
+    fn emit(&mut self, result: Response) {
+        let got = self.lock.try_lock().is_ok();
+        self.got_lock = Some(got);
+        if got {
+            self.lock.unlock().unwrap();
+        }
+        self.inner.emit(result);
+    }
+
+    fn job_id(&self) -> &str {
+        self.inner.job_id()
+    }
+
+    fn stopping(&self) -> bool {
+        self.inner.stopping()
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn emit_runs_without_the_store_lock() {
+    let mut scratch = Scratch::new();
+    let id = scratch.add("tick", "every 1 minute", Missed::Every);
+    let store = scratch.store();
+    let mut state = store.read().unwrap();
+    let anchor = Timestamp::now().as_millisecond() - 150_000;
+    state.schedules.get_mut(&id).unwrap().cursor_ms = anchor;
+    store.write(&state).unwrap();
+    let mut inner = TestCtx::new(&scratch.0.data_dir).with_setting("time_zone", "UTC");
+    inner.stop_after_emits = Some(1);
+    let mut ctx = LockProbeCtx {
+        inner,
+        lock: store.open_lock(".lock").unwrap(),
+        got_lock: None,
+    };
+    assert_eq!(
+        run(Request::Listen, &mut ctx).unwrap().result,
+        ResultKind::Stopped
+    );
+    assert_eq!(ctx.got_lock, Some(true));
+    assert_eq!(ctx.inner.emitted.len(), 1);
+    let state = store.read().unwrap();
+    let last = state.schedules[&id].schedule.last.unwrap();
+    assert_eq!(last.due_ms, anchor + 60_000);
+    assert!(last.passed);
+}
+
 #[test]
 fn failed_filters_an_interrupted_tick() {
     let mut scratch = Scratch::new();

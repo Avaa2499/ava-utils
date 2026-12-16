@@ -100,16 +100,27 @@ pub(super) fn listen(
             // Claim the occurrence before handing it off. If interrupted, leave
             // the failed result visible and avoid sending another tick for it.
             store.write(&state)?;
+            drop(lock);
             ctx.emit(Response {
                 result: ResultKind::Tick { id, due_ms },
                 warnings: Vec::new(),
             });
-            let entry = state.schedules.get_mut(&id).ok_or(Error::NotFound(id))?;
-            entry.schedule.last = Some(RunResult {
-                due_ms,
-                passed: true,
-            });
-            store.write(&state)?;
+            let lock = store.lock()?;
+            let mut state = store.read()?;
+            if let Some(entry) = state.schedules.get_mut(&id)
+                && entry.cursor_ms == due_ms
+                && entry
+                    .schedule
+                    .last
+                    .is_some_and(|last| last.due_ms == due_ms)
+            {
+                entry.schedule.last = Some(RunResult {
+                    due_ms,
+                    passed: true,
+                });
+                store.write(&state)?;
+            }
+            drop(lock);
             ctx.progress();
             continue;
         }
