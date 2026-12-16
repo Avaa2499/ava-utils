@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 mod calendar;
@@ -72,6 +72,7 @@ pub enum Error {
     InvalidDue(i64),
     NotFound(String),
     InvalidCalendar,
+    Conflict(PathBuf),
     Stopped,
     Record(serde_json::Error),
     Io(io::Error),
@@ -87,6 +88,13 @@ impl fmt::Display for Error {
             Self::InvalidDue(ms) => write!(f, "due time {ms} is outside the iCalendar range"),
             Self::NotFound(uid) => write!(f, "task {uid:?} was not found"),
             Self::InvalidCalendar => f.write_str("expected one VCALENDAR container"),
+            Self::Conflict(path) => {
+                write!(
+                    f,
+                    "the calendar changed after it was read: {}",
+                    path.display()
+                )
+            }
             Self::Stopped => f.write_str("todo-list stopped"),
             Self::Record(error) => write!(f, "invalid todo-list job record: {error}"),
             Self::Io(error) => error.fmt(f),
@@ -240,7 +248,15 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
     } else {
         Response::Changed { task, unreadable }
     };
-    jobs::apply(&jobs, key, &path, calendar.source.as_bytes(), reply, ctx)
+    jobs::apply(
+        &jobs,
+        key,
+        &path,
+        calendar.source.as_bytes(),
+        calendar.identity,
+        reply,
+        ctx,
+    )
 }
 
 fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {

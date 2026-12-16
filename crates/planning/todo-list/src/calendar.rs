@@ -10,6 +10,7 @@ const DUE_FRACTION: &str = "X-AVA-DUE-MILLISECOND";
 pub(super) struct Calendar {
     pub source: String,
     pub unreadable: Vec<String>,
+    pub identity: jobs::Identity,
     lines: Vec<Logical>,
     tasks: Vec<(Component, Task)>,
     end: usize,
@@ -17,7 +18,7 @@ pub(super) struct Calendar {
 
 impl Calendar {
     pub fn load(path: &Path, ctx: &mut dyn Ctx<Response>) -> Result<Self, Error> {
-        match fs::symlink_metadata(path) {
+        let identity = match fs::symlink_metadata(path) {
             Ok(metadata) if !metadata.is_file() => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -25,10 +26,10 @@ impl Calendar {
                 )
                 .into());
             }
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Ok(metadata) => jobs::Identity::from(&metadata),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => jobs::Identity::Missing,
             Err(error) => return Err(error.into()),
-        }
+        };
         let mut source = match read_optional(path)? {
             Some(bytes) => String::from_utf8(bytes)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
@@ -97,6 +98,7 @@ impl Calendar {
         Ok(Self {
             source,
             unreadable,
+            identity,
             lines,
             tasks,
             end,

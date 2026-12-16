@@ -3,6 +3,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use std::io::Write;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
 pub(super) fn key(id: &str) -> String {
@@ -79,16 +80,57 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum Identity {
+    Missing,
+    File {
+        dev: u64,
+        ino: u64,
+        size: u64,
+        mtime: i128,
+        ctime: i128,
+    },
+}
+
+impl From<&fs::Metadata> for Identity {
+    fn from(metadata: &fs::Metadata) -> Self {
+        Self::File {
+            dev: metadata.dev(),
+            ino: metadata.ino(),
+            size: metadata.size(),
+            mtime: metadata.mtime() as i128 * 1_000_000_000 + metadata.mtime_nsec() as i128,
+            ctime: metadata.ctime() as i128 * 1_000_000_000 + metadata.ctime_nsec() as i128,
+        }
+    }
+}
+
+impl Identity {
+    pub(super) fn at(path: &Path) -> io::Result<Self> {
+        match fs::symlink_metadata(path) {
+            Ok(metadata) => Ok(Self::from(&metadata)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::Missing),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Pending {
     pub key: String,
     pub target: PathBuf,
     pub stage: PathBuf,
     pub reply: Response,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<Identity>,
 }
 
 impl Pending {
-    fn finish(self, jobs: &Path, ctx: &mut dyn Ctx<Response>) -> Result<Response, Error> {
+    pub(super) fn finish(
+        self,
+        jobs: &Path,
+        ctx: &mut dyn Ctx<Response>,
+        recovering: bool,
+    ) -> Result<Response, Error> {
         let parent = self
             .target
             .parent()
@@ -124,6 +166,15 @@ impl Pending {
             sync_dir(jobs)?;
             return Ok(reply);
         }
+        if !recovering
+            && let Some(expected) = self.identity
+            && Identity::at(&self.target)? != expected
+        {
+            fs::remove_file(&self.stage)?;
+            fs::remove_file(jobs.join(".pending"))?;
+            sync_dir(jobs)?;
+            return Err(Error::Conflict(self.target.clone()));
+        }
         match fs::rename(&self.stage, &self.target) {
             Ok(()) => {}
             // The synced stage disappears when the calendar is published.
@@ -146,7 +197,7 @@ impl Pending {
 
 pub(super) fn recover(jobs: &Path, ctx: &mut dyn Ctx<Response>) -> Result<(), Error> {
     if let Some(pending) = read::<Pending>(&jobs.join(".pending"))? {
-        pending.finish(jobs, ctx)?;
+        pending.finish(jobs, ctx, true)?;
     }
     Ok(())
 }
@@ -156,6 +207,7 @@ pub(super) fn apply(
     key: String,
     target: &Path,
     bytes: &[u8],
+    identity: Identity,
     reply: Response,
     ctx: &mut dyn Ctx<Response>,
 ) -> Result<Response, Error> {
@@ -182,8 +234,9 @@ pub(super) fn apply(
         target: target.into(),
         stage,
         reply,
+        identity: Some(identity),
     };
     write(&jobs.join(".pending"), &pending)?;
     sync_dir(jobs)?;
-    pending.finish(jobs, ctx)
+    pending.finish(jobs, ctx, false)
 }

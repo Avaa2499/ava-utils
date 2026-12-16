@@ -1,5 +1,6 @@
 use super::*;
 use au_core::TestCtx;
+use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 struct Scratch(TestCtx<Response>);
@@ -228,6 +229,46 @@ fn recovers_on_both_sides_of_calendar_rename() {
         assert!(!staged.exists());
         assert!(!jobs.join(".pending").exists());
     }
+}
+
+#[test]
+fn refuses_to_replace_a_calendar_changed_after_it_was_read() {
+    let mut scratch = Scratch::new();
+    let target = scratch.path();
+    fs::write(&target, calendar("")).unwrap();
+    let jobs = scratch.0.data_dir.join("jobs");
+    fs::create_dir(&jobs).unwrap();
+    let body = ical::encode("event", 0, None, None).unwrap();
+    let identity = jobs::Identity::at(&target).unwrap();
+    let data = format!(
+        "job-00\0{}\0{}\0{body}",
+        target.display(),
+        identity.encode()
+    );
+    fs::write(jobs.join(".pending"), &data).unwrap();
+    let record = jobs::Record::parse(&data, &jobs).unwrap();
+    let staged = record.stage_path().unwrap();
+    fs::write(&staged, calendar(&body)).unwrap();
+
+    let editor = calendar("X-EDITOR:kept\r\n");
+    let mut file = File::options()
+        .write(true)
+        .truncate(true)
+        .open(&target)
+        .unwrap();
+    file.write_all(editor.as_bytes()).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000))
+        .unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+
+    assert!(matches!(
+        record.finish(&jobs, &mut scratch.0, false),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(fs::read_to_string(&target).unwrap(), editor);
+    assert!(!staged.exists());
+    assert!(!jobs.join(".pending").exists());
 }
 
 #[test]

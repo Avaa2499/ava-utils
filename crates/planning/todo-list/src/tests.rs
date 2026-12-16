@@ -1,5 +1,6 @@
 use super::*;
 use au_core::TestCtx;
+use std::io::Write;
 use std::path::PathBuf;
 
 struct Scratch(TestCtx<Response>);
@@ -227,6 +228,7 @@ fn recovers_before_and_after_publishing() {
             stage,
             key,
             reply,
+            identity: None,
         };
         fs::write(
             scratch.path("jobs/.pending"),
@@ -240,6 +242,52 @@ fn recovers_before_and_after_publishing() {
         assert!(!scratch.path("jobs/.pending").exists());
         assert_eq!(scratch.list(Request::All).len(), 1);
     }
+}
+
+#[test]
+fn refuses_to_replace_a_calendar_changed_after_it_was_read() {
+    let mut scratch = Scratch::new();
+    let target = scratch.path("todo.ics");
+    fs::write(
+        &target,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n",
+    )
+    .unwrap();
+    let jobs = scratch.path("jobs");
+    fs::create_dir(&jobs).unwrap();
+    fs::write(jobs.join(".pending"), b"pending").unwrap();
+    let stage = scratch.path(".todo.ics.tmp-edit");
+    fs::write(&stage, b"staged").unwrap();
+    let pending = jobs::Pending {
+        key: jobs::key("edit"),
+        target: target.clone(),
+        stage: stage.clone(),
+        reply: Response::Tasks {
+            tasks: Vec::new(),
+            unreadable: Vec::new(),
+        },
+        identity: Some(jobs::Identity::at(&target).unwrap()),
+    };
+
+    let editor = "X-EDITOR:kept\r\n";
+    let mut file = fs::File::options()
+        .write(true)
+        .truncate(true)
+        .open(&target)
+        .unwrap();
+    file.write_all(editor.as_bytes()).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000))
+        .unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+
+    assert!(matches!(
+        pending.finish(&jobs, &mut scratch.0, false),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(fs::read_to_string(&target).unwrap(), editor);
+    assert!(!stage.exists());
+    assert!(!jobs.join(".pending").exists());
 }
 
 #[test]

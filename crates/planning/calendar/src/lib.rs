@@ -53,6 +53,7 @@ pub enum Error {
     InvalidEvent(&'static str),
     InvalidCalendar,
     InvalidJobRecord,
+    Conflict(PathBuf),
     Stopped,
     Io(io::Error),
 }
@@ -65,6 +66,13 @@ impl fmt::Display for Error {
             Self::InvalidEvent(reason) => write!(f, "invalid event: {reason}"),
             Self::InvalidCalendar => f.write_str("expected one complete VCALENDAR component"),
             Self::InvalidJobRecord => f.write_str("invalid calendar job record"),
+            Self::Conflict(path) => {
+                write!(
+                    f,
+                    "the calendar changed after it was read: {}",
+                    path.display()
+                )
+            }
             Self::Stopped => f.write_str("calendar job stopped"),
             Self::Io(error) => error.fmt(f),
         }
@@ -143,7 +151,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
                 return Err(Error::InvalidRange);
             }
             match read_calendar(&file, ctx) {
-                Ok(source) => ical::between(&source, from_ms, to_ms, ctx),
+                Ok((source, _)) => ical::between(&source, from_ms, to_ms, ctx),
                 Err(Error::Io(error)) => {
                     let problem = Problem {
                         line: 0,
@@ -202,9 +210,14 @@ fn check_stop(ctx: &dyn Ctx<Response>) -> Result<(), Error> {
     Ok(())
 }
 
-fn read_calendar(path: &Path, ctx: &mut dyn Ctx<Response>) -> Result<String, Error> {
-    match fs::symlink_metadata(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(String::new()),
+fn read_calendar(
+    path: &Path,
+    ctx: &mut dyn Ctx<Response>,
+) -> Result<(String, jobs::Identity), Error> {
+    let identity = match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok((String::new(), jobs::Identity::Missing));
+        }
         Ok(metadata) if !metadata.is_file() => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -212,10 +225,9 @@ fn read_calendar(path: &Path, ctx: &mut dyn Ctx<Response>) -> Result<String, Err
             )
             .into());
         }
-        result => {
-            result?;
-        }
-    }
+        Ok(metadata) => jobs::Identity::from(&metadata),
+        Err(error) => return Err(error.into()),
+    };
     let mut file = File::open(path)?;
     let mut bytes = Vec::new();
     let mut chunk = [0; 64 * 1024];
@@ -228,8 +240,9 @@ fn read_calendar(path: &Path, ctx: &mut dyn Ctx<Response>) -> Result<String, Err
         bytes.extend_from_slice(&chunk[..len]);
         ctx.progress();
     }
-    String::from_utf8(bytes)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error).into())
+    let source = String::from_utf8(bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    Ok((source, identity))
 }
 
 fn is_temp(name: &str) -> bool {
