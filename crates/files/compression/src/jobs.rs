@@ -88,13 +88,14 @@ impl Jobs {
     pub(super) fn unpack(
         &self,
         archive: &Path,
+        min_free_mib: u64,
         ctx: &mut dyn Ctx<Response>,
     ) -> Result<Response, Error> {
         let stage = tempfile::Builder::new()
             .prefix(".unpacked.tmp-")
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in(&self.output)?;
-        let (_, skipped) = formats::inspect(archive, Some(stage.path()), ctx)?;
+        let (_, skipped) = formats::inspect(archive, Some(stage.path()), min_free_mib, ctx)?;
         check_stop(ctx)?;
         sync_tree(stage.path(), ctx)?;
         let name = stage_name(stage.path())?;

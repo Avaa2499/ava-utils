@@ -1,6 +1,6 @@
 use super::*;
 use au_core::TestCtx;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::MetadataExt;
 use std::time::SystemTime;
 
@@ -206,7 +206,7 @@ fn bad_job_memory_setting() {
             .insert("job_memory_days".into(), value.into());
         assert!(
             matches!(run(Request::List { archive: "file.zip".into() }, &mut scratch.ctx),
-            Err(Error::InvalidSetting(found)) if found == value)
+            Err(Error::InvalidSetting("job_memory_days", found)) if found == value)
         );
     }
 }
@@ -300,6 +300,77 @@ fn unpack_refuses_traversal_even_after_a_good_entry() {
         Err(Error::UnsafeEntry(name)) if name == "../escaped"));
     assert_eq!(scratch.output_count(), 0);
     assert!(!scratch.ctx.data_dir.join("output/escaped").exists());
+}
+
+fn lying_zip(path: &Path, data: &[u8], declared: u64) {
+    let mut writer = zip::ZipWriter::new(File::create(path).unwrap());
+    writer
+        .start_file("bomb", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    writer.write_all(data).unwrap();
+    writer.finish().unwrap();
+
+    // The writer records the true size. Overwrite the uncompressed size in the
+    // central directory so the member header lies.
+    let mut file = File::options().read(true).write(true).open(path).unwrap();
+    let end = file.metadata().unwrap().len() - 22;
+    file.seek(SeekFrom::Start(end)).unwrap();
+    let mut eocd = [0; 22];
+    file.read_exact(&mut eocd).unwrap();
+    assert_eq!(
+        u32::from_le_bytes(eocd[0..4].try_into().unwrap()),
+        0x0605_4b50
+    );
+    let central = u64::from(u32::from_le_bytes(eocd[16..20].try_into().unwrap()));
+    file.seek(SeekFrom::Start(central + 24)).unwrap();
+    file.write_all(&(declared as u32).to_le_bytes()).unwrap();
+}
+
+#[test]
+fn zip_member_that_lies_about_its_size_is_refused() {
+    let mut scratch = Scratch::new();
+    let archive = scratch.dir.path().join("bomb.zip");
+    lying_zip(&archive, &vec![b'a'; 100_000], 16);
+    assert!(matches!(
+        run(Request::Unpack { archive }, &mut scratch.ctx),
+        Err(Error::Archive(reason)) if reason == "entry size does not match its header"
+    ));
+    assert_eq!(scratch.output_count(), 0);
+}
+
+#[test]
+fn min_free_setting_stops_unpack_and_rejects_bad_values() {
+    let mut scratch = Scratch::new();
+    let archive = scratch.dir.path().join("small.zip");
+    let mut zip = zip::ZipWriter::new(File::create(&archive).unwrap());
+    zip.start_file("file", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"x").unwrap();
+    zip.finish().unwrap();
+
+    scratch
+        .ctx
+        .settings
+        .insert("min_free_mib".into(), "1000000000".into());
+    assert!(matches!(
+        run(
+            Request::Unpack {
+                archive: archive.clone()
+            },
+            &mut scratch.ctx
+        ),
+        Err(Error::LowSpace(1000000000))
+    ));
+    assert_eq!(scratch.output_count(), 0);
+
+    scratch
+        .ctx
+        .settings
+        .insert("min_free_mib".into(), "abc".into());
+    assert!(matches!(
+        run(Request::Unpack { archive }, &mut scratch.ctx),
+        Err(Error::InvalidSetting("min_free_mib", value)) if value == "abc"
+    ));
 }
 
 #[test]

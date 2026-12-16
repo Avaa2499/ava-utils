@@ -34,6 +34,62 @@ impl<R: Read> Read for Tracked<'_, R> {
     }
 }
 
+const FREE_STEP: u64 = 16 * 1024 * 1024;
+
+// Stops writing when the disk that holds the unpack folder has less than the
+// configured free space. It checks before the first write of an entry and then
+// every 16 MiB written.
+struct Space<'a, W> {
+    inner: W,
+    folder: &'a Path,
+    min_free_mib: u64,
+    written: u64,
+    next_check: u64,
+    low_space: bool,
+}
+
+impl<'a, W: Write> Space<'a, W> {
+    fn new(inner: W, folder: &'a Path, min_free_mib: u64) -> Result<Self, Error> {
+        let space = Self {
+            inner,
+            folder,
+            min_free_mib,
+            written: 0,
+            next_check: FREE_STEP,
+            low_space: false,
+        };
+        if !space.has_room()? {
+            return Err(Error::LowSpace(min_free_mib));
+        }
+        Ok(space)
+    }
+
+    fn has_room(&self) -> Result<bool, Error> {
+        let stats = rustix::fs::statvfs(self.folder).map_err(io::Error::from)?;
+        let free = u128::from(stats.f_bavail) * u128::from(stats.f_frsize);
+        Ok(free >= u128::from(self.min_free_mib) * 1024 * 1024)
+    }
+}
+
+impl<W: Write> Write for Space<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        self.written = self.written.saturating_add(written as u64);
+        if self.written >= self.next_check {
+            self.next_check = self.written.saturating_add(FREE_STEP);
+            if !self.has_room().map_err(io::Error::other)? {
+                self.low_space = true;
+                return Err(io::Error::other("not enough free space"));
+            }
+        }
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 fn safe_path(name: &str) -> Result<PathBuf, Error> {
     if name.starts_with('/')
         || name.contains(['\\', ':', '\0'])
@@ -50,6 +106,7 @@ fn safe_path(name: &str) -> Result<PathBuf, Error> {
 
 struct Inspection<'a> {
     folder: Option<&'a Path>,
+    min_free_mib: u64,
     entries: Vec<Entry>,
     skipped: Vec<Skipped>,
     ctx: &'a mut dyn Ctx<Response>,
@@ -88,13 +145,20 @@ impl Inspection<'_> {
                 // Only this job can see the private staging directory. The entire tree
                 // becomes visible in a single rename after every file has been synced.
                 let mut file = File::create_new(target)?;
-                let size = io::copy(
-                    &mut Tracked {
-                        reader,
-                        ctx: self.ctx,
-                    },
-                    &mut file,
-                )?;
+                let size = {
+                    let mut space = Space::new(&mut file, folder, self.min_free_mib)?;
+                    let copied = io::copy(
+                        &mut Tracked {
+                            reader,
+                            ctx: self.ctx,
+                        },
+                        &mut space,
+                    );
+                    if space.low_space {
+                        return Err(Error::LowSpace(self.min_free_mib));
+                    }
+                    copied?
+                };
                 if size != entry.size {
                     return Err(archive_error("entry size does not match its header"));
                 }
@@ -108,6 +172,7 @@ impl Inspection<'_> {
 pub(super) fn inspect(
     path: &Path,
     folder: Option<&Path>,
+    min_free_mib: u64,
     ctx: &mut dyn Ctx<Response>,
 ) -> Result<(Vec<Entry>, Vec<Skipped>), Error> {
     let format = Format::at(path)?;
@@ -115,6 +180,7 @@ pub(super) fn inspect(
     let file = open_file(path)?;
     let mut inspection = Inspection {
         folder,
+        min_free_mib,
         entries: Vec::new(),
         skipped: Vec::new(),
         ctx,
@@ -149,8 +215,9 @@ fn inspect_zip(file: File, inspection: &mut Inspection<'_>) -> Result<(), Error>
         if inspection.folder.is_some() && kind == EntryKind::File {
             // Validate before opening the decoder for this member.
             safe_path(&entry.name)?;
-            let mut member = archive.by_index(index).map_err(archive_error)?;
-            inspection.visit(entry, &mut member)?;
+            let member = archive.by_index(index).map_err(archive_error)?;
+            let size = entry.size;
+            inspection.visit(entry, &mut member.take(size.saturating_add(1)))?;
         } else {
             inspection.visit(entry, &mut io::empty())?;
         }
@@ -270,7 +337,14 @@ fn inspect_zst(file: File, path: &Path, inspection: &mut Inspection<'_>) -> Resu
             return Err(Error::UnsafeEntry(name.into()));
         }
         let mut output = File::create_new(folder.join(relative))?;
-        let size = decode_zst(&mut source, &mut output, inspection.ctx)?;
+        let size = {
+            let mut space = Space::new(&mut output, folder, inspection.min_free_mib)?;
+            let decoded = decode_zst(&mut source, &mut space, inspection.ctx);
+            if space.low_space {
+                return Err(Error::LowSpace(inspection.min_free_mib));
+            }
+            decoded?
+        };
         output.sync_all()?;
         size
     } else {

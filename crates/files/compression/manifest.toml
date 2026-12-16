@@ -22,3 +22,8 @@ help = "Pack files into a new archive: pack <zip|tar|tar.gz|7z|zst> <file>... (z
 name = "job_memory_days"
 default = "7"
 help = "Number of days to keep completed job replies"
+
+[[settings]]
+name = "min_free_mib"
+default = "5120"
+help = "Stop unpacking when less than this many MiB are free on the disk that holds the unpack folder"

@@ -107,10 +107,11 @@ pub enum Response {
 #[derive(Debug)]
 pub enum Error {
     Format(String),
-    InvalidSetting(String),
+    InvalidSetting(&'static str, String),
     InvalidInput(&'static str),
     UnsafeEntry(String),
     Archive(String),
+    LowSpace(u64),
     JobRecord(String),
     Stopped,
     Io(io::Error),
@@ -120,10 +121,11 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Format(value) => write!(f, "unsupported archive format: {value:?}"),
-            Self::InvalidSetting(value) => write!(f, "invalid job_memory_days: {value:?}"),
+            Self::InvalidSetting(name, value) => write!(f, "invalid {name}: {value:?}"),
             Self::InvalidInput(reason) => f.write_str(reason),
             Self::UnsafeEntry(name) => write!(f, "unsafe archive entry: {name:?}"),
             Self::Archive(reason) => write!(f, "archive error: {reason}"),
+            Self::LowSpace(min) => write!(f, "less than {min} MiB free, unpack stopped"),
             Self::JobRecord(reason) => write!(f, "compression job record: {reason}"),
             Self::Stopped => f.write_str("compression job stopped"),
             Self::Io(error) => error.fmt(f),
@@ -153,12 +155,15 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
         .ok()
         .and_then(|days| days.checked_mul(86_400))
         .map(Duration::from_secs)
-        .ok_or(Error::InvalidSetting(days))?;
+        .ok_or(Error::InvalidSetting("job_memory_days", days))?;
+    let min_free = ctx.setting("min_free_mib").unwrap_or_else(|| "5120".into());
+    let min_free_mib = min_free
+        .parse::<u64>()
+        .map_err(|_| Error::InvalidSetting("min_free_mib", min_free))?;
     let jobs = jobs::Jobs::open(ctx, retention)?;
     match request {
-        Request::List { archive } => {
-            formats::inspect(&archive, None, ctx).map(|(entries, _)| Response::Listed { entries })
-        }
+        Request::List { archive } => formats::inspect(&archive, None, min_free_mib, ctx)
+            .map(|(entries, _)| Response::Listed { entries }),
         Request::Pack { format, files } => {
             if let Some(reply) = jobs.reply()? {
                 return Ok(reply);
@@ -171,7 +176,7 @@ pub fn run(request: Request, ctx: &mut dyn Ctx<Response>) -> Result<Response, Er
                 return Ok(reply);
             }
             check_stop(ctx)?;
-            jobs.unpack(&archive, ctx)
+            jobs.unpack(&archive, min_free_mib, ctx)
         }
     }
 }
