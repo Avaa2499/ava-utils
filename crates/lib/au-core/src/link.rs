@@ -7,7 +7,8 @@ use std::io;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -70,7 +71,8 @@ pub(crate) struct Conn {
     writer: Mutex<UnixStream>,
     pub(crate) limits: Limits,
     next_number: AtomicU64,
-    pending: Mutex<BTreeMap<u64, Vec<u8>>>,
+    pending: Mutex<BTreeMap<u64, Arc<[u8]>>>,
+    room: Condvar,
     /// Temp files made to carry results, by message number, until "done".
     files: Mutex<HashMap<u64, PathBuf>>,
     jobs: Mutex<HashMap<u64, Arc<JobLink>>>,
@@ -83,6 +85,7 @@ impl Conn {
             limits,
             next_number: AtomicU64::new(0),
             pending: Mutex::new(BTreeMap::new()),
+            room: Condvar::new(),
             files: Mutex::new(HashMap::new()),
             jobs: Mutex::new(HashMap::new()),
         })
@@ -119,7 +122,9 @@ impl Conn {
 
     /// The receiver is done with message `number`: free it, and delete its temp file.
     pub(crate) fn acknowledge(&self, number: u64) {
-        lock(&self.pending).remove(&number);
+        if lock(&self.pending).remove(&number).is_some() {
+            self.room.notify_all();
+        }
         if let Some(path) = lock(&self.files).remove(&number) {
             let _ = fs::remove_file(path);
         }
@@ -236,21 +241,23 @@ impl JobLink {
         let sent = if payload.len() > self.conn.limits.disk_size {
             send(&payload)
         } else {
-            let mut pending = lock(&self.conn.pending);
-            pending.insert(number, payload);
-            while pending.len() > PENDING_LIMIT {
-                pending.pop_first();
-                self.log(
-                    Level::Red,
-                    &format!(
-                        "more than {PENDING_LIMIT} emitted results wait for done, oldest dropped"
-                    ),
-                );
+            let payload: Arc<[u8]> = payload.into();
+            {
+                let mut pending = lock(&self.conn.pending);
+                while pending.len() >= PENDING_LIMIT {
+                    pending = self
+                        .conn
+                        .room
+                        .wait_timeout(pending, Duration::from_millis(100))
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
+                    if self.stopping() {
+                        return;
+                    }
+                }
+                pending.insert(number, payload.clone());
             }
-            match pending.get(&number) {
-                Some(bytes) => send(bytes),
-                None => Ok(()),
-            }
+            send(&payload)
         };
         match sent {
             Ok(()) => {}
@@ -351,5 +358,66 @@ mod tests {
         }
         assert_eq!(got, Some(crate::frame::Message::Bytes(exactly)));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A job on one end of a socket pair that emits `count` results on its own thread.
+    fn emitting_job(count: u64) -> (Arc<JobLink>, UnixStream, std::sync::mpsc::Receiver<()>) {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let conn = Conn::new(ours, Limits::default());
+        let link = JobLink::new(conn.clone(), 1, "job-1", "echo", std::env::temp_dir());
+        conn.add_job(link.clone());
+        let (done, finished) = std::sync::mpsc::channel();
+        let job = link.clone();
+        std::thread::spawn(move || {
+            for i in 1..=count {
+                job.emit(json!(i));
+            }
+            let _ = done.send(());
+        });
+        (link, theirs, finished)
+    }
+
+    fn read_result(theirs: &mut UnixStream) -> (u64, Value) {
+        let frame = Frame::read_from(theirs, wire_limit(Limits::default().size_limit)).unwrap();
+        assert_eq!(frame.kind, Kind::Data);
+        let message: Value = serde_json::from_slice(frame.data_bytes().unwrap()).unwrap();
+        (frame.number, message["result"].clone())
+    }
+
+    #[test]
+    fn emit_waits_when_too_many_results_wait_for_done_and_drops_none() {
+        let total = PENDING_LIMIT as u64 + 5;
+        let (link, mut theirs, finished) = emitting_job(total);
+        let mut got = Vec::new();
+        for _ in 0..PENDING_LIMIT {
+            got.push(read_result(&mut theirs));
+        }
+        assert!(
+            finished.recv_timeout(Duration::from_millis(300)).is_err(),
+            "emit went on with {PENDING_LIMIT} results waiting for done"
+        );
+        assert_eq!(lock(&link.conn().pending).len(), PENDING_LIMIT);
+        for number in 1..=total {
+            link.conn().acknowledge(number);
+            if got.len() < total as usize {
+                got.push(read_result(&mut theirs));
+            }
+        }
+        finished.recv_timeout(Duration::from_secs(5)).unwrap();
+        let want: Vec<_> = (1..=total).map(|i| (i, json!(i))).collect();
+        assert_eq!(got, want);
+        assert!(lock(&link.conn().pending).is_empty());
+    }
+
+    #[test]
+    fn a_job_waiting_in_emit_returns_when_told_to_stop() {
+        let (link, mut theirs, finished) = emitting_job(PENDING_LIMIT as u64 + 1);
+        for _ in 0..PENDING_LIMIT {
+            read_result(&mut theirs);
+        }
+        assert!(finished.recv_timeout(Duration::from_millis(200)).is_err());
+        link.conn().stop_all();
+        finished.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(lock(&link.conn().pending).len(), PENDING_LIMIT);
     }
 }
